@@ -98,6 +98,9 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private val pinchScale = MutableStateFlow<Float?>(null)
     private lateinit var metrics: StateFlow<FloatingMetricsState>
 
+    /** The latest start request: stopping by it never stops a service a newer ride just asked for. */
+    private var lastStartId = 0
+
     private var frame: DragFrame? = null
     private var params: WindowManager.LayoutParams? = null
 
@@ -151,6 +154,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_SHOW) hidden.value = false
         // Not sticky: a ride doesn't survive the process, so a restarted service would have nothing to show.
         return START_NOT_STICKY
@@ -169,8 +173,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         when (decision) {
             OverlayDecision.StopService -> {
                 removeWindow()
-                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // Only if no newer start came in; otherwise the next decision (a new ride) keeps it.
+                if (stopSelfResult(lastStartId)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             }
             is OverlayDecision.Show -> {
                 content.value = decision.content
