@@ -83,6 +83,14 @@ class RideSessionManager(
     private val _liveAggregates = MutableStateFlow(LiveAggregates())
     val liveAggregates: StateFlow<LiveAggregates> = _liveAggregates.asStateFlow()
 
+    private val _distanceMiles = MutableStateFlow(0.0)
+    /**
+     * Distance ridden so far, from the bike's speed, one tick at a time while Active (never while
+     * Paused). Display only: no ride column stores it. Kept here, not per screen, so a view that
+     * appears mid-ride (the floating overlay, #100) shows the whole ride's distance.
+     */
+    val distanceMiles: StateFlow<Double> = _distanceMiles.asStateFlow()
+
     private val _goal = MutableStateFlow<RideGoal>(RideGoal.None)
     /** The rider's pre-ride target (PRD P1-3), if any. Set via [setGoal] before [start]. */
     val goal: StateFlow<RideGoal> = _goal.asStateFlow()
@@ -109,6 +117,9 @@ class RideSessionManager(
     private var videoId: String? = null
     private var gamePlan: String? = null
     private var rideType: RideType = RideType.JUST_RIDE
+
+    /** Whether the current ride belongs to a Games hub visit (#35), which owns its controls. */
+    val isGameRide: Boolean get() = gamePlan != null
     private var rideStartEpochMs: Long = 0
     private var tickerJob: Job? = null
     private var resumeWatcherJob: Job? = null
@@ -153,6 +164,7 @@ class RideSessionManager(
         maxCadenceSeen = 0
         maxPowerSeen = 0
         _elapsedSec.value = 0
+        _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
         resetFreewheelTracking()
@@ -321,6 +333,7 @@ class RideSessionManager(
         _isRideActive.value = false
         resetFreewheelTracking()
         _elapsedSec.value = 0
+        _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
@@ -358,6 +371,7 @@ class RideSessionManager(
         _autoPaused.value = false
         resetFreewheelTracking()
         _elapsedSec.value = 0
+        _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
@@ -369,10 +383,12 @@ class RideSessionManager(
             while (isActive) {
                 delay(TICK_INTERVAL_MS)
 
+                val metrics = bikeDataSource.metrics.value
+                // Before the elapsed tick, so a screen that wakes on elapsedSec reads this second's distance.
+                _distanceMiles.value += metrics.speedMph / SECONDS_PER_HOUR
+
                 val newElapsed = _elapsedSec.value + 1
                 _elapsedSec.value = newElapsed
-
-                val metrics = bikeDataSource.metrics.value
                 sampleBuffer.add(
                     RideSample(
                         rideId = 0L, // resolved to the real generated id by RideRepository.saveRide
@@ -458,5 +474,6 @@ class RideSessionManager(
     companion object {
         private const val TICK_INTERVAL_MS = 1000L
         private const val KCAL_PER_KJ = 0.96
+        private const val SECONDS_PER_HOUR = 3600.0
     }
 }

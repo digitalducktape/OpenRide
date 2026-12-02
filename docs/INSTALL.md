@@ -124,6 +124,26 @@ The Profile tab has two buttons for this (T12, PRD P1-5):
 Both just fire a standard `Settings.ACTION_*` intent at whatever Settings app is installed —
 no special permission or Peloton-specific hook involved.
 
+## Riding with another app in front (#100)
+
+A Just Ride or class ride keeps recording when you switch to another app (a video app, a
+browser): OpenRide runs a foreground service for the whole ride, and the ride is saved to
+History as usual. Ending it from the floating card, or back in OpenRide, both save it.
+
+To see your live metrics over the other app, allow **Display over other apps** for OpenRide:
+**Profile → Ride → Metrics over other apps → Allow**. If the tablet's settings don't offer that
+page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
+the sensor build):
+
+```bash
+adb shell appops set dev.digitalducktape.openride SYSTEM_ALERT_WINDOW allow
+```
+
+The card floats only while OpenRide is in the background. Drag it anywhere; tap it to switch
+between one row and the full card (averages, bests, distance, zone, the last minute of output,
+pause and end); minimise it to a bubble; or hide it until you next leave OpenRide. Its size
+(S/M/L), mode and position are remembered. Games hub visits don't use it.
+
 ## 5. Reverting to stock
 
 To fully back out of everything above, roughly in reverse order:

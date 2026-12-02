@@ -94,6 +94,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import dev.digitalducktape.openride.overlay.RideOverlayPolicy
+import dev.digitalducktape.openride.overlay.RideOverlayService
+import dev.digitalducktape.openride.overlay.RideOverlaySettings
+import dev.digitalducktape.openride.overlay.SharedPrefsRideOverlaySettings
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -227,6 +233,23 @@ class AppContainer(private val applicationContext: Context) {
     /** A track is actually playing in the rider's music app (not just open or paused). Also read by the games. */
     val ownMusicSignal: OwnMusicSignal by lazy {
         OwnMusicSignal { nowPlaying.nowPlaying.value?.isPlaying == true }
+    }
+
+    /** The floating metrics overlay's settings (#100): on/off, and where and how the rider left the card. */
+    val rideOverlaySettings: RideOverlaySettings by lazy { SharedPrefsRideOverlaySettings(applicationContext) }
+
+    /**
+     * Starts [RideOverlayService] whenever an app ride starts recording ([RideOverlayPolicy.serviceWanted]),
+     * so the ride keeps recording with another app in front (#100); the service stops itself when
+     * the ride ends. Once per process, from [OpenRideApplication.onCreate].
+     */
+    fun startRideOverlayWatch() {
+        containerScope.launch(Dispatchers.Main) {
+            rideSessionManager.state
+                .map { RideOverlayPolicy.serviceWanted(it, rideSessionManager.isGameRide) }
+                .distinctUntilChanged()
+                .collect { wanted -> if (wanted) RideOverlayService.start(applicationContext) }
+        }
     }
 
     /**

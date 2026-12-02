@@ -1,0 +1,80 @@
+package dev.digitalducktape.openride.overlay
+
+import android.content.Context
+import dev.digitalducktape.openride.ui.floating.FloatingMode
+import dev.digitalducktape.openride.ui.floating.FloatingSize
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * The floating metrics overlay's settings (#100), kept between rides: whether it shows at all,
+ * and the mode, size and position the rider last left it in.
+ *
+ * @param x the card's left edge in screen pixels, or [UNPLACED] before the rider first moves it.
+ */
+data class RideOverlayPrefs(
+    val enabled: Boolean = true,
+    val mode: FloatingMode = FloatingMode.Compact,
+    val size: FloatingSize = FloatingSize.Medium,
+    val x: Int = UNPLACED,
+    val y: Int = UNPLACED,
+) {
+    companion object {
+        const val UNPLACED = Int.MIN_VALUE
+    }
+}
+
+/** Where [RideOverlayPrefs] live. */
+interface RideOverlaySettings {
+    val prefs: StateFlow<RideOverlayPrefs>
+    fun update(transform: (RideOverlayPrefs) -> RideOverlayPrefs)
+}
+
+/** A store that keeps its settings in memory, for tests. */
+class InMemoryRideOverlaySettings(initial: RideOverlayPrefs = RideOverlayPrefs()) : RideOverlaySettings {
+    private val state = MutableStateFlow(initial)
+    override val prefs: StateFlow<RideOverlayPrefs> = state.asStateFlow()
+    override fun update(transform: (RideOverlayPrefs) -> RideOverlayPrefs) {
+        state.value = transform(state.value)
+    }
+}
+
+/** The real store: SharedPreferences, so the card comes back where the rider left it. */
+class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
+    private val store = context.applicationContext.getSharedPreferences("ride_overlay", Context.MODE_PRIVATE)
+    private val state = MutableStateFlow(read())
+    override val prefs: StateFlow<RideOverlayPrefs> = state.asStateFlow()
+
+    override fun update(transform: (RideOverlayPrefs) -> RideOverlayPrefs) {
+        val next = transform(state.value)
+        if (next == state.value) return
+        store.edit()
+            .putBoolean(KEY_ENABLED, next.enabled)
+            .putString(KEY_MODE, next.mode.name)
+            .putString(KEY_SIZE, next.size.name)
+            .putInt(KEY_X, next.x)
+            .putInt(KEY_Y, next.y)
+            .apply()
+        state.value = next
+    }
+
+    private fun read() = RideOverlayPrefs(
+        enabled = store.getBoolean(KEY_ENABLED, true),
+        mode = enumOr(store.getString(KEY_MODE, null), FloatingMode.Compact),
+        size = enumOr(store.getString(KEY_SIZE, null), FloatingSize.Medium),
+        x = store.getInt(KEY_X, RideOverlayPrefs.UNPLACED),
+        y = store.getInt(KEY_Y, RideOverlayPrefs.UNPLACED),
+    )
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        enumValues<E>().firstOrNull { it.name == name } ?: default
+
+    private companion object {
+        const val KEY_ENABLED = "enabled"
+        const val KEY_MODE = "mode"
+        const val KEY_SIZE = "size"
+        const val KEY_X = "x"
+        const val KEY_Y = "y"
+    }
+}

@@ -49,6 +49,16 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
+    <!-- Floating ride metrics (#100): while a Just Ride or class ride records with another app in
+         front, a foreground service keeps the process (sensors, timer, recording) alive, and a
+         small card of live metrics floats over that app. "Display over other apps" is the
+         rider's choice in Android's settings (Profile -> Ride -> Metrics over other apps); the
+         ride records in the background whether or not they allow it. specialUse: none of the
+         other foreground-service types fits recording a bike ride from the bike's own board. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- Profile avatar photos are taken by handing ACTION_IMAGE_CAPTURE to whatever camera app
          the tablet has. Because the manifest now declares CAMERA (above), Android refuses that
          intent until the permission is granted, so the profile editor asks for it first. On API
@@ -141,6 +151,16 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <!-- Floating ride metrics (#100): see the permissions above and RideOverlayService. -->
+        <service
+            android:name=".overlay.RideOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Records the rider's indoor bike ride from the bike's sensors while another app is in front, and shows its live metrics over that app." />
         </service>
 
         <!-- Backs ExportShare.kt (PRD P1-1/P1-2, T14): hands exported TCX/CSV files to the

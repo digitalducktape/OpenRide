@@ -252,6 +252,7 @@ fun MainScaffold(
                 ProfileTabScreen(
                     viewModel = profileViewModel,
                     activeProfile = activeProfile,
+                    rideOverlaySettings = appContainer.rideOverlaySettings,
                     onEditProfile = { outerNavController.navigate(Destinations.ProfileEdit) },
                     onRestoreComplete = {
                         // The active profile (and possibly its id entirely) may no longer be

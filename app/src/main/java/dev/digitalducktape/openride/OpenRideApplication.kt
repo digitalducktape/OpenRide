@@ -59,6 +59,9 @@ class OpenRideApplication : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = appOpenReporter.onForeground()
         })
+
+        // #100: an app ride keeps recording (and can float its metrics) with another app in front.
+        appContainer.startRideOverlayWatch()
     }
 }
 

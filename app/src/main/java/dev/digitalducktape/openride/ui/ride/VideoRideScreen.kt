@@ -99,8 +99,9 @@ fun VideoRideScreen(
     val context = LocalContext.current
     var classMuted by rememberSaveable { mutableStateOf(riderMusicPlaying(context)) }
 
-    // Shared by the End Ride dialog and the video-completion auto-end. endRide() returns
-    // null if the ride is already over, so the two paths can't double-fire navigation.
+    // Shared by the End Ride dialog and the video-completion auto-end. endRide() is a no-op
+    // once the ride is over, and the summary follows from ShowSummaryWhenFinished either way,
+    // as it does for a ride ended from the floating metrics card (#100).
     val currentElapsedSec by rememberUpdatedState(uiState.elapsedSec)
     LaunchedEffect(classMuted) { classTelemetry.muteState(classMuted) }
     // Any other way the class ends still closes it out, once (ClassRideTelemetry.end is idempotent):
@@ -128,11 +129,9 @@ fun VideoRideScreen(
         // class_end fires once however the ride ends (End ride button, or the video finishing):
         // ClassRideTelemetry ignores the second call.
         classTelemetry.end(currentElapsedSec.toLong(), finished)
-        scope.launch {
-            val ride = viewModel.endRide()
-            if (ride != null) onRideEnded(ride.id)
-        }
+        scope.launch { viewModel.endRide() }
     }
+    ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         ClassPlayer(

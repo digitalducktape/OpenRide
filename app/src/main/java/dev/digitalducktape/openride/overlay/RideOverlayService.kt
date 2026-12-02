@@ -1,0 +1,405 @@
+package dev.digitalducktape.openride.overlay
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.digitalducktape.openride.MainActivity
+import dev.digitalducktape.openride.R
+import dev.digitalducktape.openride.appContainer
+import dev.digitalducktape.openride.core.ride.RideSessionManager
+import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.ui.designsystem.riderAccent
+import dev.digitalducktape.openride.ui.floating.FloatingMetricsActions
+import dev.digitalducktape.openride.ui.floating.FloatingMetricsCard
+import dev.digitalducktape.openride.ui.floating.FloatingMetricsState
+import dev.digitalducktape.openride.ui.floating.FloatingRideSavedCard
+import dev.digitalducktape.openride.ui.floating.toFloatingMetrics
+import dev.digitalducktape.openride.ui.ride.LiveRideFeed
+import dev.digitalducktape.openride.ui.theme.OpenRideTheme
+import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps an app ride recording while another app is in front, and floats its live metrics over
+ * that app (#100).
+ *
+ * A foreground service for the whole of a Just Ride or class ride ([RideOverlayPolicy.serviceWanted];
+ * [start] is called when one begins), so Android keeps the process, the sensor binding and the
+ * ride's 1 Hz ticker alive with OpenRide in the background. The ride itself is still the one
+ * [RideSessionManager]: ending it here saves it to History exactly as the ride screen would.
+ *
+ * While OpenRide is not in front and the rider allows it ("display over other apps", and the
+ * Profile switch), it adds a [FloatingMetricsCard] window over the other app. The rider drags
+ * it anywhere (dragging is handled on the view, with raw screen coordinates, since the window
+ * moves under the finger), taps it between compact and expanded, minimises it to a bubble, or
+ * hides it until they next leave OpenRide. Mode, size and position are kept in
+ * [RideOverlaySettings].
+ */
+class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var windowManager: WindowManager
+    private val rides: RideSessionManager get() = appContainer.rideSessionManager
+    private val settings: RideOverlaySettings get() = appContainer.rideOverlaySettings
+
+    private val hidden = MutableStateFlow(false)
+    private val endedHere = MutableStateFlow(false)
+    private val content = MutableStateFlow(OverlayContent.None)
+    private lateinit var metrics: StateFlow<FloatingMetricsState>
+
+    private var frame: DragFrame? = null
+    private var params: WindowManager.LayoutParams? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        savedStateController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        scope = MainScope()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), foregroundType())
+
+        val container = appContainer
+        // Collected from now, so the card's power graph already has the last minute when it appears.
+        metrics = LiveRideFeed(
+            container.rideSessionManager,
+            container.bikeDataSource,
+            container.profileRepository,
+            container.activeProfileHolder,
+            container.heartRateManager,
+            container.routeHolder,
+            sensorsOffline = container.sensorsOffline,
+        ).uiState.toFloatingMetrics().stateIn(scope, SharingStarted.Eagerly, FloatingMetricsState())
+
+        val appInFront = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+            .map { it.isAtLeast(Lifecycle.State.STARTED) }
+            .distinctUntilChanged()
+
+        scope.launch {
+            // Hidden lasts until the rider next leaves OpenRide.
+            appInFront.collect { if (it) hidden.value = false }
+        }
+        scope.launch {
+            combine(rides.state, appInFront, settings.prefs, hidden, endedHere) { state, inFront, prefs, isHidden, ended ->
+                RideOverlayPolicy.decide(
+                    state = state,
+                    isGameRide = rides.isGameRide,
+                    appInFront = inFront,
+                    enabled = prefs.enabled,
+                    // Read each time: the rider grants it in Android's settings, outside the app.
+                    permitted = Settings.canDrawOverlays(this@RideOverlayService),
+                    hidden = isHidden,
+                    endedHere = ended,
+                )
+            }.distinctUntilChanged().collect(::apply)
+        }
+        scope.launch {
+            // The overlay window keeps the screen on while the ride is moving, as the ride screen does.
+            rides.isRideActive.collect { active -> updateParams { setKeepScreenOn(active) } }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SHOW) hidden.value = false
+        // Not sticky: a ride doesn't survive the process, so a restarted service would have nothing to show.
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        removeWindow()
+        scope.cancel()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        super.onDestroy()
+    }
+
+    private fun apply(decision: OverlayDecision) {
+        when (decision) {
+            OverlayDecision.StopService -> {
+                removeWindow()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+            is OverlayDecision.Show -> {
+                content.value = decision.content
+                if (decision.content == OverlayContent.None) removeWindow() else addWindow()
+            }
+        }
+    }
+
+    // --- The window ---------------------------------------------------------------------------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addWindow() {
+        if (frame != null) return
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        val prefs = settings.prefs.value
+        val metricsDm = resources.displayMetrics
+        val margin = (EDGE_MARGIN_DP * metricsDm.density).toInt()
+        val layout = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // Not focusable: the app underneath keeps the keyboard and every touch outside the card.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (prefs.x == RideOverlayPrefs.UNPLACED) 0 else prefs.x
+            y = if (prefs.y == RideOverlayPrefs.UNPLACED) margin else prefs.y
+            setKeepScreenOn(rides.isRideActive.value)
+        }
+        // First time: top-right, where video players usually keep the least. Known after the first layout.
+        var unplaced = prefs.x == RideOverlayPrefs.UNPLACED
+        val view = DragFrame(
+            this,
+            onDrag = { dx, dy -> updateParams { x += dx; y += dy } },
+            onDragEnd = { params?.let { p -> settings.update { it.copy(x = p.x, y = p.y) } } },
+        ).apply {
+            setViewTreeLifecycleOwner(this@RideOverlayService)
+            setViewTreeSavedStateRegistryOwner(this@RideOverlayService)
+            addView(ComposeView(context).apply { setContent { OverlayContent() } })
+            // A card that changes size (compact → expanded) must stay on screen. Only on a real
+            // size change: updating the window lays it out again, which would call this again.
+            addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+                updateParams { if (unplaced && v.width > 0) x = metricsDm.widthPixels - v.width - margin }
+                if (v.width > 0) unplaced = false
+            }
+        }
+        try {
+            windowManager.addView(view, layout)
+            frame = view
+            params = layout
+        } catch (e: RuntimeException) {
+            // The permission went between the check and here (BadTokenException / SecurityException).
+            Log.w(TAG, "Couldn't add the floating metrics window", e)
+        }
+    }
+
+    private fun removeWindow() {
+        val view = frame ?: return
+        frame = null
+        params = null
+        runCatching { windowManager.removeView(view) }
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        }
+    }
+
+    /** Changes the window's layout, keeping the card fully on screen. */
+    private fun updateParams(change: WindowManager.LayoutParams.() -> Unit) {
+        val view = frame ?: return
+        val layout = params ?: return
+        val before = Triple(layout.x, layout.y, layout.flags)
+        layout.change()
+        val dm = resources.displayMetrics
+        layout.x = layout.x.coerceIn(0, (dm.widthPixels - view.width).coerceAtLeast(0))
+        layout.y = layout.y.coerceIn(0, (dm.heightPixels - view.height).coerceAtLeast(0))
+        if (Triple(layout.x, layout.y, layout.flags) != before) runCatching { windowManager.updateViewLayout(view, layout) }
+    }
+
+    private fun WindowManager.LayoutParams.setKeepScreenOn(on: Boolean) {
+        flags = if (on) {
+            flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        } else {
+            flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        }
+    }
+
+    @Composable
+    private fun OverlayContent() {
+        val rider by appContainer.activeProfile.collectAsState()
+        val shown by content.collectAsState()
+        val state by metrics.collectAsState()
+        val prefs by settings.prefs.collectAsState()
+        OpenRideTheme(accent = riderAccent(rider?.avatarColor)) {
+            when (shown) {
+                OverlayContent.Metrics -> FloatingMetricsCard(
+                    state = state,
+                    mode = prefs.mode,
+                    size = prefs.size,
+                    actions = FloatingMetricsActions(
+                        onModeChange = { mode -> settings.update { it.copy(mode = mode) } },
+                        onSizeChange = { size -> settings.update { it.copy(size = size) } },
+                        onPauseResume = { if (rides.state.value == RideSessionState.Paused) rides.resume() else rides.pause() },
+                        onEnd = {
+                            endedHere.value = true
+                            scope.launch { rides.stop() }
+                        },
+                        onOpenApp = ::openApp,
+                        onClose = { hidden.value = true },
+                    ),
+                )
+                OverlayContent.Saved -> FloatingRideSavedCard(onOpenApp = ::openApp, onDismiss = { endedHere.value = false })
+                OverlayContent.None -> Unit
+            }
+        }
+    }
+
+    /** Brings OpenRide forward (single task: where the rider left it, or the summary after an end here). */
+    private fun openApp() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
+    // --- The notification Android requires of a foreground service ------------------------------
+
+    private fun notification(): Notification {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Ride in progress", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while OpenRide records a ride, so it keeps recording behind other apps"
+                setShowBadge(false)
+            },
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val show = PendingIntent.getService(
+            this, 1, Intent(this, RideOverlayService::class.java).setAction(ACTION_SHOW), PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_ride)
+            .setContentTitle("Ride in progress")
+            .setContentText("OpenRide keeps recording while you use other apps")
+            .setContentIntent(open)
+            .addAction(0, "Show metrics", show)
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+            .build()
+    }
+
+    private fun foregroundType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+
+    /**
+     * The window's root: lets taps through to the card, and takes over a touch once it moves
+     * past the touch slop, moving the window by the finger's raw screen movement.
+     */
+    private class DragFrame(
+        context: Context,
+        private val onDrag: (dx: Int, dy: Int) -> Unit,
+        private val onDragEnd: () -> Unit,
+    ) : FrameLayout(context) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var lastX = 0f
+        private var lastY = 0f
+        private var dragging = false
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> down(ev)
+                MotionEvent.ACTION_MOVE -> if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
+                    dragging = true
+                    lastX = ev.rawX
+                    lastY = ev.rawY
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            }
+            return dragging
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                // No child took the touch (the gap between buttons): drags start from here too.
+                MotionEvent.ACTION_DOWN -> down(ev)
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) dragging = true
+                    if (dragging) {
+                        onDrag((ev.rawX - lastX).toInt(), (ev.rawY - lastY).toInt())
+                        lastX = ev.rawX
+                        lastY = ev.rawY
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) onDragEnd()
+                    dragging = false
+                }
+            }
+            return true
+        }
+
+        private fun down(ev: MotionEvent) {
+            downX = ev.rawX
+            downY = ev.rawY
+            lastX = ev.rawX
+            lastY = ev.rawY
+            dragging = false
+        }
+    }
+
+    companion object {
+        private const val TAG = "RideOverlay"
+        private const val CHANNEL_ID = "ride_in_progress"
+        private const val NOTIFICATION_ID = 100
+        private const val ACTION_SHOW = "dev.digitalducktape.openride.overlay.SHOW"
+        private const val EDGE_MARGIN_DP = 24
+
+        /** Starts the service for a ride that has just begun (the app is in front, so Android allows it). */
+        fun start(context: Context) {
+            ContextCompat.startForegroundService(context, Intent(context, RideOverlayService::class.java))
+        }
+
+        /** Whether the rider has allowed "display over other apps". */
+        fun permitted(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+        /** Android's "display over other apps" page for OpenRide. */
+        fun permissionIntent(context: Context): Intent =
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
+    }
+}
