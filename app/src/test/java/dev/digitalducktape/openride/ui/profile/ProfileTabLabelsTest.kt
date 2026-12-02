@@ -37,7 +37,7 @@ class ProfileTabLabelsTest {
     @Test
     fun `the floating metrics row asks for Android's permission before anything else`() {
         assertEquals("Off. Needs Android's \"display over other apps\"", ProfileTabLabels.floatingMetrics(enabled = true, permitted = false))
-        assertEquals("On. Live metrics float over other apps", ProfileTabLabels.floatingMetrics(enabled = true, permitted = true))
+        assertEquals("On", ProfileTabLabels.floatingMetrics(enabled = true, permitted = true))
         assertEquals("Off", ProfileTabLabels.floatingMetrics(enabled = false, permitted = true))
     }
 

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -183,7 +182,7 @@ private fun Expanded(
     var customising by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.cardSurface().widthIn(min = ExpandedMinWidth).padding(OrSpacing.md),
+        modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -323,14 +322,14 @@ private fun outputColor(ride: InRideUiState): Color = ride.currentZone?.let { zo
 private fun graphPowerColor(ride: InRideUiState): Color = ride.currentZone?.let { zoneColor(it) } ?: OrColors.Accent
 
 /**
- * The last minute of output and cadence as two lines, each scaled to its own peak so changes
- * show at any effort (#100: "live power and cadence graphs"). Fixed to
+ * The last minute of output and cadence as two lines, each on its own scale from zero (#100: "live power and cadence graphs"). Fixed to
  * [FloatingMetricsState.HISTORY_SECONDS] wide, so the lines fill in from the left over the first
  * minute rather than stretching. A legend names the two colours.
  */
 @Composable
 private fun LiveGraph(power: List<Int>, cadence: List<Int>, powerColor: Color, modifier: Modifier) {
-    val cadenceColor = OrColors.Info
+    // Grey, so it never reads as a zone colour (zone 2's blue was too close to Info's).
+    val cadenceColor = OrColors.OnSurfaceMuted
     Column(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
             Text("OUTPUT", style = OrType.Eyebrow, color = powerColor)
@@ -341,25 +340,28 @@ private fun LiveGraph(power: List<Int>, cadence: List<Int>, powerColor: Color, m
         Canvas(Modifier.fillMaxWidth().height(GraphHeight)) {
             drawLine(baseline, start = Offset(0f, size.height), end = Offset(size.width, size.height))
             val step = size.width / (FloatingMetricsState.HISTORY_SECONDS - 1)
-            fun line(history: List<Int>, color: Color, width: Float) {
+            // From zero to a little above the minute's peak, so steady riding sits below the top
+            // and the two lines part; cadence's scale reaches at least 120 rpm.
+            fun line(history: List<Int>, color: Color, width: Float, floorPeak: Int) {
                 if (history.size < 2) return
-                val peak = history.max().coerceAtLeast(1)
+                val peak = (maxOf(history.max(), floorPeak) * 1.25f).coerceAtLeast(1f)
                 val path = Path()
                 history.forEachIndexed { i, value ->
                     val x = i * step
-                    val y = size.height - (value.toFloat() / peak) * size.height * 0.9f
+                    val y = size.height - (value.toFloat() / peak) * size.height
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round))
             }
-            line(cadence, cadenceColor, 2.dp.toPx())
-            line(power, powerColor, 3.dp.toPx())
+            line(cadence, cadenceColor, 2.dp.toPx(), floorPeak = 120)
+            line(power, powerColor, 3.dp.toPx(), floorPeak = 0)
         }
     }
 }
 
 private val BubbleSize = 104.dp
-private val ExpandedMinWidth = 520.dp
+/** Fixed, not "at least": its graph and header fill what they're given, which over another app is the whole screen. */
+private val ExpandedWidth = 600.dp
 private val GraphHeight = 64.dp
 
 @Preview(widthDp = 700, heightDp = 560, backgroundColor = 0xFF444444, showBackground = true)

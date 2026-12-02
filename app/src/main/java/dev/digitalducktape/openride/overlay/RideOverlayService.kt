@@ -51,6 +51,7 @@ import dev.digitalducktape.openride.ui.floating.toFloatingMetrics
 import dev.digitalducktape.openride.ui.ride.LiveRideFeed
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -102,6 +103,9 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var lastStartId = 0
 
     private var frame: DragFrame? = null
+    /** The window's position when the current drag began; drags move it by the finger's total travel. */
+    private var dragFromX = 0
+    private var dragFromY = 0
     private var params: WindowManager.LayoutParams? = null
 
     override fun onCreate() {
@@ -209,7 +213,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         var unplaced = prefs.x == RideOverlayPrefs.UNPLACED
         val view = DragFrame(
             this,
-            onDrag = { dx, dy -> updateParams { x += dx; y += dy } },
+            onDragStart = { params?.let { dragFromX = it.x; dragFromY = it.y } },
+            onDrag = { dx, dy -> updateParams { x = dragFromX + dx; y = dragFromY + dy } },
             onDragEnd = { params?.let { p -> settings.update { it.copy(x = p.x, y = p.y) } } },
             onPinch = { factor ->
                 val from = pinchScale.value ?: settings.prefs.value.scale
@@ -350,6 +355,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      */
     private class DragFrame(
         context: Context,
+        private val onDragStart: () -> Unit,
+        /** The finger's travel since it went down, in whole pixels (not per event: rounding each lost ~40 %). */
         private val onDrag: (dx: Int, dy: Int) -> Unit,
         private val onDragEnd: () -> Unit,
         private val onPinch: (factor: Float) -> Unit,
@@ -368,8 +375,6 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         )
         private var downX = 0f
         private var downY = 0f
-        private var lastX = 0f
-        private var lastY = 0f
         private var dragging = false
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -383,10 +388,11 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     pinching = true
                     return true
                 }
+                // From here onTouchEvent moves the window by the travel since touch-down, so the
+                // card catches up the slop and stays under the finger (bike test, 2026-12-02).
                 MotionEvent.ACTION_MOVE -> if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
                     dragging = true
-                    lastX = ev.rawX
-                    lastY = ev.rawY
+                    onDragStart()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
             }
@@ -410,12 +416,11 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // No child took the touch (the gap between buttons): drags start from here too.
                 MotionEvent.ACTION_DOWN -> down(ev)
                 MotionEvent.ACTION_MOVE -> {
-                    if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) dragging = true
-                    if (dragging) {
-                        onDrag((ev.rawX - lastX).toInt(), (ev.rawY - lastY).toInt())
-                        lastX = ev.rawX
-                        lastY = ev.rawY
+                    if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
+                        dragging = true
+                        onDragStart()
                     }
+                    if (dragging) onDrag((ev.rawX - downX).roundToInt(), (ev.rawY - downY).roundToInt())
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) onDragEnd()
@@ -425,11 +430,23 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             return true
         }
 
+        /**
+         * Measures the card against the whole screen. A wrap-content window is first measured at
+         * Android's preferred dialog width (870 px on the bike) and only retried wider when a view
+         * reports MEASURED_STATE_TOO_SMALL, which Compose never does: the card's last buttons were
+         * squeezed out (bike test, 2026-12-02). The service keeps the window on screen.
+         */
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val dm = resources.displayMetrics
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(dm.widthPixels, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(dm.heightPixels, MeasureSpec.AT_MOST),
+            )
+        }
+
         private fun down(ev: MotionEvent) {
             downX = ev.rawX
             downY = ev.rawY
-            lastX = ev.rawX
-            lastY = ev.rawY
             dragging = false
             pinching = false
         }

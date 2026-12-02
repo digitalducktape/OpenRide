@@ -29,7 +29,7 @@ object ProfileTabLabels {
      */
     fun floatingMetrics(enabled: Boolean, permitted: Boolean): String = when {
         !permitted -> "Off. Needs Android's \"display over other apps\""
-        enabled -> "On. Live metrics float over other apps"
+        enabled -> "On"
         else -> "Off"
     }
 
