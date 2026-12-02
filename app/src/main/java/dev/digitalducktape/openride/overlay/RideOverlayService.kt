@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -44,6 +45,7 @@ import dev.digitalducktape.openride.ui.designsystem.riderAccent
 import dev.digitalducktape.openride.ui.floating.FloatingMetricsActions
 import dev.digitalducktape.openride.ui.floating.FloatingMetricsCard
 import dev.digitalducktape.openride.ui.floating.FloatingMetricsState
+import dev.digitalducktape.openride.ui.floating.FloatingScale
 import dev.digitalducktape.openride.ui.floating.FloatingRideSavedCard
 import dev.digitalducktape.openride.ui.floating.toFloatingMetrics
 import dev.digitalducktape.openride.ui.ride.LiveRideFeed
@@ -92,6 +94,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private val hidden = MutableStateFlow(false)
     private val endedHere = MutableStateFlow(false)
     private val content = MutableStateFlow(OverlayContent.None)
+    /** The card's scale mid-pinch; saved to [settings] when the fingers lift. */
+    private val pinchScale = MutableStateFlow<Float?>(null)
     private lateinit var metrics: StateFlow<FloatingMetricsState>
 
     private var frame: DragFrame? = null
@@ -203,6 +207,14 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             this,
             onDrag = { dx, dy -> updateParams { x += dx; y += dy } },
             onDragEnd = { params?.let { p -> settings.update { it.copy(x = p.x, y = p.y) } } },
+            onPinch = { factor ->
+                val from = pinchScale.value ?: settings.prefs.value.scale
+                pinchScale.value = FloatingScale.clamp(from * factor)
+            },
+            onPinchEnd = {
+                pinchScale.value?.let { scale -> settings.update { it.copy(scale = scale) } }
+                pinchScale.value = null
+            },
         ).apply {
             setViewTreeLifecycleOwner(this@RideOverlayService)
             setViewTreeSavedStateRegistryOwner(this@RideOverlayService)
@@ -261,15 +273,18 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val shown by content.collectAsState()
         val state by metrics.collectAsState()
         val prefs by settings.prefs.collectAsState()
+        val pinching by pinchScale.collectAsState()
         OpenRideTheme(accent = riderAccent(rider?.avatarColor)) {
             when (shown) {
                 OverlayContent.Metrics -> FloatingMetricsCard(
                     state = state,
                     mode = prefs.mode,
-                    size = prefs.size,
+                    scale = pinching ?: prefs.scale,
+                    row = prefs.row,
                     actions = FloatingMetricsActions(
                         onModeChange = { mode -> settings.update { it.copy(mode = mode) } },
-                        onSizeChange = { size -> settings.update { it.copy(size = size) } },
+                        onScaleChange = { scale -> settings.update { it.copy(scale = scale) } },
+                        onRowChange = { row -> settings.update { it.copy(row = row) } },
                         onPauseResume = { if (rides.state.value == RideSessionState.Paused) rides.resume() else rides.pause() },
                         onEnd = {
                             endedHere.value = true
@@ -326,14 +341,27 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     /**
      * The window's root: lets taps through to the card, and takes over a touch once it moves
-     * past the touch slop, moving the window by the finger's raw screen movement.
+     * past the touch slop (moving the window by the finger's raw screen movement) or a second
+     * finger comes down (pinching the card bigger or smaller).
      */
     private class DragFrame(
         context: Context,
         private val onDrag: (dx: Int, dy: Int) -> Unit,
         private val onDragEnd: () -> Unit,
+        private val onPinch: (factor: Float) -> Unit,
+        private val onPinchEnd: () -> Unit,
     ) : FrameLayout(context) {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var pinching = false
+        private val scaleDetector = ScaleGestureDetector(
+            context,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    onPinch(detector.scaleFactor)
+                    return true
+                }
+            },
+        )
         private var downX = 0f
         private var downY = 0f
         private var lastX = 0f
@@ -341,8 +369,16 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         private var dragging = false
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            // The detector sees the touch from its start, while a child (a button) still has it,
+            // so the second finger's arrival is not missed. Once this frame intercepts, events go
+            // to onTouchEvent instead, so none is fed twice (a DOWN on no child may be: harmless).
+            scaleDetector.onTouchEvent(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> down(ev)
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    pinching = true
+                    return true
+                }
                 MotionEvent.ACTION_MOVE -> if (!dragging && hypot(ev.rawX - downX, ev.rawY - downY) > slop) {
                     dragging = true
                     lastX = ev.rawX
@@ -350,11 +386,22 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
             }
-            return dragging
+            return dragging || pinching
         }
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(ev: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(ev)
+            if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) pinching = true
+            if (pinching) {
+                // A pinch never turns into a drag: the window would jump as fingers lift one by one.
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    pinching = false
+                    dragging = false
+                    onPinchEnd()
+                }
+                return true
+            }
             when (ev.actionMasked) {
                 // No child took the touch (the gap between buttons): drags start from here too.
                 MotionEvent.ACTION_DOWN -> down(ev)
@@ -380,6 +427,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             lastX = ev.rawX
             lastY = ev.rawY
             dragging = false
+            pinching = false
         }
     }
 

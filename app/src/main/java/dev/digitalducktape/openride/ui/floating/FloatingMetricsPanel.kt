@@ -1,6 +1,8 @@
 package dev.digitalducktape.openride.ui.floating
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +29,9 @@ import kotlin.math.roundToInt
  * [FloatingMetricsCard] over other apps; this is the same card for an OpenRide screen, for
  * example a class video, should one want it.
  *
- * Mode and size are remembered across recomposition and configuration changes; a host that
- * wants them kept between rides passes [initialMode] / [initialSize] and listens for changes.
+ * One finger drags it; two fingers pinch it bigger or smaller. Mode, scale and the row's metrics
+ * are remembered across recomposition and configuration changes; a host that wants them kept
+ * between rides passes the initial values and listens for changes.
  */
 @Composable
 fun FloatingMetricsPanel(
@@ -37,13 +40,16 @@ fun FloatingMetricsPanel(
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
     initialMode: FloatingMode = FloatingMode.Compact,
-    initialSize: FloatingSize = FloatingSize.Medium,
+    initialScale: Float = FloatingScale.DEFAULT,
+    initialRow: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW,
     onModeChange: (FloatingMode) -> Unit = {},
-    onSizeChange: (FloatingSize) -> Unit = {},
+    onScaleChange: (Float) -> Unit = {},
+    onRowChange: (List<FloatingMetricId>) -> Unit = {},
     onClose: (() -> Unit)? = null,
 ) {
     var mode by rememberSaveable { mutableStateOf(initialMode) }
-    var size by rememberSaveable { mutableStateOf(initialSize) }
+    var scale by rememberSaveable { mutableFloatStateOf(FloatingScale.clamp(initialScale)) }
+    var rowText by rememberSaveable { mutableStateOf(FloatingMetricId.encode(initialRow)) }
     var x by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var y by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
@@ -59,10 +65,12 @@ fun FloatingMetricsPanel(
         FloatingMetricsCard(
             state = state,
             mode = mode,
-            size = size,
+            scale = scale,
+            row = FloatingMetricId.decode(rowText),
             actions = FloatingMetricsActions(
                 onModeChange = { mode = it; onModeChange(it) },
-                onSizeChange = { size = it; onSizeChange(it) },
+                onScaleChange = { scale = it; onScaleChange(it) },
+                onRowChange = { rowText = FloatingMetricId.encode(it); onRowChange(it) },
                 onPauseResume = onPauseResume,
                 onEnd = onEnd,
                 onClose = onClose,
@@ -71,14 +79,26 @@ fun FloatingMetricsPanel(
                 .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                 .onSizeChanged { cardSize = it }
                 .pointerInput(maxX, maxY) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        // Read the state, not left/top: those are from the composition this
-                        // gesture started in, and the card has moved since.
-                        val fromX = if (x.isNaN()) maxX - margin else x
-                        val fromY = if (y.isNaN()) margin else y
-                        x = (fromX + drag.x).coerceIn(0f, maxX)
-                        y = (fromY + drag.y).coerceIn(0f, maxY)
+                    detectTransformGestures(
+                        onGesture = { _, pan, zoom, _ ->
+                            // Read the state, not left/top: those are from the composition this
+                            // gesture started in, and the card has moved since.
+                            val fromX = if (x.isNaN()) maxX - margin else x
+                            val fromY = if (y.isNaN()) margin else y
+                            x = (fromX + pan.x).coerceIn(0f, maxX)
+                            y = (fromY + pan.y).coerceIn(0f, maxY)
+                            if (zoom != 1f) scale = FloatingScale.clamp(scale * zoom)
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    // A pinch's last scale is the one kept.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                        } while (event.changes.any { it.pressed })
+                        onScaleChange(scale)
                     }
                 },
         )

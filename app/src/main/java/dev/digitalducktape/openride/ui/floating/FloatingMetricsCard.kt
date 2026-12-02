@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,6 +51,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
@@ -64,7 +68,10 @@ import dev.digitalducktape.openride.ui.theme.OpenRideTheme
  */
 class FloatingMetricsActions(
     val onModeChange: (FloatingMode) -> Unit,
-    val onSizeChange: (FloatingSize) -> Unit,
+    /** A new scale for the card, from its size button ([FloatingScale.next]). */
+    val onScaleChange: (Float) -> Unit,
+    /** The rider's new choice of compact-row metrics. */
+    val onRowChange: (List<FloatingMetricId>) -> Unit,
     val onPauseResume: () -> Unit,
     val onEnd: () -> Unit,
     val onOpenApp: (() -> Unit)? = null,
@@ -79,25 +86,30 @@ class FloatingMetricsActions(
  *
  * [modifier] goes on the card's surface, so a host can add its drag handling there. A tap on
  * the surface (not a button) steps the mode: bubble → compact → expanded → compact.
+ *
+ * @param scale the card's size, [FloatingScale.MIN]..[FloatingScale.MAX] (hosts pinch to change it).
+ * @param row the compact row's metrics, chosen by the rider from the expanded card.
  */
 @Composable
 fun FloatingMetricsCard(
     state: FloatingMetricsState,
     mode: FloatingMode,
-    size: FloatingSize,
+    scale: Float,
+    row: List<FloatingMetricId>,
     actions: FloatingMetricsActions,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val scaled = remember(density, size) { Density(density.density * size.scale, density.fontScale * size.scale) }
+    val clamped = FloatingScale.clamp(scale)
+    val scaled = remember(density, clamped) { Density(density.density * clamped, density.fontScale * clamped) }
     CompositionLocalProvider(LocalDensity provides scaled) {
         val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
             actions.onModeChange(if (mode == FloatingMode.Compact) FloatingMode.Expanded else FloatingMode.Compact)
         }
         when (mode) {
             FloatingMode.Bubble -> Bubble(state.ride, modifier.then(tap))
-            FloatingMode.Compact -> Compact(state.ride, actions, modifier.then(tap))
-            FloatingMode.Expanded -> Expanded(state, size, actions, modifier.then(tap))
+            FloatingMode.Compact -> Compact(state.ride, row, actions, modifier.then(tap))
+            FloatingMode.Expanded -> Expanded(state, clamped, row, actions, modifier.then(tap))
         }
     }
 }
@@ -140,15 +152,15 @@ private fun Bubble(ride: InRideUiState, modifier: Modifier) {
 }
 
 @Composable
-private fun Compact(ride: InRideUiState, actions: FloatingMetricsActions, modifier: Modifier) {
+private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: FloatingMetricsActions, modifier: Modifier) {
     Row(
         modifier = modifier.cardSurface().padding(start = OrSpacing.md, end = OrSpacing.xs, top = OrSpacing.sm, bottom = OrSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
         Number(FloatingMetricsLabels.time(ride), FloatingMetricsLabels.status(ride)?.uppercase() ?: "TIME")
-        FloatingMetricsLabels.compact(ride).forEach { metric ->
-            Number(metric.value, "${metric.label} ${metric.unit}", color = if (metric.label == "OUTPUT") outputColor(ride) else OrColors.OnBackground)
+        FloatingMetricsLabels.compact(ride, row).forEach { metric ->
+            Number(metric.value, "${metric.label} ${metric.unit}", color = metricColor(metric.id, ride))
         }
         Row {
             PauseResumeIcon(ride, actions.onPauseResume)
@@ -159,9 +171,16 @@ private fun Compact(ride: InRideUiState, actions: FloatingMetricsActions, modifi
 }
 
 @Composable
-private fun Expanded(state: FloatingMetricsState, size: FloatingSize, actions: FloatingMetricsActions, modifier: Modifier) {
+private fun Expanded(
+    state: FloatingMetricsState,
+    scale: Float,
+    row: List<FloatingMetricId>,
+    actions: FloatingMetricsActions,
+    modifier: Modifier,
+) {
     val ride = state.ride
     var confirmingEnd by remember { mutableStateOf(false) }
+    var customising by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.cardSurface().widthIn(min = ExpandedMinWidth).padding(OrSpacing.md),
@@ -175,25 +194,33 @@ private fun Expanded(state: FloatingMetricsState, size: FloatingSize, actions: F
                 FloatingMetricsLabels.zone(ride)?.let { Text(it, style = OrType.Caption, color = outputColor(ride)) }
             }
             Spacer(Modifier.weight(1f))
-            // The size button names the size it is now; a tap moves to the next.
+            CardIcon(OrIcons.Settings, if (customising) "Done choosing metrics" else "Choose the row's metrics") {
+                customising = !customising
+            }
+            // The size button names the nearest size now; a tap moves to the next (pinching sets any size).
             Box(
                 modifier = Modifier
                     .size(OrSize.TouchMin)
-                    .clickable { actions.onSizeChange(size.next()) },
+                    .clickable { actions.onScaleChange(FloatingScale.next(scale)) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(size.label, style = OrType.Button, color = OrColors.OnSurfaceMuted)
+                Text(FloatingScale.label(scale), style = OrType.Button, color = OrColors.OnSurfaceMuted)
             }
             CardIcon(OrIcons.Collapse, "Show less") { actions.onModeChange(FloatingMode.Compact) }
             CardIcon(OrIcons.Minimize, "Minimise") { actions.onModeChange(FloatingMode.Bubble) }
             actions.onClose?.let { CardIcon(OrIcons.Close, "Hide until you next leave OpenRide", it) }
         }
 
+        if (customising) {
+            RowChooser(row, actions.onRowChange)
+            return@Column
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-            FloatingMetricsLabels.compact(ride).filter { it.label != "HEART" }.forEach { metric ->
+            FloatingMetricsLabels.primary(ride).forEach { metric ->
                 Column {
-                    Number(metric.value, "${metric.label} ${metric.unit}", color = if (metric.label == "OUTPUT") outputColor(ride) else OrColors.OnBackground)
-                    FloatingMetricsLabels.avgBest(metric.label, ride)?.let {
+                    Number(metric.value, "${metric.label} ${metric.unit}", color = metricColor(metric.id, ride))
+                    FloatingMetricsLabels.avgBest(metric.id, ride)?.let {
                         Text(it, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
                     }
                 }
@@ -203,7 +230,12 @@ private fun Expanded(state: FloatingMetricsState, size: FloatingSize, actions: F
             FloatingMetricsLabels.secondary(ride).forEach { Number(it.value, "${it.label} ${it.unit}", small = true) }
         }
 
-        PowerGraph(state.powerHistory, outputColor(ride), Modifier.fillMaxWidth().height(GraphHeight))
+        LiveGraph(
+            power = state.powerHistory,
+            cadence = state.cadenceHistory,
+            powerColor = graphPowerColor(ride),
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         if (confirmingEnd) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
@@ -254,31 +286,75 @@ private fun CardIcon(icon: ImageVector, description: String, onClick: () -> Unit
     }
 }
 
+/**
+ * The compact row's chooser, in place of the numbers while the rider customises: one chip per
+ * metric, in row order. [FloatingMetricId.toggle] keeps at least one and at most
+ * [FloatingMetricId.MAX_ROW]. Heart rate shows in the row only once a strap is paired.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RowChooser(row: List<FloatingMetricId>, onRowChange: (List<FloatingMetricId>) -> Unit) {
+    Text("The row shows (up to ${FloatingMetricId.MAX_ROW})", style = OrType.Body, color = OrColors.OnBackground)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        FloatingMetricId.entries.forEach { id ->
+            OrChip(
+                text = id.label.lowercase().replaceFirstChar { it.uppercase() },
+                selected = id in row,
+                onClick = { onRowChange(FloatingMetricId.toggle(row, id)) },
+            )
+        }
+    }
+}
+
+/** Output in its zone's colour, plain text without an FTP; the other numbers plain. */
+@Composable
+private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color =
+    if (id == FloatingMetricId.Output) outputColor(ride) else OrColors.OnBackground
+
 /** Output in its zone's colour, plain text without an FTP. */
 @Composable
 private fun outputColor(ride: InRideUiState): Color = ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
 
+/** The output line takes the zone's colour, or the rider's accent without an FTP. */
+@Composable
+private fun graphPowerColor(ride: InRideUiState): Color = ride.currentZone?.let { zoneColor(it) } ?: OrColors.Accent
+
 /**
- * The last minute of output as a line, scaled to its own peak so effort changes show at any
- * power. Fixed to [FloatingMetricsState.HISTORY_SECONDS] wide, so the line fills in from the
- * left over the first minute rather than stretching.
+ * The last minute of output and cadence as two lines, each scaled to its own peak so changes
+ * show at any effort (#100: "live power and cadence graphs"). Fixed to
+ * [FloatingMetricsState.HISTORY_SECONDS] wide, so the lines fill in from the left over the first
+ * minute rather than stretching. A legend names the two colours.
  */
 @Composable
-private fun PowerGraph(history: List<Int>, color: Color, modifier: Modifier) {
-    val baseline = OrColors.Divider
-    val line = if (color == OrColors.OnBackground) OrColors.Accent else color
-    Canvas(modifier) {
-        drawLine(baseline, start = androidx.compose.ui.geometry.Offset(0f, size.height), end = androidx.compose.ui.geometry.Offset(size.width, size.height))
-        if (history.size < 2) return@Canvas
-        val peak = history.max().coerceAtLeast(1)
-        val step = size.width / (FloatingMetricsState.HISTORY_SECONDS - 1)
-        val path = Path()
-        history.forEachIndexed { i, watts ->
-            val x = i * step
-            val y = size.height - (watts.toFloat() / peak) * size.height * 0.9f
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+private fun LiveGraph(power: List<Int>, cadence: List<Int>, powerColor: Color, modifier: Modifier) {
+    val cadenceColor = OrColors.Info
+    Column(modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+            Text("OUTPUT", style = OrType.Eyebrow, color = powerColor)
+            Text("CADENCE", style = OrType.Eyebrow, color = cadenceColor)
+            Text("LAST MINUTE", style = OrType.Eyebrow, color = OrColors.OnSurfaceMuted)
         }
-        drawPath(path, line, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+        val baseline = OrColors.Divider
+        Canvas(Modifier.fillMaxWidth().height(GraphHeight)) {
+            drawLine(baseline, start = Offset(0f, size.height), end = Offset(size.width, size.height))
+            val step = size.width / (FloatingMetricsState.HISTORY_SECONDS - 1)
+            fun line(history: List<Int>, color: Color, width: Float) {
+                if (history.size < 2) return
+                val peak = history.max().coerceAtLeast(1)
+                val path = Path()
+                history.forEachIndexed { i, value ->
+                    val x = i * step
+                    val y = size.height - (value.toFloat() / peak) * size.height * 0.9f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round))
+            }
+            line(cadence, cadenceColor, 2.dp.toPx())
+            line(power, powerColor, 3.dp.toPx())
+        }
     }
 }
 
@@ -298,13 +374,14 @@ private fun FloatingMetricsCardPreview() {
         ftp = 210,
         heartRatePaired = true,
     )
-    val state = FloatingMetricsState(ride, List(60) { 150 + (it * 7) % 60 })
-    val actions = FloatingMetricsActions({}, {}, {}, {}, onOpenApp = {}, onClose = {})
+    val state = FloatingMetricsState(ride, List(60) { 150 + (it * 7) % 60 }, List(60) { 80 + (it * 3) % 15 })
+    val actions = FloatingMetricsActions({}, {}, {}, {}, {}, onOpenApp = {}, onClose = {})
+    val row = FloatingMetricId.DEFAULT_ROW
     OpenRideTheme {
         Column(Modifier.padding(OrSpacing.md), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            FloatingMetricsCard(state, FloatingMode.Bubble, FloatingSize.Medium, actions)
-            FloatingMetricsCard(state, FloatingMode.Compact, FloatingSize.Medium, actions)
-            FloatingMetricsCard(state, FloatingMode.Expanded, FloatingSize.Medium, actions)
+            FloatingMetricsCard(state, FloatingMode.Bubble, 1f, row, actions)
+            FloatingMetricsCard(state, FloatingMode.Compact, 1f, row, actions)
+            FloatingMetricsCard(state, FloatingMode.Expanded, 1f, row, actions)
         }
     }
 }

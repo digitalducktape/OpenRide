@@ -1,22 +1,24 @@
 package dev.digitalducktape.openride.overlay
 
 import android.content.Context
+import dev.digitalducktape.openride.ui.floating.FloatingMetricId
 import dev.digitalducktape.openride.ui.floating.FloatingMode
-import dev.digitalducktape.openride.ui.floating.FloatingSize
+import dev.digitalducktape.openride.ui.floating.FloatingScale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The floating metrics overlay's settings (#100), kept between rides: whether it shows at all,
- * and the mode, size and position the rider last left it in.
+ * and the mode, scale, row of metrics and position the rider last left it in.
  *
  * @param x the card's left edge in screen pixels, or [UNPLACED] before the rider first moves it.
  */
 data class RideOverlayPrefs(
     val enabled: Boolean = true,
     val mode: FloatingMode = FloatingMode.Compact,
-    val size: FloatingSize = FloatingSize.Medium,
+    val scale: Float = FloatingScale.DEFAULT,
+    val row: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW,
     val x: Int = UNPLACED,
     val y: Int = UNPLACED,
 ) {
@@ -52,7 +54,8 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         store.edit()
             .putBoolean(KEY_ENABLED, next.enabled)
             .putString(KEY_MODE, next.mode.name)
-            .putString(KEY_SIZE, next.size.name)
+            .putFloat(KEY_SCALE, next.scale)
+            .putString(KEY_ROW, FloatingMetricId.encode(next.row))
             .putInt(KEY_X, next.x)
             .putInt(KEY_Y, next.y)
             .apply()
@@ -62,7 +65,8 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
     private fun read() = RideOverlayPrefs(
         enabled = store.getBoolean(KEY_ENABLED, true),
         mode = enumOr(store.getString(KEY_MODE, null), FloatingMode.Compact),
-        size = enumOr(store.getString(KEY_SIZE, null), FloatingSize.Medium),
+        scale = FloatingScale.clamp(store.getFloat(KEY_SCALE, FloatingScale.DEFAULT)),
+        row = FloatingMetricId.decode(store.getString(KEY_ROW, null)),
         x = store.getInt(KEY_X, RideOverlayPrefs.UNPLACED),
         y = store.getInt(KEY_Y, RideOverlayPrefs.UNPLACED),
     )
@@ -73,7 +77,8 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
     private companion object {
         const val KEY_ENABLED = "enabled"
         const val KEY_MODE = "mode"
-        const val KEY_SIZE = "size"
+        const val KEY_SCALE = "scale"
+        const val KEY_ROW = "row"
         const val KEY_X = "x"
         const val KEY_Y = "y"
     }
