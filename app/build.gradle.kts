@@ -347,6 +347,10 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.room.testing)
     testImplementation(platform(libs.androidx.compose.bom))
+    // Compose UI tests under Robolectric (the floating metrics card, #100). The manifest
+    // artifact adds the empty test activity createComposeRule launches, to debug builds only.
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 
     // Instrumented (on-device) tests. Used by SensorBindingInstrumentedTest to verify the
     // real Gen 2 affernet bind/decode pipeline on the physical bike tablet (T3/#3).
