@@ -67,7 +67,7 @@ class RideSessionManagerTest {
         val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
         fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 40, powerWatts = 150, speedMph = 18.0)
 
-        manager.start(profileId)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
         advanceTimeBy(4_000)
         runCurrent()
         assertEquals(0.02, manager.distanceMiles.value, 1e-9) // 4 s at 18 mph
@@ -77,7 +77,7 @@ class RideSessionManagerTest {
         runCurrent()
         assertEquals(0.02, manager.distanceMiles.value, 1e-9)
 
-        manager.discard()
+        manager.discard(DiscardReason.TOO_SHORT)
         assertEquals(0.0, manager.distanceMiles.value, 0.0)
     }
 
@@ -85,11 +85,11 @@ class RideSessionManagerTest {
     fun `a ride with a games plan is a game ride, and a Just Ride is not`() = runTest {
         val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
 
-        manager.start(profileId)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
         assertTrue(!manager.isGameRide)
-        manager.discard()
+        manager.discard(DiscardReason.TOO_SHORT)
 
-        manager.start(profileId, gamePlan = "kart")
+        manager.start(profileId, gamePlan = "kart", entry = RideEntry.GAMES, route = false)
         assertTrue(manager.isGameRide)
     }
 
