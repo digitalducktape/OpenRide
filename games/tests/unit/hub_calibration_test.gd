@@ -127,7 +127,7 @@ func test_calibrate_from_the_chip_then_recalibrate() -> void:
 	assert_bool(hub.music._dialog).override_failure_message("the hub's music ducks under the calibration").is_true()
 	assert_array(local.hub_calls.slice(calls_before)).contains([["hub_calibrate", "lean_x", false]])
 	hub.screen.header.camera_card.hit.pressed.emit()  # a stray tap mid-run
-	assert_int(local.hub_calls.filter(func(c): return c[0] == "hub_calibrate").size()).is_equal(1)
+	assert_int(local.hub_calls.slice(calls_before).filter(func(c): return c[0] == "hub_calibrate").size()).is_equal(1)
 	await _until_done(12.0)
 	assert_bool(hub.calibrating()).is_false()
 	assert_bool(hub.calibration_overlay.visible).is_false()

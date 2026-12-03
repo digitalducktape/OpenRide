@@ -442,17 +442,19 @@ func test_the_calibration_starts_only_after_the_game_has_loaded() -> void:
 
 # --- The Games hub (v1.1) ---
 
-## A visit's plan, as LocalHub sends it.
-func _visit_plan(segments: Array, calibrated := "") -> Dictionary:
+## Opens a hub visit, then starts a plan in it, as LocalHub does. The visit must be open:
+## the result card asks the hub where to go, and with no visit it exits instead.
+func _start_visit(segments: Array, calibrated := "") -> void:
+	local.hub.begin_visit()
 	var plan := _plan(segments, "just_ride")
-	plan["visit_id"] = "v-test"
+	plan["visit_id"] = local.hub.visit_id
 	plan["plan_index"] = 0
 	plan["calibrated"] = calibrated
-	return plan
+	_start(plan)
 
 
 func test_a_visit_result_card_goes_back_to_the_hub_without_exiting() -> void:
-	_start(_visit_plan([_seg("demo", "free", -1)]))
+	_start_visit([_seg("demo", "free", -1)])
 	var plans_started: int = local.hub.plan_index
 	Session.request_end()
 	assert_bool(director.summary_screen.visible).is_true()
@@ -469,7 +471,7 @@ func test_a_visit_result_card_goes_back_to_the_hub_without_exiting() -> void:
 
 func test_the_hub_waits_hidden_behind_a_visit_result_card() -> void:
 	# Review of PR #58: the hub was built and drawn under the opaque result card, uncapped.
-	_start(_visit_plan([_seg("demo", "free", -1)]))
+	_start_visit([_seg("demo", "free", -1)])
 	Session.request_end()
 	var hub := get_tree().current_scene as CanvasItem
 	assert_str(hub.scene_file_path).is_equal(SessionDirector.IDLE_SCENE)
@@ -487,7 +489,7 @@ func test_a_v1_summary_still_reads_done() -> void:
 
 
 func test_android_back_on_a_visit_result_card_goes_to_the_hub() -> void:
-	_start(_visit_plan([_seg("demo", "free", -1)]))
+	_start_visit([_seg("demo", "free", -1)])
 	Session.request_end()
 	Session.back()
 	assert_int(director.phase).is_equal(SessionDirector.Phase.HUB)
@@ -496,12 +498,12 @@ func test_android_back_on_a_visit_result_card_goes_to_the_hub() -> void:
 
 func test_a_segment_lifts_the_hub_frame_cap() -> void:
 	Engine.max_fps = SessionDirector.HUB_MAX_FPS
-	_start(_visit_plan([_seg("demo", "free", 60)]))
+	_start_visit([_seg("demo", "free", 60)])
 	assert_int(Engine.max_fps).is_equal(SessionDirector.PLAY_MAX_FPS)
 
 
 func test_a_later_plan_keeps_the_visit_calibration() -> void:
-	_start(_visit_plan([_seg("demo", "free", 60)], "lean_x"))
+	_start_visit([_seg("demo", "free", 60)], "lean_x")
 	assert_str(director.calibrated_mode).is_equal("lean_x")
 	assert_int(local.tracker_state()).is_equal(InputBus.TRACKER_TRACKING)  # no calibration ran
 	assert_bool(local.is_calibrating()).is_false()

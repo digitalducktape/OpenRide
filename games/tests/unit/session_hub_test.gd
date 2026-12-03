@@ -4,10 +4,34 @@ extends GdUnitTestSuite
 ## stand-in (LocalSession records them until LocalHub plays them, plan phase B1).
 
 var local: Node
+var _real_hub: Node
+
+
+## Stands in for LocalHub: this suite checks that hub calls are recorded and passed on, not
+## what LocalHub then does. The real one would start a plan and a calibration that outlive the
+## test and break later suites (a loaded game, the tracker in lean_x, a stray exit_hub call).
+class QuietHub extends Node:
+	func start_plan(_request: Dictionary) -> void: pass
+	func update_setting(_key: String, _value: Variant) -> void: pass
+	func hub_calibrate(_mode: String, _full: bool) -> void: pass
+	func cancel_calibration() -> void: pass
+	func request_camera_permission() -> void: pass
+	func exit_hub(_next: String) -> void: pass
+	func hub_activity() -> void: pass
 
 
 func before_test() -> void:
 	local = Session._local
+	_real_hub = local.hub
+	local.hub = QuietHub.new()
+	local.hub_calls.clear()
+	Session.hub = {}
+	Session.visit_id = ""
+
+
+func after_test() -> void:
+	local.hub.free()
+	local.hub = _real_hub
 	local.hub_calls.clear()
 	Session.hub = {}
 	Session.visit_id = ""
