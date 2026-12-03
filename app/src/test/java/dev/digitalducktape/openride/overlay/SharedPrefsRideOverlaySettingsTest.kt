@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.overlay
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
+import dev.digitalducktape.openride.ui.floating.FloatingBackground
 import dev.digitalducktape.openride.ui.floating.FloatingMetricId
 import dev.digitalducktape.openride.ui.floating.FloatingMode
 import org.junit.Assert.assertEquals
@@ -26,6 +27,8 @@ class SharedPrefsRideOverlaySettingsTest {
             mode = FloatingMode.Expanded,
             scale = 1.35f,
             row = listOf(FloatingMetricId.Output, FloatingMetricId.Distance),
+            details = true,
+            background = FloatingBackground.Clear,
             x = 640,
             y = 48,
         )

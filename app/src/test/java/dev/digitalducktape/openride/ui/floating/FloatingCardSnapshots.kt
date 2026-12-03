@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.activity.ComponentActivity
@@ -51,33 +52,74 @@ class FloatingCardSnapshots {
         List(60) { 80 + ((it * 13) % 9) },
     )
 
+    /** Long values everywhere: over an hour, four-digit watts, 100 %, no FTP. */
+    private val extreme = FloatingMetricsState(
+        ride.copy(
+            elapsedSec = 5025,
+            metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
+            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88),
+            distanceMiles = 41.07,
+            ftp = null,
+        ),
+        history.powerHistory.map { it * 6 },
+        history.cadenceHistory,
+    )
+    private val paused = FloatingMetricsState(ride.copy(sessionState = RideSessionState.Paused), history.powerHistory, history.cadenceHistory)
+
+    private data class Shot(
+        val name: String,
+        val state: FloatingMetricsState,
+        val mode: FloatingMode,
+        val scale: Float = 1f,
+        val details: Boolean = false,
+        val background: FloatingBackground = FloatingBackground.Solid,
+        val bright: Boolean = false,
+    )
+
     @Test fun snapshots() {
         val dir = System.getProperty("openride.snapshots")
         assumeTrue(dir != null)
-        val cases = listOf(
-            Triple("row", FloatingMode.Compact, false),
-            Triple("full", FloatingMode.Expanded, false),
-            Triple("full-more-stats", FloatingMode.Expanded, true),
-            Triple("bubble", FloatingMode.Bubble, false),
-        )
-        var case by mutableStateOf(cases.first())
+        val cases = buildList {
+            add(Shot("row", history, FloatingMode.Compact))
+            add(Shot("full", history, FloatingMode.Expanded))
+            add(Shot("full-more-stats", history, FloatingMode.Expanded, details = true))
+            add(Shot("bubble", history, FloatingMode.Bubble))
+            add(Shot("bubble-paused", paused, FloatingMode.Bubble))
+            add(Shot("bubble-extreme-small", extreme, FloatingMode.Bubble, scale = FloatingScale.MIN))
+            add(Shot("row-extreme", extreme, FloatingMode.Compact))
+            add(Shot("full-extreme-small", extreme, FloatingMode.Expanded, scale = FloatingScale.MIN, details = true))
+            add(Shot("full-extreme-large", extreme, FloatingMode.Expanded, scale = FloatingScale.MAX))
+            add(Shot("full-paused", paused, FloatingMode.Expanded))
+            FloatingBackground.entries.forEach { bg ->
+                val n = bg.name.lowercase()
+                add(Shot("bright-full-$n", history, FloatingMode.Expanded, background = bg, bright = true))
+                add(Shot("bright-row-$n", history, FloatingMode.Compact, background = bg, bright = true))
+                add(Shot("bright-bubble-$n", history, FloatingMode.Bubble, background = bg, bright = true))
+            }
+        }
+        var shot by mutableStateOf(cases.first())
         compose.setContent {
             OpenRideTheme {
-                Box(Modifier.testTag("shot").background(Color(0xFF3A4A5A)).padding(24.dp)) {
+                // "Bright" stands in for a sunny class video: white, a saturated colour and a dark band.
+                val backdrop = if (shot.bright) Modifier.background(
+                    Brush.linearGradient(listOf(Color.White, Color(0xFFFFD54F), Color(0xFF29B6F6), Color.White, Color(0xFF263238))),
+                ) else Modifier.background(Color(0xFF3A4A5A))
+                Box(Modifier.testTag("shot").then(backdrop).padding(24.dp)) {
                     FloatingMetricsCard(
-                        history, case.second, 1f, FloatingMetricId.DEFAULT_ROW,
+                        shot.state, shot.mode, shot.scale, FloatingMetricId.DEFAULT_ROW,
                         FloatingMetricsActions({}, {}, {}, {}, {}, onOpenApp = {}, onClose = {}),
-                        details = case.third,
+                        details = shot.details,
+                        background = shot.background,
                     )
                 }
             }
         }
         cases.forEach { c ->
-            case = c
+            shot = c
             compose.waitForIdle()
-            save(File(dir, "${c.first}.png"))
+            save(File(dir, "${c.name}.png"))
         }
-        case = cases[1]
+        shot = cases[1]
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Card settings").performClick()
         compose.waitForIdle()

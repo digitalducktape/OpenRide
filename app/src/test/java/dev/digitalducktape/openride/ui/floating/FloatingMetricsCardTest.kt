@@ -40,6 +40,7 @@ class FloatingMetricsCardTest {
     private var scale by mutableStateOf(1f)
     private var row by mutableStateOf(FloatingMetricId.DEFAULT_ROW)
     private var details by mutableStateOf(false)
+    private var background by mutableStateOf(FloatingBackground.Solid)
     private var pauses = 0
     private var ends = 0
     private var opens = 0
@@ -54,6 +55,7 @@ class FloatingMetricsCardTest {
                     scale = scale,
                     row = row,
                     details = details,
+                    background = background,
                     actions = FloatingMetricsActions(
                         onModeChange = { mode = it },
                         onScaleChange = { scale = it },
@@ -63,6 +65,7 @@ class FloatingMetricsCardTest {
                         onOpenApp = if (withAppButtons) ({ opens++ }) else null,
                         onClose = if (withAppButtons) ({ closes++ }) else null,
                         onDetailsChange = { details = it },
+                        onBackgroundChange = { background = it },
                     ),
                 )
             }
@@ -115,6 +118,34 @@ class FloatingMetricsCardTest {
         assertEquals(FloatingMode.Bubble, mode)
         compose.onNodeWithText("186", useUnmergedTree = true).performClick()
         assertEquals(FloatingMode.Compact, mode)
+    }
+
+    @Test
+    fun `the bubble shows output, cadence and resistance`() {
+        mode = FloatingMode.Bubble
+        show()
+        compose.onNodeWithContentDescription("186 watts, 88 rpm, resistance 42 percent").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the bubble says when the ride is paused`() {
+        mode = FloatingMode.Bubble
+        show(ride.copy(sessionState = RideSessionState.Paused))
+        compose.onNodeWithContentDescription("Paused", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `card settings make the card see-through, and stay readable while open`() {
+        mode = FloatingMode.Expanded
+        show()
+        compose.onNodeWithContentDescription("Card settings").performClick()
+        compose.onNodeWithText("Clear").performClick()
+        assertEquals(FloatingBackground.Clear, background)
+        // Still in settings after the change, so the rider can switch again.
+        compose.onNodeWithText("Half").performClick()
+        assertEquals(FloatingBackground.Half, background)
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Output", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

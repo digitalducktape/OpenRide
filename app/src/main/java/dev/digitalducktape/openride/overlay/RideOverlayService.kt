@@ -299,6 +299,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     scale = pinching ?: prefs.scale,
                     row = prefs.row,
                     details = prefs.details,
+                    background = prefs.background,
                     actions = FloatingMetricsActions(
                         onModeChange = { mode -> used { settings.update { it.copy(mode = mode) } } },
                         onScaleChange = { scale -> used { settings.update { it.copy(scale = scale) } } },
@@ -314,6 +315,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         onOpenApp = { used(::openApp) },
                         onClose = { used { hidden.value = true } },
                         onDetailsChange = { open -> used { settings.update { it.copy(details = open) } } },
+                        onBackgroundChange = { bg -> used { settings.update { it.copy(background = bg) } } },
                     ),
                 )
                 OverlayContent.Saved -> FloatingRideSavedCard(onOpenApp = ::openApp, onDismiss = { endedHere.value = false })

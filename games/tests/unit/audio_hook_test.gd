@@ -15,6 +15,8 @@ func after_test() -> void:
 
 
 func _reset() -> void:
+	# A fresh session: intensity back to 1 and nothing paused, whatever an earlier suite left.
+	AudioDirector.begin_session()
 	AudioDirector._sounds.clear()
 	AudioDirector._sound_factories.clear()
 	AudioDirector._music_generator = Callable()

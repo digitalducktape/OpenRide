@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,10 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,6 +54,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
@@ -90,6 +96,8 @@ class FloatingMetricsActions(
     val onClose: (() -> Unit)? = null,
     /** "More stats" opened or closed on the full card. */
     val onDetailsChange: (Boolean) -> Unit = {},
+    /** A new [FloatingBackground] from the card's settings. */
+    val onBackgroundChange: (FloatingBackground) -> Unit = {},
 )
 
 /**
@@ -109,6 +117,7 @@ class FloatingMetricsActions(
  * @param scale the card's size, [FloatingScale.MIN]..[FloatingScale.MAX] (hosts pinch to change it).
  * @param row the compact row's metrics, chosen by the rider in the card's settings.
  * @param details "More stats" is open on the full card.
+ * @param background how see-through the card is; text gets a shadow when it isn't solid.
  */
 @Composable
 fun FloatingMetricsCard(
@@ -119,18 +128,19 @@ fun FloatingMetricsCard(
     actions: FloatingMetricsActions,
     modifier: Modifier = Modifier,
     details: Boolean = false,
+    background: FloatingBackground = FloatingBackground.Solid,
 ) {
     val density = LocalDensity.current
     val clamped = FloatingScale.clamp(scale)
     val scaled = remember(density, clamped) { Density(density.density * clamped, density.fontScale * clamped) }
-    CompositionLocalProvider(LocalDensity provides scaled) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalCardBackground provides background) {
         val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
             actions.onModeChange(if (mode == FloatingMode.Compact) FloatingMode.Expanded else FloatingMode.Compact)
         }
         when (mode) {
             FloatingMode.Bubble -> Bubble(state.ride, modifier.then(tap))
             FloatingMode.Compact -> Compact(state.ride, row, actions, modifier.then(tap))
-            FloatingMode.Expanded -> Expanded(state, clamped, row, details, actions, modifier.then(tap))
+            FloatingMode.Expanded -> Expanded(state, clamped, row, details, background, actions, modifier.then(tap))
         }
     }
 }
@@ -158,27 +168,91 @@ private val RowValue = TextStyle(fontSize = 30.sp, lineHeight = 34.sp, fontWeigh
 private val Unit_ = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 private val Label = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
 private val Clock = TextStyle(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+private val BubbleHero = TextStyle(fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+private val BubbleValue = TextStyle(fontSize = 20.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+private val BubbleUnit = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
 
-private val CardBackground = Color(0xF0181C22) // OrColors.Surface at 94 %: legible over bright video
+private val CardColor = Color(0xFF181C22) // OrColors.Surface
 
-private fun Modifier.cardSurface(): Modifier =
-    clip(OrShapes.Large).background(CardBackground).border(1.dp, OrColors.Outline, OrShapes.Large)
+/** The rider's [FloatingBackground]; Solid outside a card (the "Ride saved" card). */
+private val LocalCardBackground = staticCompositionLocalOf { FloatingBackground.Solid }
+
+/** A soft dark halo, so white text holds up over a bright video when the card is see-through. */
+private val TextHalo = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1f), blurRadius = 6f)
+
+/** [this] with the halo when the card is see-through. */
+@Composable
+private fun TextStyle.onCard(): TextStyle =
+    if (LocalCardBackground.current == FloatingBackground.Solid) this else copy(shadow = TextHalo)
 
 @Composable
+private fun Modifier.cardSurface(): Modifier {
+    val bg = LocalCardBackground.current
+    // The outline fades with the fill, so a clear card is just numbers over the video.
+    val outline = OrColors.Outline.copy(alpha = if (bg == FloatingBackground.Clear) 0.35f else 1f)
+    return clip(OrShapes.Large).background(CardColor.copy(alpha = bg.alpha)).border(1.dp, outline, OrShapes.Large)
+}
+
+/**
+ * The bubble: output across the top half, cadence and resistance in the two bottom quarters, so
+ * the three bike numbers stay in view at the smallest size. The ring takes the zone's colour (the
+ * rider's accent without an FTP), so effort reads at a glance.
+ */
+@Composable
 private fun Bubble(ride: InRideUiState, modifier: Modifier) {
-    // The ring takes the zone's colour (the rider's accent without an FTP), so effort reads at a glance.
     val ring = ride.currentZone?.let { zoneColor(it) } ?: OrColors.Accent
+    val bg = LocalCardBackground.current
+    val divider = OrColors.Outline
+    val cadence = FloatingMetricsLabels.metric(FloatingMetricId.Cadence, ride)?.value ?: "--"
+    val resistance = FloatingMetricsLabels.metric(FloatingMetricId.Resistance, ride)?.value ?: "--"
+    val output = FloatingMetricsLabels.output(ride)
     Box(
         modifier = modifier
             .size(BubbleSize)
-            .background(CardBackground, CircleShape)
-            .border(4.dp, ring, CircleShape),
-        contentAlignment = Alignment.Center,
+            .clip(CircleShape)
+            .background(CardColor.copy(alpha = bg.alpha))
+            .drawBehind {
+                val w = 1.dp.toPx()
+                val mid = size.height / 2
+                drawLine(divider, Offset(0f, mid), Offset(size.width, mid), w)
+                drawLine(divider, Offset(size.width / 2, mid), Offset(size.width / 2, size.height), w)
+            }
+            .border(4.dp, ring, CircleShape)
+            .clearAndSetSemantics {
+                contentDescription = if (ride.isPaused) "Paused. $output watts, $cadence rpm, resistance $resistance percent"
+                else "$output watts, $cadence rpm, resistance $resistance percent"
+            },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(FloatingMetricsLabels.output(ride), style = RowValue, color = OrColors.OnBackground)
-            Text(if (ride.isPaused) "paused" else "W", style = Unit_, color = OrColors.OnSurfaceMuted)
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(top = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(output, style = BubbleHero.onCard(), color = outputColor(ride), maxLines = 1)
+                Text(
+                    if (ride.isPaused) "paused" else "W",
+                    style = BubbleUnit.onCard(),
+                    color = if (ride.isPaused) OrColors.Warning else OrColors.OnSurfaceMuted,
+                )
+            }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                BubbleQuarter(cadence, "rpm", Modifier.weight(1f).padding(start = 12.dp))
+                BubbleQuarter(resistance, "%", Modifier.weight(1f).padding(end = 12.dp))
+            }
         }
+    }
+}
+
+/** One bottom quarter of the bubble: a number over its unit, near the middle where the circle is widest. */
+@Composable
+private fun BubbleQuarter(value: String, unit: String, modifier: Modifier) {
+    Column(
+        modifier.fillMaxHeight().padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, style = BubbleValue.onCard(), color = OrColors.OnBackground, maxLines = 1, textAlign = TextAlign.Center)
+        Text(unit, style = BubbleUnit.onCard(), color = OrColors.OnSurfaceMuted)
     }
 }
 
@@ -199,7 +273,7 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
         FloatingMetricsLabels.compact(ride, row).forEach { metric ->
             Stat(metric.value, metric.unit, metric.label, RowValue, valueColor = metricColor(metric.id, ride))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Controls {
             PauseResumeIcon(ride, actions.onPauseResume)
             CardIcon(OrIcons.Expand, "Show full card") { actions.onModeChange(FloatingMode.Expanded) }
         }
@@ -212,6 +286,7 @@ private fun Expanded(
     scale: Float,
     row: List<FloatingMetricId>,
     details: Boolean,
+    background: FloatingBackground,
     actions: FloatingMetricsActions,
     modifier: Modifier,
 ) {
@@ -219,91 +294,99 @@ private fun Expanded(
     var confirmingEnd by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.lg)) {
-        // Header: the clock and why it isn't moving (or the zone), then two controls.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(FloatingMetricsLabels.time(ride), style = Clock, color = OrColors.OnBackground)
-            Spacer(Modifier.width(OrSpacing.md))
-            val status = FloatingMetricsLabels.status(ride)
-            val zone = FloatingMetricsLabels.zone(ride)
-            when {
-                status != null -> Pill(status, OrColors.Warning)
-                zone != null -> Pill(zone, outputColor(ride))
-            }
-            Spacer(Modifier.weight(1f))
-            if (settingsOpen) {
-                TextAction("Done") { settingsOpen = false }
-            } else {
-                CardIcon(OrIcons.More, "Card settings") { settingsOpen = true }
-                CardIcon(OrIcons.Collapse, "Show less") { actions.onModeChange(FloatingMode.Compact) }
-            }
-        }
-
-        if (settingsOpen) {
-            CardSettings(scale, row, actions)
-            return@Column
-        }
-
-        Spacer(Modifier.height(OrSpacing.md))
-        // The three bike numbers, evenly across the card; output leads, in its zone colour.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            val big = FloatingMetricsLabels.primary(ride)
-            big.forEach { metric ->
-                Stat(
-                    value = metric.value,
-                    unit = metric.unit,
-                    label = metric.label,
-                    valueStyle = if (metric.id == FloatingMetricId.Output) HeroValue else PrimaryValue,
-                    valueColor = metricColor(metric.id, ride),
-                    swatch = graphSwatch(metric.id, ride),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        Spacer(Modifier.height(OrSpacing.md))
-        LiveGraph(state.powerHistory, state.cadenceHistory, graphPowerColor(ride), Modifier.fillMaxWidth())
-
-        // More stats: folded away by default; the rider opens it once and it stays open.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = OrSize.TouchMin)
-                .clickable { actions.onDetailsChange(!details) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("More stats", style = Label, color = OrColors.OnSurfaceMuted)
-            Icon(
-                OrIcons.Expand,
-                contentDescription = if (details) "Hide more stats" else "Show more stats",
-                tint = OrColors.OnSurfaceMuted,
-                modifier = Modifier.size(20.dp).rotate(if (details) 180f else 0f),
-            )
-        }
-        AnimatedVisibility(visible = details, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            DetailsGrid(FloatingMetricsLabels.details(ride))
-        }
-
-        Spacer(Modifier.height(if (details) OrSpacing.md else OrSpacing.sm))
-        if (confirmingEnd) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
-                Text("End and save?", style = OrType.Body, color = OrColors.OnBackground, modifier = Modifier.weight(1f))
-                OrSecondaryButton(text = "Keep riding", onClick = { confirmingEnd = false })
-                OrAccentButton(text = "End ride", onClick = {
-                    confirmingEnd = false
-                    actions.onEnd()
-                })
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
-                OrSecondaryButton(
-                    text = if (ride.isPaused) "Resume" else "Pause",
-                    icon = if (ride.isPaused) OrIcons.Play else OrIcons.Pause,
-                    onClick = actions.onPauseResume,
-                )
-                OrSecondaryButton(text = "End", icon = OrIcons.Stop, onClick = { confirmingEnd = true })
+    // The settings panel is always solid, so its options read over any video; the rider's
+    // background comes back on Done.
+    val surfaceBackground = if (settingsOpen) FloatingBackground.Solid else background
+    CompositionLocalProvider(LocalCardBackground provides surfaceBackground) {
+        Column(modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.lg)) {
+            // Header: the clock and why it isn't moving (or the zone), then two controls.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(FloatingMetricsLabels.time(ride), style = Clock.onCard(), color = OrColors.OnBackground)
+                Spacer(Modifier.width(OrSpacing.md))
+                val status = FloatingMetricsLabels.status(ride)
+                val zone = FloatingMetricsLabels.zone(ride)
+                when {
+                    status != null -> Pill(status, OrColors.Warning)
+                    zone != null -> Pill(zone, ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground)
+                }
                 Spacer(Modifier.weight(1f))
-                actions.onOpenApp?.let { TextAction("Open OpenRide", OrIcons.OpenApp, it) }
+                if (settingsOpen) {
+                    TextAction("Done") { settingsOpen = false }
+                } else {
+                    Controls {
+                        CardIcon(OrIcons.Settings, "Card settings") { settingsOpen = true }
+                        CardIcon(OrIcons.Collapse, "Show less") { actions.onModeChange(FloatingMode.Compact) }
+                    }
+                }
+            }
+
+            if (settingsOpen) {
+                CardSettings(scale, row, background, actions)
+                return@Column
+            }
+
+            Spacer(Modifier.height(OrSpacing.md))
+            // The three bike numbers, evenly across the card; output leads, in its zone colour.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                val big = FloatingMetricsLabels.primary(ride)
+                big.forEach { metric ->
+                    Stat(
+                        value = metric.value,
+                        unit = metric.unit,
+                        label = metric.label,
+                        valueStyle = if (metric.id == FloatingMetricId.Output) HeroValue else PrimaryValue,
+                        valueColor = metricColor(metric.id, ride),
+                        swatch = graphSwatch(metric.id, ride),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(OrSpacing.md))
+            LiveGraph(state.powerHistory, state.cadenceHistory, graphPowerColor(ride), Modifier.fillMaxWidth())
+
+            // More stats: folded away by default; the rider opens it once and it stays open.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = OrSize.TouchMin)
+                    .clickable { actions.onDetailsChange(!details) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("More stats", style = Label.onCard(), color = OrColors.OnSurfaceMuted)
+                Icon(
+                    OrIcons.Expand,
+                    contentDescription = if (details) "Hide more stats" else "Show more stats",
+                    tint = OrColors.OnSurfaceMuted,
+                    modifier = Modifier.size(20.dp).rotate(if (details) 180f else 0f),
+                )
+            }
+            AnimatedVisibility(visible = details, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                DetailsGrid(FloatingMetricsLabels.details(ride))
+            }
+
+            Spacer(Modifier.height(if (details) OrSpacing.md else OrSpacing.sm))
+            if (confirmingEnd) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+                    Text("End and save?", style = OrType.Body.onCard(), color = OrColors.OnBackground, modifier = Modifier.weight(1f))
+                    OrSecondaryButton(text = "Keep riding", onClick = { confirmingEnd = false }, modifier = Modifier.buttonScrim())
+                    OrAccentButton(text = "End ride", onClick = {
+                        confirmingEnd = false
+                        actions.onEnd()
+                    })
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+                    OrSecondaryButton(
+                        text = if (ride.isPaused) "Resume" else "Pause",
+                        icon = if (ride.isPaused) OrIcons.Play else OrIcons.Pause,
+                        onClick = actions.onPauseResume,
+                        modifier = Modifier.buttonScrim(),
+                    )
+                    OrSecondaryButton(text = "End", icon = OrIcons.Stop, onClick = { confirmingEnd = true }, modifier = Modifier.buttonScrim())
+                    Spacer(Modifier.weight(1f))
+                    actions.onOpenApp?.let { TextAction("Open OpenRide", OrIcons.OpenApp, it) }
+                }
             }
         }
     }
@@ -315,7 +398,7 @@ private fun Expanded(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardSettings(scale: Float, row: List<FloatingMetricId>, actions: FloatingMetricsActions) {
+private fun CardSettings(scale: Float, row: List<FloatingMetricId>, background: FloatingBackground, actions: FloatingMetricsActions) {
     Column(Modifier.padding(top = OrSpacing.md), verticalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
         SettingsHeading("Card size")
         Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
@@ -325,7 +408,15 @@ private fun CardSettings(scale: Float, row: List<FloatingMetricId>, actions: Flo
                 OrChip(text = name, selected = current == FloatingScale.label(preset), onClick = { actions.onScaleChange(preset) })
             }
         }
-        Text("Or pinch the card to any size.", style = Label, color = OrColors.OnSurfaceMuted)
+        Text("Or pinch the card to any size.", style = Label.onCard(), color = OrColors.OnSurfaceMuted)
+
+        Spacer(Modifier.height(OrSpacing.xs))
+        SettingsHeading("Background")
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+            FloatingBackground.entries.forEach { bg ->
+                OrChip(text = bg.label, selected = bg == background, onClick = { actions.onBackgroundChange(bg) })
+            }
+        }
 
         Spacer(Modifier.height(OrSpacing.xs))
         SettingsHeading("Collapsed row shows (up to ${FloatingMetricId.MAX_ROW})")
@@ -348,7 +439,7 @@ private fun CardSettings(scale: Float, row: List<FloatingMetricId>, actions: Flo
 
 @Composable
 private fun SettingsHeading(text: String) {
-    Text(text, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold), color = OrColors.OnBackground)
+    Text(text, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
 }
 
 /** "More stats": two columns of label and value. */
@@ -359,8 +450,8 @@ private fun DetailsGrid(items: List<Pair<String, String>>) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
                 pair.forEach { (label, value) ->
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, style = Label, color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
-                        Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold), color = OrColors.OnBackground)
+                        Text(label, style = Label.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
+                        Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -386,10 +477,10 @@ private fun Stat(
 ) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = valueStyle, color = valueColor, maxLines = 1)
+            Text(value, style = valueStyle.onCard(), color = valueColor, maxLines = 1)
             if (unit != null) {
                 Spacer(Modifier.width(3.dp))
-                Text(unit, style = Unit_, color = OrColors.OnSurfaceMuted, modifier = Modifier.padding(bottom = 4.dp))
+                Text(unit, style = Unit_.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.padding(bottom = 4.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +488,7 @@ private fun Stat(
                 Box(Modifier.size(width = 12.dp, height = 3.dp).background(swatch, CircleShape))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(label, style = Label, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = Label.onCard(), color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -407,10 +498,11 @@ private fun Stat(
 private fun Pill(text: String, color: Color) {
     Text(
         text,
-        style = Label.copy(fontWeight = FontWeight.SemiBold),
+        style = Label.copy(fontWeight = FontWeight.SemiBold).onCard(),
         color = color,
         modifier = Modifier
             .clip(OrShapes.Pill)
+            .background(if (LocalCardBackground.current == FloatingBackground.Solid) Color.Transparent else CardColor.copy(alpha = ScrimAlpha))
             .background(color.copy(alpha = 0.16f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
@@ -423,13 +515,14 @@ private fun TextAction(text: String, icon: ImageVector? = null, onClick: () -> U
         modifier = Modifier
             .heightIn(min = OrSize.TouchMin)
             .widthIn(min = OrSize.TouchMin)
+            .buttonScrim()
             .clip(OrShapes.Small)
             .clickable(onClick = onClick)
             .padding(horizontal = OrSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, style = OrType.Button, color = OrColors.Accent)
+        Text(text, style = OrType.Button.onCard(), color = OrColors.Accent)
         if (icon != null) Icon(icon, contentDescription = null, tint = OrColors.Accent, modifier = Modifier.size(20.dp))
     }
 }
@@ -446,14 +539,37 @@ private fun CardIcon(icon: ImageVector, description: String, onClick: () -> Unit
     }
 }
 
+/**
+ * A group of the card's controls. On a see-through card the group sits on one dark pill, so its
+ * icons hold up over a white video; on a solid card it's just a row.
+ */
+@Composable
+private fun Controls(content: @Composable () -> Unit) {
+    val scrim = if (LocalCardBackground.current == FloatingBackground.Solid) Modifier
+    else Modifier.background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Pill)
+    Row(scrim, verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+/** A dark backing for a button on a see-through card; nothing on a solid one. */
+@Composable
+private fun Modifier.buttonScrim(): Modifier =
+    if (LocalCardBackground.current == FloatingBackground.Solid) this
+    else background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Small)
+
+private const val ScrimAlpha = 0.7f
+
 /** Output in its zone's colour, plain text without an FTP; the other numbers plain. */
 @Composable
 private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color =
     if (id == FloatingMetricId.Output) outputColor(ride) else OrColors.OnBackground
 
-/** Output in its zone's colour, plain text without an FTP. */
+/** Output in its zone's colour, plain text without an FTP (white on a see-through card). */
 @Composable
-private fun outputColor(ride: InRideUiState): Color = ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
+private fun outputColor(ride: InRideUiState): Color =
+    // Over video a zone colour can match what's behind it, so a see-through card keeps the number
+    // white and leaves the zone to the ring, the graph and the tag.
+    if (LocalCardBackground.current != FloatingBackground.Solid) OrColors.OnBackground
+    else ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
 
 /** The output line takes the zone's colour, or the rider's accent without an FTP. */
 @Composable
@@ -504,7 +620,7 @@ private fun LiveGraph(power: List<Int>, cadence: List<Int>, powerColor: Color, m
 private fun Modifier.clearAndSetGraphSemantics(): Modifier =
     clearAndSetSemantics { contentDescription = "Last minute of output and cadence" }
 
-private val BubbleSize = 96.dp
+private val BubbleSize = 124.dp
 /** Fixed, not "at least": its graph and header fill what they're given, which over another app is the whole screen. */
 private val ExpandedWidth = 560.dp
 private val GraphHeight = 72.dp

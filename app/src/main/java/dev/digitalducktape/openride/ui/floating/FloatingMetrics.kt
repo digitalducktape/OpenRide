@@ -87,6 +87,17 @@ object FloatingScale {
     fun label(scale: Float): String = LABELS[PRESETS.indices.minBy { abs(PRESETS[it] - scale) }]
 }
 
+/**
+ * How much of the app underneath shows through the card. Over a video the rider may want to see
+ * the instructor through it; [Solid] stays readable over anything. Fixed steps rather than a
+ * slider, since a slider is fiddly from the saddle.
+ */
+enum class FloatingBackground(val label: String, val alpha: Float) {
+    Solid("Solid", 0.94f),
+    Half("Half", 0.6f),
+    Clear("Clear", 0.22f),
+}
+
 /** What the card draws: the live ride plus the last minute of output and cadence for its graph. */
 data class FloatingMetricsState(
     val ride: InRideUiState = InRideUiState(),
