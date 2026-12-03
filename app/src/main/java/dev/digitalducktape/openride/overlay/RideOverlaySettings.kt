@@ -1,7 +1,6 @@
 package dev.digitalducktape.openride.overlay
 
 import android.content.Context
-import dev.digitalducktape.openride.ui.floating.FloatingBackground
 import dev.digitalducktape.openride.ui.floating.FloatingMetricId
 import dev.digitalducktape.openride.ui.floating.FloatingMode
 import dev.digitalducktape.openride.ui.floating.FloatingScale
@@ -22,8 +21,8 @@ data class RideOverlayPrefs(
     val row: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW,
     /** "More stats" open on the full card. */
     val details: Boolean = false,
-    /** How see-through the card is. */
-    val background: FloatingBackground = FloatingBackground.Solid,
+    /** The app underneath shows through the card. */
+    val seeThrough: Boolean = false,
     val x: Int = UNPLACED,
     val y: Int = UNPLACED,
 ) {
@@ -62,7 +61,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
             .putFloat(KEY_SCALE, next.scale)
             .putString(KEY_ROW, FloatingMetricId.encode(next.row))
             .putBoolean(KEY_DETAILS, next.details)
-            .putString(KEY_BACKGROUND, next.background.name)
+            .putBoolean(KEY_SEE_THROUGH, next.seeThrough)
             .putInt(KEY_X, next.x)
             .putInt(KEY_Y, next.y)
             .apply()
@@ -75,7 +74,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         scale = FloatingScale.clamp(store.getFloat(KEY_SCALE, FloatingScale.DEFAULT)),
         row = FloatingMetricId.decode(store.getString(KEY_ROW, null)),
         details = store.getBoolean(KEY_DETAILS, false),
-        background = enumOr(store.getString(KEY_BACKGROUND, null), FloatingBackground.Solid),
+        seeThrough = store.getBoolean(KEY_SEE_THROUGH, false),
         x = store.getInt(KEY_X, RideOverlayPrefs.UNPLACED),
         y = store.getInt(KEY_Y, RideOverlayPrefs.UNPLACED),
     )
@@ -89,7 +88,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         const val KEY_SCALE = "scale"
         const val KEY_ROW = "row"
         const val KEY_DETAILS = "details"
-        const val KEY_BACKGROUND = "background"
+        const val KEY_SEE_THROUGH = "see_through"
         const val KEY_X = "x"
         const val KEY_Y = "y"
     }

@@ -40,7 +40,7 @@ class FloatingMetricsCardTest {
     private var scale by mutableStateOf(1f)
     private var row by mutableStateOf(FloatingMetricId.DEFAULT_ROW)
     private var details by mutableStateOf(false)
-    private var background by mutableStateOf(FloatingBackground.Solid)
+    private var seeThrough by mutableStateOf(false)
     private var pauses = 0
     private var ends = 0
     private var opens = 0
@@ -55,7 +55,7 @@ class FloatingMetricsCardTest {
                     scale = scale,
                     row = row,
                     details = details,
-                    background = background,
+                    seeThrough = seeThrough,
                     actions = FloatingMetricsActions(
                         onModeChange = { mode = it },
                         onScaleChange = { scale = it },
@@ -65,7 +65,7 @@ class FloatingMetricsCardTest {
                         onOpenApp = if (withAppButtons) ({ opens++ }) else null,
                         onClose = if (withAppButtons) ({ closes++ }) else null,
                         onDetailsChange = { details = it },
-                        onBackgroundChange = { background = it },
+                        onSeeThroughChange = { seeThrough = it },
                     ),
                 )
             }
@@ -135,15 +135,15 @@ class FloatingMetricsCardTest {
     }
 
     @Test
-    fun `card settings make the card see-through, and stay readable while open`() {
+    fun `card settings switch see-through on and off`() {
         mode = FloatingMode.Expanded
         show()
         compose.onNodeWithContentDescription("Card settings").performClick()
-        compose.onNodeWithText("Clear").performClick()
-        assertEquals(FloatingBackground.Clear, background)
-        // Still in settings after the change, so the rider can switch again.
-        compose.onNodeWithText("Half").performClick()
-        assertEquals(FloatingBackground.Half, background)
+        compose.onNodeWithText("See-through").performClick()
+        assertEquals(true, seeThrough)
+        // Still in settings after the change, so the rider can switch it back.
+        compose.onNodeWithContentDescription("See-through").performClick()
+        assertEquals(false, seeThrough)
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Output", useUnmergedTree = true).assertIsDisplayed()
     }

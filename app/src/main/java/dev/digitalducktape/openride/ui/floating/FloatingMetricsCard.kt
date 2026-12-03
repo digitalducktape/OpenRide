@@ -72,6 +72,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
+import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
@@ -96,8 +97,8 @@ class FloatingMetricsActions(
     val onClose: (() -> Unit)? = null,
     /** "More stats" opened or closed on the full card. */
     val onDetailsChange: (Boolean) -> Unit = {},
-    /** A new [FloatingBackground] from the card's settings. */
-    val onBackgroundChange: (FloatingBackground) -> Unit = {},
+    /** See-through switched on or off in the card's settings. */
+    val onSeeThroughChange: (Boolean) -> Unit = {},
 )
 
 /**
@@ -117,7 +118,7 @@ class FloatingMetricsActions(
  * @param scale the card's size, [FloatingScale.MIN]..[FloatingScale.MAX] (hosts pinch to change it).
  * @param row the compact row's metrics, chosen by the rider in the card's settings.
  * @param details "More stats" is open on the full card.
- * @param background how see-through the card is; text gets a shadow when it isn't solid.
+ * @param seeThrough the app underneath shows through the card; text then gets a halo.
  */
 @Composable
 fun FloatingMetricsCard(
@@ -128,19 +129,19 @@ fun FloatingMetricsCard(
     actions: FloatingMetricsActions,
     modifier: Modifier = Modifier,
     details: Boolean = false,
-    background: FloatingBackground = FloatingBackground.Solid,
+    seeThrough: Boolean = false,
 ) {
     val density = LocalDensity.current
     val clamped = FloatingScale.clamp(scale)
     val scaled = remember(density, clamped) { Density(density.density * clamped, density.fontScale * clamped) }
-    CompositionLocalProvider(LocalDensity provides scaled, LocalCardBackground provides background) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalSeeThrough provides seeThrough) {
         val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
             actions.onModeChange(if (mode == FloatingMode.Compact) FloatingMode.Expanded else FloatingMode.Compact)
         }
         when (mode) {
             FloatingMode.Bubble -> Bubble(state.ride, modifier.then(tap))
             FloatingMode.Compact -> Compact(state.ride, row, actions, modifier.then(tap))
-            FloatingMode.Expanded -> Expanded(state, clamped, row, details, background, actions, modifier.then(tap))
+            FloatingMode.Expanded -> Expanded(state, clamped, row, details, seeThrough, actions, modifier.then(tap))
         }
     }
 }
@@ -174,8 +175,15 @@ private val BubbleUnit = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWei
 
 private val CardColor = Color(0xFF181C22) // OrColors.Surface
 
-/** The rider's [FloatingBackground]; Solid outside a card (the "Ride saved" card). */
-private val LocalCardBackground = staticCompositionLocalOf { FloatingBackground.Solid }
+/** The card is see-through; false outside a card (the "Ride saved" card). */
+private val LocalSeeThrough = staticCompositionLocalOf { false }
+
+/** The card's fill: nearly opaque so it reads over bright video, or half, so the video shows through. */
+private const val SolidAlpha = 0.94f
+private const val SeeThroughAlpha = 0.5f
+
+@Composable
+private fun cardAlpha(): Float = if (LocalSeeThrough.current) SeeThroughAlpha else SolidAlpha
 
 /** A soft dark halo, so white text holds up over a bright video when the card is see-through. */
 private val TextHalo = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1f), blurRadius = 6f)
@@ -183,14 +191,13 @@ private val TextHalo = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = 
 /** [this] with the halo when the card is see-through. */
 @Composable
 private fun TextStyle.onCard(): TextStyle =
-    if (LocalCardBackground.current == FloatingBackground.Solid) this else copy(shadow = TextHalo)
+    if (LocalSeeThrough.current) copy(shadow = TextHalo) else this
 
 @Composable
 private fun Modifier.cardSurface(): Modifier {
-    val bg = LocalCardBackground.current
-    // The outline fades with the fill, so a clear card is just numbers over the video.
-    val outline = OrColors.Outline.copy(alpha = if (bg == FloatingBackground.Clear) 0.35f else 1f)
-    return clip(OrShapes.Large).background(CardColor.copy(alpha = bg.alpha)).border(1.dp, outline, OrShapes.Large)
+    // The outline fades with the fill, so a see-through card is mostly numbers over the video.
+    val outline = OrColors.Outline.copy(alpha = if (LocalSeeThrough.current) 0.5f else 1f)
+    return clip(OrShapes.Large).background(CardColor.copy(alpha = cardAlpha())).border(1.dp, outline, OrShapes.Large)
 }
 
 /**
@@ -201,7 +208,6 @@ private fun Modifier.cardSurface(): Modifier {
 @Composable
 private fun Bubble(ride: InRideUiState, modifier: Modifier) {
     val ring = ride.currentZone?.let { zoneColor(it) } ?: OrColors.Accent
-    val bg = LocalCardBackground.current
     val divider = OrColors.Outline
     val cadence = FloatingMetricsLabels.metric(FloatingMetricId.Cadence, ride)?.value ?: "--"
     val resistance = FloatingMetricsLabels.metric(FloatingMetricId.Resistance, ride)?.value ?: "--"
@@ -210,7 +216,7 @@ private fun Bubble(ride: InRideUiState, modifier: Modifier) {
         modifier = modifier
             .size(BubbleSize)
             .clip(CircleShape)
-            .background(CardColor.copy(alpha = bg.alpha))
+            .background(CardColor.copy(alpha = cardAlpha()))
             .drawBehind {
                 val w = 1.dp.toPx()
                 val mid = size.height / 2
@@ -286,7 +292,7 @@ private fun Expanded(
     scale: Float,
     row: List<FloatingMetricId>,
     details: Boolean,
-    background: FloatingBackground,
+    seeThrough: Boolean,
     actions: FloatingMetricsActions,
     modifier: Modifier,
 ) {
@@ -295,9 +301,8 @@ private fun Expanded(
     var settingsOpen by remember { mutableStateOf(false) }
 
     // The settings panel is always solid, so its options read over any video; the rider's
-    // background comes back on Done.
-    val surfaceBackground = if (settingsOpen) FloatingBackground.Solid else background
-    CompositionLocalProvider(LocalCardBackground provides surfaceBackground) {
+    // see-through comes back on Done.
+    CompositionLocalProvider(LocalSeeThrough provides (seeThrough && !settingsOpen)) {
         Column(modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.lg)) {
             // Header: the clock and why it isn't moving (or the zone), then two controls.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,7 +326,7 @@ private fun Expanded(
             }
 
             if (settingsOpen) {
-                CardSettings(scale, row, background, actions)
+                CardSettings(scale, row, seeThrough, actions)
                 return@Column
             }
 
@@ -398,7 +403,7 @@ private fun Expanded(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardSettings(scale: Float, row: List<FloatingMetricId>, background: FloatingBackground, actions: FloatingMetricsActions) {
+private fun CardSettings(scale: Float, row: List<FloatingMetricId>, seeThrough: Boolean, actions: FloatingMetricsActions) {
     Column(Modifier.padding(top = OrSpacing.md), verticalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
         SettingsHeading("Card size")
         Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
@@ -411,11 +416,20 @@ private fun CardSettings(scale: Float, row: List<FloatingMetricId>, background: 
         Text("Or pinch the card to any size.", style = Label.onCard(), color = OrColors.OnSurfaceMuted)
 
         Spacer(Modifier.height(OrSpacing.xs))
-        SettingsHeading("Background")
-        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
-            FloatingBackground.entries.forEach { bg ->
-                OrChip(text = bg.label, selected = bg == background, onClick = { actions.onBackgroundChange(bg) })
+        // One switch, the whole row a target: easy to hit from the saddle.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = OrSize.TouchMin)
+                .clip(OrShapes.Small)
+                .clickable { actions.onSeeThroughChange(!seeThrough) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                SettingsHeading("See-through")
+                Text("Shows the app behind the card", style = Label, color = OrColors.OnSurfaceMuted)
             }
+            OrSwitch(checked = seeThrough, onCheckedChange = actions.onSeeThroughChange, contentDescription = "See-through")
         }
 
         Spacer(Modifier.height(OrSpacing.xs))
@@ -502,7 +516,7 @@ private fun Pill(text: String, color: Color) {
         color = color,
         modifier = Modifier
             .clip(OrShapes.Pill)
-            .background(if (LocalCardBackground.current == FloatingBackground.Solid) Color.Transparent else CardColor.copy(alpha = ScrimAlpha))
+            .background(if (LocalSeeThrough.current) CardColor.copy(alpha = ScrimAlpha) else Color.Transparent)
             .background(color.copy(alpha = 0.16f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
@@ -545,16 +559,15 @@ private fun CardIcon(icon: ImageVector, description: String, onClick: () -> Unit
  */
 @Composable
 private fun Controls(content: @Composable () -> Unit) {
-    val scrim = if (LocalCardBackground.current == FloatingBackground.Solid) Modifier
-    else Modifier.background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Pill)
+    val scrim = if (LocalSeeThrough.current) Modifier.background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Pill)
+    else Modifier
     Row(scrim, verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 /** A dark backing for a button on a see-through card; nothing on a solid one. */
 @Composable
 private fun Modifier.buttonScrim(): Modifier =
-    if (LocalCardBackground.current == FloatingBackground.Solid) this
-    else background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Small)
+    if (LocalSeeThrough.current) background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Small) else this
 
 private const val ScrimAlpha = 0.7f
 
@@ -568,7 +581,7 @@ private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color =
 private fun outputColor(ride: InRideUiState): Color =
     // Over video a zone colour can match what's behind it, so a see-through card keeps the number
     // white and leaves the zone to the ring, the graph and the tag.
-    if (LocalCardBackground.current != FloatingBackground.Solid) OrColors.OnBackground
+    if (LocalSeeThrough.current) OrColors.OnBackground
     else ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
 
 /** The output line takes the zone's colour, or the rider's accent without an FTP. */

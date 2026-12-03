@@ -51,7 +51,7 @@ fun FloatingMetricsPanel(
     var scale by rememberSaveable { mutableFloatStateOf(FloatingScale.clamp(initialScale)) }
     var rowText by rememberSaveable { mutableStateOf(FloatingMetricId.encode(initialRow)) }
     var details by rememberSaveable { mutableStateOf(false) }
-    var background by rememberSaveable { mutableStateOf(FloatingBackground.Solid) }
+    var seeThrough by rememberSaveable { mutableStateOf(false) }
     var x by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var y by rememberSaveable { mutableFloatStateOf(Float.NaN) }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
@@ -70,7 +70,7 @@ fun FloatingMetricsPanel(
             scale = scale,
             row = FloatingMetricId.decode(rowText),
             details = details,
-            background = background,
+            seeThrough = seeThrough,
             actions = FloatingMetricsActions(
                 onModeChange = { mode = it; onModeChange(it) },
                 onScaleChange = { scale = it; onScaleChange(it) },
@@ -79,7 +79,7 @@ fun FloatingMetricsPanel(
                 onEnd = onEnd,
                 onClose = onClose,
                 onDetailsChange = { details = it },
-                onBackgroundChange = { background = it },
+                onSeeThroughChange = { seeThrough = it },
             ),
             modifier = Modifier
                 .offset { IntOffset(left.roundToInt(), top.roundToInt()) }

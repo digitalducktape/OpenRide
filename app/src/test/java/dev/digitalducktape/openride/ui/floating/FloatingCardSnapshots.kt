@@ -72,7 +72,7 @@ class FloatingCardSnapshots {
         val mode: FloatingMode,
         val scale: Float = 1f,
         val details: Boolean = false,
-        val background: FloatingBackground = FloatingBackground.Solid,
+        val seeThrough: Boolean = false,
         val bright: Boolean = false,
     )
 
@@ -90,11 +90,11 @@ class FloatingCardSnapshots {
             add(Shot("full-extreme-small", extreme, FloatingMode.Expanded, scale = FloatingScale.MIN, details = true))
             add(Shot("full-extreme-large", extreme, FloatingMode.Expanded, scale = FloatingScale.MAX))
             add(Shot("full-paused", paused, FloatingMode.Expanded))
-            FloatingBackground.entries.forEach { bg ->
-                val n = bg.name.lowercase()
-                add(Shot("bright-full-$n", history, FloatingMode.Expanded, background = bg, bright = true))
-                add(Shot("bright-row-$n", history, FloatingMode.Compact, background = bg, bright = true))
-                add(Shot("bright-bubble-$n", history, FloatingMode.Bubble, background = bg, bright = true))
+            listOf(false, true).forEach { on ->
+                val n = if (on) "see-through" else "solid"
+                add(Shot("bright-full-$n", history, FloatingMode.Expanded, seeThrough = on, bright = true))
+                add(Shot("bright-row-$n", history, FloatingMode.Compact, seeThrough = on, bright = true))
+                add(Shot("bright-bubble-$n", history, FloatingMode.Bubble, seeThrough = on, bright = true))
             }
         }
         var shot by mutableStateOf(cases.first())
@@ -109,7 +109,7 @@ class FloatingCardSnapshots {
                         shot.state, shot.mode, shot.scale, FloatingMetricId.DEFAULT_ROW,
                         FloatingMetricsActions({}, {}, {}, {}, {}, onOpenApp = {}, onClose = {}),
                         details = shot.details,
-                        background = shot.background,
+                        seeThrough = shot.seeThrough,
                     )
                 }
             }
