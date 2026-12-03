@@ -17,6 +17,10 @@ data class RideSummary(
     val sensor: SensorState,
     val music: RideMusic?,
     val musicControlsUsed: Boolean,
+    /** The floating card's part in the ride (#100); null for games rides. */
+    val overlay: OverlayUse? = null,
+    val overlayView: OverlayView? = null,
+    val endedFrom: EndedFrom? = null,
 ) {
     companion object {
         val EMPTY = RideSummary(HrState.NONE, HrDropsBucket.ZERO, SensorState.NEVER, null, false)
@@ -35,6 +39,9 @@ data class RideSummary(
  * @param strapWanted false while OpenRide has let the strap go on purpose: a disconnect then is no drop
  * @param strapSaved the active rider has a strap saved
  * @param sensorsOffline the app's one bike-offline rule (`null` until known)
+ * @param overlayBlocked why the floating card (#100) can't show right now ([OverlayUse.OFF] or
+ *   [OverlayUse.NO_PERMISSION]), or null when it can; read at [end] for a ride it never showed in
+ * @param now a monotonic clock in milliseconds, for how long each overlay view was on screen
  */
 class RideTelemetryTracker(
     private val hrConnection: StateFlow<ConnectionState>,
@@ -43,6 +50,8 @@ class RideTelemetryTracker(
     private val sensorsOffline: StateFlow<Boolean?>,
     private val ownMusic: OwnMusicSignal,
     private val scope: CoroutineScope,
+    private val overlayBlocked: () -> OverlayUse? = { null },
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     // Written by collectors on Dispatchers.Default and the Godot thread, read by end() on main.
     @Volatile private var jobs: List<Job> = emptyList()
@@ -55,6 +64,14 @@ class RideTelemetryTracker(
     @Volatile private var ownMusicPlayed = false
     @Volatile private var controlsUsed = false
 
+    // The floating card (#100). Written from the overlay service on main, read by end() on main.
+    private val overlayLock = Any()
+    private var overlayUsed = false
+    private var endedFromOverlay = false
+    private var overlayView: OverlayView? = null
+    private var overlayViewSince = 0L
+    private val overlayMs = mutableMapOf<OverlayView, Long>()
+
     fun begin(type: RideType) {
         runCatching {
             jobs.forEach { it.cancel() }
@@ -66,6 +83,12 @@ class RideTelemetryTracker(
             sensorDropped = false
             ownMusicPlayed = false
             controlsUsed = false
+            synchronized(overlayLock) {
+                overlayUsed = false
+                endedFromOverlay = false
+                overlayView = null
+                overlayMs.clear()
+            }
             jobs = listOf(
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { hrConnection.collect(::onHr) },
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { sensorsOffline.collect(::onSensor) },
@@ -82,6 +105,36 @@ class RideTelemetryTracker(
     /** The rider used the mini player's buttons during this ride. */
     fun markMusicControl() {
         controlsUsed = true
+    }
+
+    /** The floating card is now on screen in [view], or gone ([view] null). Repeats are harmless. */
+    fun overlayShowing(view: OverlayView?) {
+        runCatching {
+            synchronized(overlayLock) {
+                if (view == overlayView) return@synchronized
+                closeOverlayInterval()
+                overlayView = view
+                overlayViewSince = now()
+            }
+        }
+    }
+
+    /** The rider tapped the floating card: a button, or the card itself to change its view. */
+    fun markOverlayUsed() {
+        synchronized(overlayLock) { overlayUsed = true }
+    }
+
+    /** The rider is ending this ride from the floating card. */
+    fun markEndedFromOverlay() {
+        synchronized(overlayLock) {
+            overlayUsed = true
+            endedFromOverlay = true
+        }
+    }
+
+    private fun closeOverlayInterval() {
+        val view = overlayView ?: return
+        overlayMs[view] = (overlayMs[view] ?: 0L) + (now() - overlayViewSince).coerceAtLeast(0L)
     }
 
     fun end(): RideSummary = runCatching {
@@ -107,8 +160,25 @@ class RideTelemetryTracker(
                 RideType.GAMES -> null
             },
             musicControlsUsed = controlsUsed,
-        )
+        ).withOverlay()
     }.getOrDefault(RideSummary.EMPTY)
+
+    private fun RideSummary.withOverlay(): RideSummary {
+        if (type == RideType.GAMES) return this
+        val (use, view, ended) = synchronized(overlayLock) {
+            closeOverlayInterval()
+            this@RideTelemetryTracker.overlayView = null
+            val shown = overlayMs.isNotEmpty()
+            val use = when {
+                overlayUsed -> OverlayUse.USED
+                shown -> OverlayUse.SHOWN
+                else -> runCatching { overlayBlocked() }.getOrNull() ?: OverlayUse.NOT_SHOWN
+            }
+            val view = overlayMs.maxByOrNull { it.value }?.key ?: OverlayView.NONE
+            Triple(use, view, if (endedFromOverlay) EndedFrom.OVERLAY else EndedFrom.APP)
+        }
+        return copy(overlay = use, overlayView = view, endedFrom = ended)
+    }
 
     private fun onHr(state: ConnectionState) {
         val connected = state is ConnectionState.Connected

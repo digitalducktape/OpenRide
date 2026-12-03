@@ -28,13 +28,13 @@ enum class FloatingMode {
  * the expanded card (#100: "customizable metrics"); the expanded card always shows them all.
  */
 enum class FloatingMetricId(val label: String, val unit: String) {
-    Output("OUTPUT", "W"),
-    Cadence("CADENCE", "RPM"),
-    Resistance("RESIST", "%"),
-    HeartRate("HEART", "BPM"),
-    Speed("SPEED", "MPH"),
-    Distance("DISTANCE", "MI"),
-    TotalOutput("TOTAL", "KJ"),
+    Output("Output", "W"),
+    Cadence("Cadence", "rpm"),
+    Resistance("Resistance", "%"),
+    HeartRate("Heart rate", "bpm"),
+    Speed("Speed", "mph"),
+    Distance("Distance", "mi"),
+    TotalOutput("Total output", "kJ"),
     ;
 
     companion object {
@@ -75,6 +75,9 @@ object FloatingScale {
     val PRESETS = listOf(0.85f, 1f, 1.2f)
     private val LABELS = listOf("S", "M", "L")
 
+    /** The presets as the card's settings name them. */
+    val NAMES = listOf("Small", "Medium", "Large")
+
     fun clamp(scale: Float): Float = scale.coerceIn(MIN, MAX)
 
     /** The next preset above [scale], round to the smallest after the largest. */
@@ -97,7 +100,7 @@ data class FloatingMetricsState(
     }
 }
 
-/** One number on the card ("OUTPUT" / "182" / "W"). */
+/** One number on the card ("Output" / "182" / "W"). */
 data class FloatingMetric(val id: FloatingMetricId, val value: String) {
     val label: String get() = id.label
     val unit: String get() = id.unit
@@ -147,6 +150,20 @@ object FloatingMetricsLabels {
     fun secondary(ride: InRideUiState): List<FloatingMetric> =
         listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
             .mapNotNull { metric(it, ride) }
+
+    /**
+     * The expanded card's "More stats": averages and bests, then everything the big three leave out.
+     * Each is a label and a value with its unit ("Avg output", "161 W").
+     */
+    fun details(ride: InRideUiState): List<Pair<String, String>> = buildList {
+        add("Avg output" to "${ride.aggregates.avgPower} W")
+        add("Best output" to "${ride.aggregates.maxPower} W")
+        add("Avg cadence" to "${ride.aggregates.avgCadence} rpm")
+        add("Best cadence" to "${ride.aggregates.maxCadence} rpm")
+        add("Avg resistance" to "${ride.aggregates.avgResistance} %")
+        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
+            .forEach { id -> metric(id, ride)?.let { add(it.label to "${it.value} ${it.unit}") } }
+    }
 
     /** "avg 160 · best 240" under a primary number; resistance has no best (none is tracked). */
     fun avgBest(id: FloatingMetricId, ride: InRideUiState): String? = when (id) {

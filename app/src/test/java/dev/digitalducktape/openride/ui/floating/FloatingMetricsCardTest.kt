@@ -39,6 +39,7 @@ class FloatingMetricsCardTest {
     private var mode by mutableStateOf(FloatingMode.Compact)
     private var scale by mutableStateOf(1f)
     private var row by mutableStateOf(FloatingMetricId.DEFAULT_ROW)
+    private var details by mutableStateOf(false)
     private var pauses = 0
     private var ends = 0
     private var opens = 0
@@ -52,6 +53,7 @@ class FloatingMetricsCardTest {
                     mode = mode,
                     scale = scale,
                     row = row,
+                    details = details,
                     actions = FloatingMetricsActions(
                         onModeChange = { mode = it },
                         onScaleChange = { scale = it },
@@ -60,6 +62,7 @@ class FloatingMetricsCardTest {
                         onEnd = { ends++ },
                         onOpenApp = if (withAppButtons) ({ opens++ }) else null,
                         onClose = if (withAppButtons) ({ closes++ }) else null,
+                        onDetailsChange = { details = it },
                     ),
                 )
             }
@@ -76,21 +79,40 @@ class FloatingMetricsCardTest {
     }
 
     @Test
-    fun `tapping the card expands it, and the buttons step between modes`() {
+    fun `tapping the card expands it, and show less collapses it`() {
         show()
         // The surface is one merged node whose centre is the Pause button: tap the time instead.
         compose.onNodeWithText("12:34", useUnmergedTree = true).performClick()
         assertEquals(FloatingMode.Expanded, mode)
         assertEquals(0, pauses)
-        compose.onNodeWithText("avg 161 · best 244").assertIsDisplayed()
+        compose.onNodeWithText("Output", useUnmergedTree = true).assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Show less").performClick()
         assertEquals(FloatingMode.Compact, mode)
 
-        compose.onNodeWithContentDescription("Minimise").performClick()
-        assertEquals(FloatingMode.Bubble, mode)
-        compose.onNodeWithText("WATTS").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show full card").performClick()
+        assertEquals(FloatingMode.Expanded, mode)
+    }
 
+    @Test
+    fun `more stats folds averages and bests away until opened`() {
+        mode = FloatingMode.Expanded
+        show()
+        compose.onNodeWithText("Best output").assertDoesNotExist()
+        compose.onNodeWithText("More stats").performClick()
+        assertEquals(true, details)
+        compose.onNodeWithText("Best output").assertIsDisplayed()
+        compose.onNodeWithText("244 W").assertIsDisplayed()
+        compose.onNodeWithText("3.92 mi").assertIsDisplayed()
+    }
+
+    @Test
+    fun `card settings shrink it to a bubble, and a tap brings it back`() {
+        mode = FloatingMode.Expanded
+        show()
+        compose.onNodeWithContentDescription("Card settings").performClick()
+        compose.onNodeWithText("Shrink to bubble").performClick()
+        assertEquals(FloatingMode.Bubble, mode)
         compose.onNodeWithText("186", useUnmergedTree = true).performClick()
         assertEquals(FloatingMode.Compact, mode)
     }
@@ -106,30 +128,33 @@ class FloatingMetricsCardTest {
     fun `ending asks first, and keep riding cancels`() {
         mode = FloatingMode.Expanded
         show()
-        compose.onNodeWithText("End ride").performClick()
+        compose.onNodeWithText("End").performClick()
         assertEquals(0, ends)
-        compose.onNodeWithText("End and save this ride?").assertIsDisplayed()
+        compose.onNodeWithText("End and save?").assertIsDisplayed()
         compose.onNodeWithText("Keep riding").performClick()
         assertEquals(0, ends)
 
+        compose.onNodeWithText("End").performClick()
         compose.onNodeWithText("End ride").performClick()
-        compose.onNodeWithText("End ride").performClick() // the confirm button, in the same place's row
         assertEquals(1, ends)
     }
 
     @Test
-    fun `the size button steps to the next preset`() {
+    fun `card settings set the size`() {
         mode = FloatingMode.Expanded
         show()
-        compose.onNodeWithText("M").performClick()
+        compose.onNodeWithContentDescription("Card settings").performClick()
+        compose.onNodeWithText("Large").performClick()
         assertEquals(1.2f, scale)
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("More stats").assertIsDisplayed()
     }
 
     @Test
-    fun `the gear lets the rider choose the row`() {
+    fun `card settings choose the collapsed row`() {
         mode = FloatingMode.Expanded
         show()
-        compose.onNodeWithContentDescription("Choose the row's metrics").performClick()
+        compose.onNodeWithContentDescription("Card settings").performClick()
         compose.onNodeWithText("Distance").performClick()
         assertEquals(
             listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance, FloatingMetricId.HeartRate, FloatingMetricId.Distance),
@@ -143,13 +168,14 @@ class FloatingMetricsCardTest {
     fun `inside OpenRide there is no open-app or hide button`() {
         mode = FloatingMode.Expanded
         show(withAppButtons = false)
-        compose.onNodeWithText("OpenRide").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Hide until you next leave OpenRide").assertDoesNotExist()
+        compose.onNodeWithText("Open OpenRide").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Card settings").performClick()
+        compose.onNodeWithText("Hide until I leave OpenRide").assertDoesNotExist()
     }
 
     @Test
     fun `offline sensors show dashes and say why`() {
         show(ride.copy(sensorsOffline = true))
-        compose.onNodeWithText("SENSORS OFFLINE").assertIsDisplayed()
+        compose.onNodeWithText("Sensors offline").assertIsDisplayed()
     }
 }

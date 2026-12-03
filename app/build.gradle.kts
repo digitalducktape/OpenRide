@@ -135,6 +135,9 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // -Popenride.snapshots=<dir> writes design-review PNGs (FloatingCardSnapshots); off by default.
+            val snapshots = providers.gradleProperty("openride.snapshots").orNull
+            all { test -> if (snapshots != null) test.systemProperty("openride.snapshots", snapshots) }
         }
     }
 

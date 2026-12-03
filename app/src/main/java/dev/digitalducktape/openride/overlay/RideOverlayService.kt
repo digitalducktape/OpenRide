@@ -41,6 +41,8 @@ import dev.digitalducktape.openride.R
 import dev.digitalducktape.openride.appContainer
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.OverlayView
+import dev.digitalducktape.openride.ui.floating.FloatingMode
 import dev.digitalducktape.openride.ui.designsystem.riderAccent
 import dev.digitalducktape.openride.ui.floating.FloatingMetricsActions
 import dev.digitalducktape.openride.ui.floating.FloatingMetricsCard
@@ -150,6 +152,12 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     endedHere = ended,
                 )
             }.distinctUntilChanged().collect(::apply)
+        }
+        scope.launch {
+            // Usage metrics (#100): which view the card is on screen in, for ride_end.
+            combine(content, settings.prefs.map { it.mode }) { shown, mode ->
+                if (shown == OverlayContent.Metrics && frame != null) mode.telemetryView() else null
+            }.distinctUntilChanged().collect { view -> appContainer.rideSessionTracker?.overlayShowing(view) }
         }
         scope.launch {
             // The overlay window keeps the screen on while the ride is moving, as the ride screen does.
@@ -290,23 +298,40 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     mode = prefs.mode,
                     scale = pinching ?: prefs.scale,
                     row = prefs.row,
+                    details = prefs.details,
                     actions = FloatingMetricsActions(
-                        onModeChange = { mode -> settings.update { it.copy(mode = mode) } },
-                        onScaleChange = { scale -> settings.update { it.copy(scale = scale) } },
-                        onRowChange = { row -> settings.update { it.copy(row = row) } },
-                        onPauseResume = { if (rides.state.value == RideSessionState.Paused) rides.resume() else rides.pause() },
+                        onModeChange = { mode -> used { settings.update { it.copy(mode = mode) } } },
+                        onScaleChange = { scale -> used { settings.update { it.copy(scale = scale) } } },
+                        onRowChange = { row -> used { settings.update { it.copy(row = row) } } },
+                        onPauseResume = {
+                            used { if (rides.state.value == RideSessionState.Paused) rides.resume() else rides.pause() }
+                        },
                         onEnd = {
+                            appContainer.rideSessionTracker?.markEndedFromOverlay()
                             endedHere.value = true
                             scope.launch { rides.stop() }
                         },
-                        onOpenApp = ::openApp,
-                        onClose = { hidden.value = true },
+                        onOpenApp = { used(::openApp) },
+                        onClose = { used { hidden.value = true } },
+                        onDetailsChange = { open -> used { settings.update { it.copy(details = open) } } },
                     ),
                 )
                 OverlayContent.Saved -> FloatingRideSavedCard(onOpenApp = ::openApp, onDismiss = { endedHere.value = false })
                 OverlayContent.None -> Unit
             }
         }
+    }
+
+    /** Runs a card action, noting for usage metrics that the rider used the card this ride. */
+    private inline fun used(action: () -> Unit) {
+        appContainer.rideSessionTracker?.markOverlayUsed()
+        action()
+    }
+
+    private fun FloatingMode.telemetryView(): OverlayView = when (this) {
+        FloatingMode.Bubble -> OverlayView.BUBBLE
+        FloatingMode.Compact -> OverlayView.ROW
+        FloatingMode.Expanded -> OverlayView.FULL
     }
 
     /** Brings OpenRide forward (single task: where the rider left it, or the summary after an end here). */

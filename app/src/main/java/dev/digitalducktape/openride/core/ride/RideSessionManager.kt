@@ -357,6 +357,10 @@ class RideSessionManager(
                     sensor = summary.sensor,
                     music = summary.music,
                     musicControlsUsed = summary.musicControlsUsed,
+                    overlay = summary.overlay,
+                    overlayView = summary.overlayView,
+                    // Only a saved ride was "ended"; a discard is the app's call, not the rider's.
+                    endedFrom = summary.endedFrom.takeIf { outcome == RideOutcome.SAVED },
                 ),
             )
         }

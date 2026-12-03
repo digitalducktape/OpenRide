@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.core.content.ContextCompat
 import dev.digitalducktape.openride.core.telemetry.OwnMusicSignal
+import dev.digitalducktape.openride.core.telemetry.OverlayUse
 import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
 import java.time.ZoneId
 import androidx.room.Room
@@ -227,6 +228,13 @@ class AppContainer(private val applicationContext: Context) {
             sensorsOffline = sensorsOffline,
             ownMusic = ownMusicSignal,
             scope = containerScope,
+            overlayBlocked = {
+                when {
+                    !rideOverlaySettings.prefs.value.enabled -> OverlayUse.OFF
+                    !RideOverlayService.permitted(applicationContext) -> OverlayUse.NO_PERMISSION
+                    else -> null
+                }
+            },
         )
     }
 

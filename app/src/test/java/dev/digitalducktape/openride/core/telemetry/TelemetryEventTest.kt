@@ -32,6 +32,8 @@ class TelemetryEventTest {
         MusicPlayerOpen(MusicSurface.TOP_BAR),
         MusicAppChosen(MusicApp.APPLE_MUSIC),
         NotificationAccess(GrantResult.GRANTED),
+        OverlaySetting(OnOff.ON),
+        OverlayPermission(GrantResult.GRANTED),
         HrStrapSelected(HrSelectResult.BT_OFF),
         BikeSensor(BikeSensorState.CONNECTED, SensorPath.POLLING),
         CameraPermission(GrantResult.DENIED),
@@ -78,6 +80,27 @@ class TelemetryEventTest {
                 if (c == ChannelName::class) assertTrue(k.simpleName, k in channelHosts)
             }
         }
+    }
+
+    @Test
+    fun rideEndCarriesTheOverlayWhenGiven() {
+        val e = RideEnd(
+            RideType.JUST_RIDE, DurationBucket.M30_45, RideOutcome.SAVED, DiscardReason.NONE,
+            HrState.NONE, HrDropsBucket.ZERO, SensorState.OK, RideMusic.NONE, musicControlsUsed = false,
+            overlay = OverlayUse.USED, overlayView = OverlayView.ROW, endedFrom = EndedFrom.OVERLAY,
+        )
+        assertEquals("used", e.props()["overlay"])
+        assertEquals("row", e.props()["overlay_view"])
+        assertEquals("overlay", e.props()["ended_from"])
+    }
+
+    @Test
+    fun overlayEvents() {
+        assertEquals("overlay_setting" to mapOf("value" to "off"), OverlaySetting(OnOff.OFF).let { it.name to it.props() })
+        assertEquals(
+            "overlay_permission" to mapOf("result" to "denied"),
+            OverlayPermission(GrantResult.DENIED).let { it.name to it.props() },
+        )
     }
 
     @Test

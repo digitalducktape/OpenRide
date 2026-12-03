@@ -19,6 +19,8 @@ data class RideOverlayPrefs(
     val mode: FloatingMode = FloatingMode.Compact,
     val scale: Float = FloatingScale.DEFAULT,
     val row: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW,
+    /** "More stats" open on the full card. */
+    val details: Boolean = false,
     val x: Int = UNPLACED,
     val y: Int = UNPLACED,
 ) {
@@ -56,6 +58,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
             .putString(KEY_MODE, next.mode.name)
             .putFloat(KEY_SCALE, next.scale)
             .putString(KEY_ROW, FloatingMetricId.encode(next.row))
+            .putBoolean(KEY_DETAILS, next.details)
             .putInt(KEY_X, next.x)
             .putInt(KEY_Y, next.y)
             .apply()
@@ -67,6 +70,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         mode = enumOr(store.getString(KEY_MODE, null), FloatingMode.Compact),
         scale = FloatingScale.clamp(store.getFloat(KEY_SCALE, FloatingScale.DEFAULT)),
         row = FloatingMetricId.decode(store.getString(KEY_ROW, null)),
+        details = store.getBoolean(KEY_DETAILS, false),
         x = store.getInt(KEY_X, RideOverlayPrefs.UNPLACED),
         y = store.getInt(KEY_Y, RideOverlayPrefs.UNPLACED),
     )
@@ -79,6 +83,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         const val KEY_MODE = "mode"
         const val KEY_SCALE = "scale"
         const val KEY_ROW = "row"
+        const val KEY_DETAILS = "details"
         const val KEY_X = "x"
         const val KEY_Y = "y"
     }

@@ -37,6 +37,9 @@ import dev.digitalducktape.openride.core.music.MusicApps
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
 import dev.digitalducktape.openride.core.telemetry.NotificationAccessReporter
+import dev.digitalducktape.openride.core.telemetry.OverlaySetting
+import dev.digitalducktape.openride.core.telemetry.OverlayPermissionReporter
+import dev.digitalducktape.openride.core.telemetry.OnOff
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.ui.music.MiniPlayer
 import dev.digitalducktape.openride.ui.music.openMusicAccessSettings
@@ -146,6 +149,7 @@ fun MainScaffold(
     val musicControlsOn by appContainer.nowPlaying.hasAccess.collectAsState()
     val defaultMusicApp by appContainer.nowPlaying.defaultApp.collectAsState()
     val notificationAccess = remember { NotificationAccessReporter(appContainer.telemetry) }
+    val overlayPermission = remember { OverlayPermissionReporter(appContainer.telemetry) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // The grant is made in Settings: re-read it, then say how the visit went.
         appContainer.nowPlaying.refresh()
@@ -253,6 +257,11 @@ fun MainScaffold(
                     viewModel = profileViewModel,
                     activeProfile = activeProfile,
                     rideOverlaySettings = appContainer.rideOverlaySettings,
+                    onOverlaySwitched = { on ->
+                        appContainer.telemetry.trackSafely { OverlaySetting(if (on) OnOff.ON else OnOff.OFF) }
+                    },
+                    onOverlayPermissionOpened = overlayPermission::onSettingsOpened,
+                    onOverlayPermissionChecked = overlayPermission::onResume,
                     onEditProfile = { outerNavController.navigate(Destinations.ProfileEdit) },
                     onRestoreComplete = {
                         // The active profile (and possibly its id entirely) may no longer be

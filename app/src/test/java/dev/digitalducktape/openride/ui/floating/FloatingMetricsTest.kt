@@ -55,7 +55,7 @@ class FloatingMetricsTest {
     fun `the compact row shows the rider's choice, in display order`() {
         val row = listOf(FloatingMetricId.Output, FloatingMetricId.Speed, FloatingMetricId.TotalOutput)
         assertEquals(listOf("180", "18.3", "14"), FloatingMetricsLabels.compact(ride(), row).map { it.value })
-        assertEquals(listOf("OUTPUT", "SPEED", "TOTAL"), FloatingMetricsLabels.compact(ride(), row).map { it.label })
+        assertEquals(listOf("Output", "Speed", "Total output"), FloatingMetricsLabels.compact(ride(), row).map { it.label })
     }
 
     @Test

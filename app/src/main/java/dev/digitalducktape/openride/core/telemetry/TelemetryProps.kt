@@ -104,6 +104,24 @@ enum class VisitEndReason(override val wire: String) : Wire {
 
 enum class OnOff(override val wire: String) : Wire { ON("on"), OFF("off") }
 
+/**
+ * The floating metrics overlay over a ride (#100), for `ride_end`: [OFF] the rider turned it off in
+ * Profile, [NO_PERMISSION] Android's "display over other apps" isn't granted, [NOT_SHOWN] it could
+ * have shown but OpenRide stayed in front the whole ride, [SHOWN] it floated over another app,
+ * [USED] the rider also tapped it (any button, or the card to change its view).
+ */
+enum class OverlayUse(override val wire: String) : Wire {
+    OFF("off"), NO_PERMISSION("no_permission"), NOT_SHOWN("not_shown"), SHOWN("shown"), USED("used"),
+}
+
+/** The overlay view a ride spent longest in, or [NONE] if it never showed. */
+enum class OverlayView(override val wire: String) : Wire {
+    BUBBLE("bubble"), ROW("row"), FULL("full"), NONE("none"),
+}
+
+/** Where a saved ride was ended: in OpenRide, or from the floating card over another app. */
+enum class EndedFrom(override val wire: String) : Wire { APP("app"), OVERLAY("overlay") }
+
 enum class CalibrationResult(override val wire: String) : Wire { SUCCESS("success"), CANCELLED("cancelled"), FAILED("failed") }
 
 enum class CalibrationMode(override val wire: String) : Wire { LEAN_X("lean_x"), LEAN_2D("lean_2d") }

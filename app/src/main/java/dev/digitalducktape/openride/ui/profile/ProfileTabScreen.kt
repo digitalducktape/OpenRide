@@ -86,6 +86,12 @@ fun ProfileTabScreen(
     musicControlsOn: Boolean,
     onManageMusicControls: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The rider turned the floating metrics on or off (for usage metrics). */
+    onOverlaySwitched: (on: Boolean) -> Unit = {},
+    /** The rider left for Android's "display over other apps" page. */
+    onOverlayPermissionOpened: () -> Unit = {},
+    /** Back in front: whether the overlay is permitted now. */
+    onOverlayPermissionChecked: (granted: Boolean) -> Unit = {},
 ) {
     val activeRoute by routeHolder.activeRoute.collectAsState()
     val consent by viewModel.consent.collectAsState()
@@ -113,6 +119,7 @@ fun ProfileTabScreen(
     LifecycleResumeEffect(Unit) {
         isHome = HomeScreenLauncher.isHome(context)
         overlayPermitted = RideOverlayService.permitted(context)
+        onOverlayPermissionChecked(overlayPermitted)
         onPauseOrDispose {}
     }
     val chooseDefaultHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -204,12 +211,19 @@ fun ProfileTabScreen(
                 ) {
                     if (!overlayPermitted) {
                         OrSecondaryButton(text = "Allow", onClick = {
-                            runCatching { context.startActivity(RideOverlayService.permissionIntent(context)) }
+                            runCatching {
+                                context.startActivity(RideOverlayService.permissionIntent(context))
+                                onOverlayPermissionOpened()
+                            }
                         })
                     } else {
                         OrSecondaryButton(
                             text = if (overlayPrefs.enabled) "Turn off" else "Turn on",
-                            onClick = { rideOverlaySettings.update { it.copy(enabled = !it.enabled) } },
+                            onClick = {
+                                val on = !overlayPrefs.enabled
+                                rideOverlaySettings.update { it.copy(enabled = on) }
+                                onOverlaySwitched(on)
+                            },
                         )
                     }
                 }
