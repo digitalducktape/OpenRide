@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -58,6 +60,7 @@ fun InRideScreen(
     val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
     val scope = rememberCoroutineScope()
     var showEndConfirmation by remember { mutableStateOf(false) }
+    ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
         // Goal progress runs across the very top edge (matching the video ride's strip).
@@ -136,14 +139,23 @@ fun InRideScreen(
             destructive = false,
             onConfirm = {
                 showEndConfirmation = false
-                scope.launch {
-                    val ride = viewModel.endRide()
-                    if (ride != null) onRideEnded(ride.id)
-                }
+                // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
+                scope.launch { viewModel.endRide() }
             },
             onDismiss = { showEndConfirmation = false },
         )
     }
+}
+
+/**
+ * Opens the ride's summary once it has finished, wherever it was ended: this screen's End
+ * button, the class video finishing, or the floating metrics card over another app (#100), in
+ * which case this runs as the rider comes back to OpenRide.
+ */
+@Composable
+internal fun ShowSummaryWhenFinished(sessionState: RideSessionState, onRideEnded: (rideId: Long) -> Unit) {
+    val finished = sessionState as? RideSessionState.Finished ?: return
+    LaunchedEffect(finished.ride.id) { onRideEnded(finished.ride.id) }
 }
 
 /** The goal's progress as a hairline along the top edge, in the rider's colour. */

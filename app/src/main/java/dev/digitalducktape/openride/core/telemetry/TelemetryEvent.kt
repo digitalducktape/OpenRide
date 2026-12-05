@@ -53,7 +53,11 @@ data class RideStart(val type: RideType, val entry: RideEntry, val route: Boolea
     override fun props() = props("type" to type.wire, "entry" to entry.wire, "route" to route.wire())
 }
 
-/** [music] is omitted (null) for games rides, which report music in `games_visit_end`; classes send `none`. */
+/**
+ * [music] is omitted (null) for games rides, which report music in `games_visit_end`; classes send `none`.
+ * [overlay], [overlayView] and [endedFrom] (#100) are omitted (null) for games rides, which never
+ * use the floating card.
+ */
 data class RideEnd(
     val type: RideType,
     val duration: DurationBucket,
@@ -64,6 +68,9 @@ data class RideEnd(
     val sensor: SensorState,
     val music: RideMusic?,
     val musicControlsUsed: Boolean,
+    val overlay: OverlayUse? = null,
+    val overlayView: OverlayView? = null,
+    val endedFrom: EndedFrom? = null,
 ) : TelemetryEvent {
     override val name get() = "ride_end"
     override fun props() = props(
@@ -76,7 +83,22 @@ data class RideEnd(
         "sensor" to sensor.wire,
         "music" to music?.wire,
         "music_controls_used" to musicControlsUsed.wire(),
+        "overlay" to overlay?.wire,
+        "overlay_view" to overlayView?.wire,
+        "ended_from" to endedFrom?.wire,
     )
+}
+
+/** The rider turned the floating metrics overlay on or off in Profile (#100). */
+data class OverlaySetting(val value: OnOff) : TelemetryEvent {
+    override val name get() = "overlay_setting"
+    override fun props() = props("value" to value.wire)
+}
+
+/** The rider went to Android's "display over other apps" page from Profile and came back (#100). */
+data class OverlayPermission(val result: GrantResult) : TelemetryEvent {
+    override val name get() = "overlay_permission"
+    override fun props() = props("result" to result.wire)
 }
 
 // Classes

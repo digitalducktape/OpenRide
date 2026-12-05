@@ -60,6 +60,39 @@ class RideSessionManagerTest {
         assertTrue(!manager.isRideActive.value)
     }
 
+    // --- Distance (#100: kept by the manager, so a view opened mid-ride sees all of it) ------
+
+    @Test
+    fun `distance accumulates from speed while Active, freezes while Paused, and resets on discard`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 40, powerWatts = 150, speedMph = 18.0)
+
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(0.02, manager.distanceMiles.value, 1e-9) // 4 s at 18 mph
+
+        manager.pause()
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(0.02, manager.distanceMiles.value, 1e-9)
+
+        manager.discard(DiscardReason.TOO_SHORT)
+        assertEquals(0.0, manager.distanceMiles.value, 0.0)
+    }
+
+    @Test
+    fun `a ride with a games plan is a game ride, and a Just Ride is not`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(!manager.isGameRide)
+        manager.discard(DiscardReason.TOO_SHORT)
+
+        manager.start(profileId, gamePlan = "kart", entry = RideEntry.GAMES, route = false)
+        assertTrue(manager.isGameRide)
+    }
+
     // --- start() -------------------------------------------------------------------------
 
     @Test

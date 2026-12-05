@@ -40,7 +40,16 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, classes, creator, games. `route`: true, false | How rides are started |
-| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false | Whether rides are saved and whether the heart-rate strap and bike sensors hold up |
+| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). The last three are Just Ride and classes only | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, and whether the floating metrics card is used |
+
+### Floating metrics
+
+| Event | Properties | Why |
+| --- | --- | --- |
+| `overlay_setting` | `value`: on, off | Whether riders turn the floating metrics card off |
+| `overlay_permission` | `result`: granted, denied | Whether Android's "display over other apps" permission gets granted. Sent the first time you come back from that settings page |
+
+On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Profile. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
 
 ### Classes
 

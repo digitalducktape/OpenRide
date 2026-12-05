@@ -35,6 +35,13 @@ class ProfileTabLabelsTest {
     }
 
     @Test
+    fun `the floating metrics row asks for Android's permission before anything else`() {
+        assertEquals("Off. Needs Android's \"display over other apps\"", ProfileTabLabels.floatingMetrics(enabled = true, permitted = false))
+        assertEquals("On", ProfileTabLabels.floatingMetrics(enabled = true, permitted = true))
+        assertEquals("Off", ProfileTabLabels.floatingMetrics(enabled = false, permitted = true))
+    }
+
+    @Test
     fun `the home-screen row says whether OpenRide is the bike's home screen`() {
         assertEquals("Off", ProfileTabLabels.homeScreen(isHome = false))
         assertEquals("On", ProfileTabLabels.homeScreen(isHome = true))

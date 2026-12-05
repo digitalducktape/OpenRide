@@ -276,6 +276,7 @@ func test_the_exit_dialog() -> void:
 
 
 func test_back_steps_back_then_asks_to_exit() -> void:
+	var calls_before: int = local.hub_calls.size()
 	hub.nav.push(HubNav.SETTINGS)
 	await _settle(2)
 	Session.back()
@@ -284,7 +285,7 @@ func test_back_steps_back_then_asks_to_exit() -> void:
 	assert_bool(hub.dialog.visible).is_true()
 	Session.back()  # back closes the dialog: never exits by itself
 	assert_bool(hub.dialog.visible).is_false()
-	assert_array(local.hub_calls.filter(func(c): return c[0] == "exit_hub")).is_empty()
+	assert_array(local.hub_calls.slice(calls_before).filter(func(c): return c[0] == "exit_hub")).is_empty()
 
 
 func test_bakes_go_quiet_when_settled() -> void:

@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import dev.digitalducktape.openride.overlay.RideOverlayService
+import dev.digitalducktape.openride.overlay.RideOverlaySettings
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +69,8 @@ fun ProfileTabScreen(
     viewModel: ProfileTabViewModel,
     /** The app's always-loaded rider (`AppContainer.activeProfile`), so the first frame has it. */
     activeProfile: Profile?,
+    /** The floating metrics overlay's on/off (#100). */
+    rideOverlaySettings: RideOverlaySettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
@@ -82,6 +86,12 @@ fun ProfileTabScreen(
     musicControlsOn: Boolean,
     onManageMusicControls: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The rider turned the floating metrics on or off (for usage metrics). */
+    onOverlaySwitched: (on: Boolean) -> Unit = {},
+    /** The rider left for Android's "display over other apps" page. */
+    onOverlayPermissionOpened: () -> Unit = {},
+    /** Back in front: whether the overlay is permitted now. */
+    onOverlayPermissionChecked: (granted: Boolean) -> Unit = {},
 ) {
     val activeRoute by routeHolder.activeRoute.collectAsState()
     val consent by viewModel.consent.collectAsState()
@@ -103,8 +113,13 @@ fun ProfileTabScreen(
     var isHome by remember { mutableStateOf(HomeScreenLauncher.isHome(context)) }
     var homeError by remember { mutableStateOf<String?>(null) }
     var confirmHomeOff by remember { mutableStateOf(false) }
+    // Floating metrics (#100): Android's permission is granted on its own settings page, so re-read on resume too.
+    val overlayPrefs by rideOverlaySettings.prefs.collectAsState()
+    var overlayPermitted by remember { mutableStateOf(RideOverlayService.permitted(context)) }
     LifecycleResumeEffect(Unit) {
         isHome = HomeScreenLauncher.isHome(context)
+        overlayPermitted = RideOverlayService.permitted(context)
+        onOverlayPermissionChecked(overlayPermitted)
         onPauseOrDispose {}
     }
     val chooseDefaultHome = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -186,6 +201,31 @@ fun ProfileTabScreen(
                         text = if (activeRoute == null) "Load route" else "Change",
                         onClick = { pickRouteFile.launch("*/*") },
                     )
+                }
+                OrSettingsDivider()
+                // #100: a ride keeps recording behind other apps; this is whether its metrics float over them.
+                OrSettingsRow(
+                    title = "Metrics over other apps",
+                    value = ProfileTabLabels.floatingMetrics(overlayPrefs.enabled, overlayPermitted),
+                    valueColor = if (overlayPrefs.enabled && overlayPermitted) OrColors.Success else OrColors.OnSurfaceMuted,
+                ) {
+                    if (!overlayPermitted) {
+                        OrSecondaryButton(text = "Allow", onClick = {
+                            runCatching {
+                                context.startActivity(RideOverlayService.permissionIntent(context))
+                                onOverlayPermissionOpened()
+                            }
+                        })
+                    } else {
+                        OrSecondaryButton(
+                            text = if (overlayPrefs.enabled) "Turn off" else "Turn on",
+                            onClick = {
+                                val on = !overlayPrefs.enabled
+                                rideOverlaySettings.update { it.copy(enabled = on) }
+                                onOverlaySwitched(on)
+                            },
+                        )
+                    }
                 }
             }
 

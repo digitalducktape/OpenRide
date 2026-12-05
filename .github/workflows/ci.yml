@@ -28,6 +28,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Plugin downloads fail now and then (a run on PR #102 couldn't fetch the KSP plugin).
+      # Configuring the build resolves every plugin, so do that first, with retries: a download
+      # blip then costs a retry, and a real test failure still fails once.
+      - name: Resolve Gradle plugins
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew --quiet help && exit 0
+            echo "Gradle setup failed (attempt $attempt of 3); retrying in 20 s"
+            sleep 20
+          done
+          exit 1
+
       # No local.properties and no GODOT_BIN: the SDK comes from the runner's ANDROID_HOME, the
       # Aptabase key is blank (fine for tests), and the games pack export is skipped.
       - name: Unit tests

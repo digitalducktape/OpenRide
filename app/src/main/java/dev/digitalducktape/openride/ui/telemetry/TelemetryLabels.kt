@@ -32,6 +32,7 @@ object TelemetryLabels {
             "Class channels you watch. A channel you added is sent by its YouTube name; playlists only as \"playlist\"",
             "Games played, difficulty, 0–3 stars and whether you won",
             "Whether music played, and which music app you chose",
+            "Whether the floating metrics card is on, shown or used during a ride",
             "Whether backups, restores, imports, routes and updates worked, with rough counts",
         ),
         "Never sent" to listOf(

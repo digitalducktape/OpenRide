@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.map
 
 /**
  * Combined snapshot the in-ride screen renders from. Kept as one immutable value (rather
@@ -94,20 +94,54 @@ data class InRideUiState(
 
 /**
  * In-ride screen (PRD P0-7/P0-9/P0-10/P1-3): the core screen, showing live cadence/resistance/
- * output tiles, the elapsed timer, live power-zone and goal progress, and pause/end controls,
- * sourced from [RideSessionManager] (timer/aggregates/goal), [BikeDataSource] (live sensor
- * feed + connectivity), and the active rider's FTP (for power-zone display).
+ * output tiles, the elapsed timer, live power-zone and goal progress, and pause/end controls.
+ * A thin [ViewModel] over [LiveRideFeed], which the floating metrics overlay (#100) shares.
  */
 class InRideViewModel(
-    private val rideSessionManager: RideSessionManager,
-    private val bikeDataSource: BikeDataSource,
+    rideSessionManager: RideSessionManager,
+    bikeDataSource: BikeDataSource,
     profileRepository: ProfileRepository,
     activeProfileHolder: ActiveProfileHolder,
-    private val heartRateManager: HeartRateManager? = null,
+    heartRateManager: HeartRateManager? = null,
     routeHolder: RouteHolder? = null,
     /** The app's one "sensors offline" rule ([dev.digitalducktape.openride.AppContainer.sensorsOffline]); `null` = not known yet. */
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
 ) : ViewModel() {
+    private val feed = LiveRideFeed(
+        rideSessionManager, bikeDataSource, profileRepository, activeProfileHolder, heartRateManager, routeHolder, sensorsOffline,
+    )
+
+    val uiState: Flow<InRideUiState> = feed.uiState
+
+    fun pause() = feed.pause()
+
+    fun resume() = feed.resume()
+
+    /**
+     * Stops the ride and persists it. Deliberately does *not* call
+     * [RideSessionManager.reset] — that happens when the summary screen this navigates to is
+     * dismissed, so [RideSessionState.Finished] survives long enough for that screen (T8) to
+     * rely on it if needed.
+     */
+    suspend fun endRide(): Ride? = feed.endRide()
+}
+
+/**
+ * The live ride as one [InRideUiState] stream, outside any screen: sourced from
+ * [RideSessionManager] (timer/aggregates/goal/distance), [BikeDataSource] (live sensor feed +
+ * connectivity), and the active rider's FTP (for power-zone display). The in-ride screens read
+ * it through [InRideViewModel]; the floating metrics overlay (#100) reads it directly, since it
+ * lives in a service rather than a screen.
+ */
+class LiveRideFeed(
+    private val rideSessionManager: RideSessionManager,
+    bikeDataSource: BikeDataSource,
+    profileRepository: ProfileRepository,
+    activeProfileHolder: ActiveProfileHolder,
+    heartRateManager: HeartRateManager? = null,
+    routeHolder: RouteHolder? = null,
+    sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
+) {
     // profileRepository.observeProfiles() is backed by a Room @Query Flow, which (unlike the
     // rest of this view model's plain in-memory StateFlows) doesn't necessarily emit its first
     // value synchronously on collection. onStart seeds an empty list immediately so the
@@ -153,8 +187,9 @@ class InRideViewModel(
         heartRateFlow,
         rideSessionManager.autoPaused,
         routeFlow,
-    ) { hr, autoPaused, route ->
-        SecondaryFlow(hr, autoPaused, route)
+        rideSessionManager.distanceMiles,
+    ) { hr, autoPaused, route, distanceMiles ->
+        SecondaryFlow(hr, autoPaused, route, distanceMiles)
     }
 
     val uiState: Flow<InRideUiState> = combine(
@@ -176,35 +211,18 @@ class InRideViewModel(
             heartRateConnectionState = secondary.hr.state,
             autoPaused = secondary.autoPaused,
             route = secondary.route,
+            distanceMiles = secondary.distanceMiles,
         )
-    }.scan(InRideUiState()) { previous, next ->
-        // Distance has no dedicated field on BikeMetrics/RideSample (PRD only requires
-        // cadence/resistance/power to be persisted) — it's accumulated here purely for
-        // display, one elapsedSec tick at a time, and only while the ride is actually
-        // advancing (never during Paused/Idle, and never double-counted across ticks).
-        val tickedForward = next.elapsedSec > previous.elapsedSec
-        val addedMiles = if (tickedForward && next.sessionState == RideSessionState.Active) {
-            val deltaSec = next.elapsedSec - previous.elapsedSec
-            next.metrics.speedMph / 3600.0 * deltaSec
-        } else {
-            0.0
-        }
-        val distanceMiles = previous.distanceMiles + addedMiles
-        // Map accumulated distance onto the active route for the grade/progress overlay (T21).
-        val routePosition = next.route?.positionAt(distanceMiles * METERS_PER_MILE)
-        next.copy(distanceMiles = distanceMiles, routePosition = routePosition)
+    }.map { state ->
+        // Map the ride's distance onto the active route for the grade/progress overlay (T21).
+        state.copy(routePosition = state.route?.positionAt(state.distanceMiles * METERS_PER_MILE))
     }
 
     fun pause() = rideSessionManager.pause()
 
     fun resume() = rideSessionManager.resume()
 
-    /**
-     * Stops the ride and persists it. Deliberately does *not* call
-     * [RideSessionManager.reset] — that happens when the summary screen this navigates to is
-     * dismissed, so [RideSessionState.Finished] survives long enough for that screen (T8) to
-     * rely on it if needed.
-     */
+    /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
     suspend fun endRide(): Ride? = rideSessionManager.stop()
 
     private data class CoreRideFlow(
@@ -225,6 +243,7 @@ class InRideViewModel(
         val hr: HeartRateSnapshot,
         val autoPaused: Boolean,
         val route: Route?,
+        val distanceMiles: Double,
     )
 
     private companion object {

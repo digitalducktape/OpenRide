@@ -50,6 +50,24 @@ object OrIcons {
         "MusicNote",
         "M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z",
     )
+
+    // The floating metrics card (#100): Material's own path data (Apache-2.0), like the above.
+    val Close: ImageVector = materialGlyph(
+        "Close",
+        "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+    )
+    val Minimize: ImageVector = materialGlyph("Minimize", "M6,19h12v2H6z")
+    val Expand: ImageVector = materialGlyph("ExpandMore", "M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z")
+    val Collapse: ImageVector = materialGlyph("ExpandLess", "M12,8l-6,6 1.41,1.41L12,10.83l4.59,4.58L18,14z")
+    val Stop: ImageVector = materialGlyph("Stop", "M6,6h12v12H6z")
+    val More: ImageVector = materialGlyph(
+        "MoreHoriz",
+        "M6,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z",
+    )
+    val OpenApp: ImageVector = materialGlyph(
+        "OpenInNew",
+        "M19,19H5V5h7V3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2v7zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7z",
+    )
 }
 
 /** A 24 × 24 Material icon from its SVG path data. */

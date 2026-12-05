@@ -23,6 +23,16 @@ object ProfileTabLabels {
     /** The home-screen row's value. */
     fun homeScreen(isHome: Boolean): String = if (isHome) "On" else "Off"
 
+    /**
+     * The Metrics over other apps row's value (#100). Android's permission comes first: without
+     * it the switch does nothing, and the ride records in the background either way.
+     */
+    fun floatingMetrics(enabled: Boolean, permitted: Boolean): String = when {
+        !permitted -> "Off. Needs Android's \"display over other apps\""
+        enabled -> "On"
+        else -> "Off"
+    }
+
     /** The Music app row's value: the chosen app, or what happens until one is chosen. */
     fun musicApp(label: String?): String = label ?: "Not chosen. The player's Music button asks"
 
