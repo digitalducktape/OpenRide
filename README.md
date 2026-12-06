@@ -16,11 +16,11 @@ It's installed using a free tool called [OpenPelo](https://github.com/doudar/Ope
 
 ## New in 1.4
 
-Your ride now follows you into other apps, Settings is one tidy page, and you can ride in kilometres.
+A new OpenRide mini-modal records your ride stats while you use other apps like Netflix, Zoom, Plex, a browser and others. And a refreshed Settings page lets you set metric units.
 
-- **Ride stats over other apps** — start a ride, switch to a video, a browser or any other app, and your numbers stay on screen. Keep it small as a bubble, show one row of the numbers you pick, or open the larger card for averages, bests, a live graph, and Pause and End. Drag it anywhere, pinch it to any size, or make it see-through. Switch it on in **Settings → Display OpenRide in other apps**. Thanks to DarkWingMcQuack for asking for it in [#100](https://github.com/digitalducktape/openride/issues/100).
-- **Metric units** — **Settings → Units → Metric** shows distance in km, speed in km/h and weight in kg on the ride screen, in the overlay and in Settings ([#103](https://github.com/digitalducktape/openride/issues/103)).
-- **A new Settings tab** — what used to be Profile is now **Settings**: every option on one page, with the things Android has to allow gathered under **Permissions**, and on/off switches you can see at a glance.
+- **Ride stats over other apps** — Start a ride, then switch to any app on your tablet. All metrics get recorded and stored as a ride. Choose from a small bubble, one row of the metrics you want to see, or a larger card with averages, bests and a live graph. Drag it anywhere and pinch to zoom to the size you want. Thanks to DarkWingMcQuack for the idea ([#100](https://github.com/digitalducktape/openride/issues/100)).
+- **Metric unit setting** — Settings now lets you choose Imperial or Metric for your rides ([#103](https://github.com/digitalducktape/openride/issues/103)).
+- **Refreshed Settings tab** — We streamlined the Settings tab to make it easier to navigate.
 
 <p align="center">
   <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
