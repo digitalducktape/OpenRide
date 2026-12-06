@@ -1,15 +1,9 @@
-OpenRide 1.3: Under-the-hood improvements, added analytics, plus everything from our last release: 7 new mini-games, Import Peloton workout history, Delete a ride, Improvements to video playback, Bug fixes
+OpenRide 1.4: A new OpenRide mini-modal to record your ride stats when using other apps like Netflix, Zoom, Plex, a browser and others. A refreshed Settings page with the ability to set your metric units.
 
-Changes in 1.3:
+Ride stats over other apps: Start a ride, then switch to any app on your tablet. All metrics get recorded and stored as a ride. Choose from a small bubble, one row of the metrics you want to see, or a larger card with averages, bests and a live graph. Drag it anywhere and pinch to zoom to the size you want. Thanks to DarkWingMcQuack for the idea.
 
-Under the hood: This release makes some under-the-hood improvements, including the addition of opt-in analytics.
+Metric unit setting: Settings now lets you choose Imperial or Metric for your rides.
 
-Features recently introduced:
+Refreshed Settings tab: We streamlined the Settings tab to make it easier to navigate.
 
-Seven new games: Watt Lane, Balloon Pump, Keepy Uppy, Power Grid, Ready for Launch, The Pull and Gate Crasher.
-
-Fresh circuits: Each part of a circuit now picks from a pool of games that suit it, so the same circuit plays differently every ride. The new games ask for about a third of your FTP to reach their goal; the harder you push the more stars you earn.
-
-Mute Classes: Classes now let you ride to your own music, and a class opened while music is playing starts muted. Classes also ask YouTube for a format the bike plays smoothly, so the picture stays sharp and does not stutter.
-
-History Import: You can now delete a ride from its details screen, and import your past rides from Peloton's workout-history CSV in Profile. Thanks to coyotemojo and Drewmiller1 for the PR.
+Overlay example video courtesy of Dareful (dareful.com), CC BY 4.0
