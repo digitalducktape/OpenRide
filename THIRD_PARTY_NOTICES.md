@@ -160,7 +160,9 @@ licence, in `games/addons/gdUnit4/` (including the addon's own UI images).
 overlay on other apps" explainer, shows a frame of [Dirt Road Drive](https://dareful.com/dirt-road-drive/).
 Video courtesy of [Dareful](https://dareful.com), licensed under
 [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
-Changes: one frame, cropped and scaled, with OpenRide's ride overlay drawn over it. The credit
+Changes: one frame, cropped and scaled, with OpenRide's ride overlay drawn over it. The README's
+`docs/screenshots/overlay_bubble.png`, `overlay_compact.png` and `overlay_expanded.png` show
+other frames of the same video, changed the same way. The credit
 is also in the release notes of the version that adds it, which the app shows on About & support.
 
 ## Third-party content at runtime

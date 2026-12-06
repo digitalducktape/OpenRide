@@ -58,9 +58,9 @@ The app ships with an **opt-in** launcher alias (`.HomeLauncherAlias`, an
 that is **disabled by default** — installing the app never hijacks the tablet's home screen
 on its own. You turn it on from inside the app:
 
-1. Open **Profile → Device → Home screen** and tap **Turn on**.
+1. Turn on **Settings → Set OpenRide as the home screen launcher**.
 2. Android asks *"Set OpenRide as your default home app?"* — pick **OpenRide** and tap
-   **Set as default**. If you cancel, the row stays **Off**. Where the prompt isn't
+   **Set as default**. If you cancel, the switch stays off. Where the prompt isn't
    available, Android's own Home settings page opens instead.
 
 Once enabled, OpenRide is what boots after the tablet powers on, landing on profile select —
@@ -115,11 +115,10 @@ reading depends on. Per OpenPelo's own setup guidance:
 ## 4. In-app settings shortcuts
 
 Once OpenRide is the launcher, the stock Settings app icon may not be one tap away anymore.
-The Profile tab has two buttons for this (T12, PRD P1-5):
+OpenRide's Settings tab covers this (T12, PRD P1-5):
 
-- **Wi-Fi Settings** — opens Android's Wi-Fi settings screen directly.
-- **Device Settings** — opens Android's top-level Settings screen.
-- **Home screen** — makes OpenRide the tablet's home screen, or stops it (see section 2).
+- **Android settings** — opens Android's top-level Settings screen (Wi-Fi, Bluetooth, volume, display).
+- **Set OpenRide as the home screen launcher** — makes OpenRide the tablet's home screen, or stops it (see section 2).
 
 Both just fire a standard `Settings.ACTION_*` intent at whatever Settings app is installed —
 no special permission or Peloton-specific hook involved.
@@ -131,7 +130,7 @@ browser): OpenRide runs a foreground service for the whole ride, and the ride is
 History as usual. Ending it from the floating card, or back in OpenRide, both save it.
 
 To see your live metrics over the other app, allow **Display over other apps** for OpenRide:
-**Profile → Ride → Metrics over other apps → Allow**. If the tablet's settings don't offer that
+turn on **Settings → Display OpenRide in other apps** and allow it on the Android page that opens. If the tablet's settings don't offer that
 page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
 the sensor build):
 
@@ -148,7 +147,7 @@ pause and end); minimise it to a bubble; or hide it until you next leave OpenRid
 
 To fully back out of everything above, roughly in reverse order:
 
-1. Turn off **Profile → Device → Home screen** (or skip straight to step 2, which removes it
+1. Turn off **Settings → Set OpenRide as the home screen launcher** (or skip straight to step 2, which removes it
    entirely anyway).
 2. Uninstall OpenRide: `adb uninstall dev.digitalducktape.openride.real` — this also removes its
    local database (profiles/ride history), so back up first if you want to keep that (see
@@ -168,15 +167,15 @@ app's scope — those are OpenPelo setup steps, not something OpenRide's own APK
 
 Once OpenRide is on the tablet, it updates itself from this repository's **GitHub Releases**
 instead of you re-running `adb install` every time. There is nothing to configure — the app
-checks the latest release on launch, and you can also check manually from **Profile tab → App
-updates**. (Because the check hits GitHub's public API unauthenticated, the repository must stay
+checks the latest release on launch, and you can also check manually from **Settings → About & support →
+Check for updates**. (Because the check hits GitHub's public API unauthenticated, the repository must stay
 **public**.)
 
 ### Publishing a release
 
 1. Bump `versionCode` (and `versionName`) in `app/build.gradle.kts`, write the release notes into
    `app/src/main/res/raw/release_notes.txt` (starting `OpenRide <major.minor>`), commit, and tag.
-   **Profile → About & support** shows that file as the installed version's notes, offline;
+   **Settings → About & support** shows that file as the installed version's notes, offline;
    `AboutLabelsTest` fails if it names another version.
 2. Build the bike APK: `./gradlew :app:assembleDebugReal`.
 3. Create a GitHub release for the tag and attach the APK **named exactly**
@@ -190,7 +189,7 @@ against, so there's no separate manifest to maintain.
 
 On the next launch, if the latest release's `versionCode` is higher than what's installed, Home
 shows a dismissible **"OpenRide `<version>` is available"** banner. Tapping **Update** (or going
-to **Profile → App updates → Check for updates**) reveals a **Download** button, and once that
+to **Settings → About & support → Check for updates**) reveals a **Download** button, and once that
 finishes an **Install** button that hands the APK to Android's own package installer.
 
 Notes:
@@ -213,6 +212,6 @@ Notes:
 Class content plays through the YouTube app (OpenRide launches it via an intent) and OpenRide
 never overrides audio routing, so Bluetooth-headphone audio "just works" through Android's own
 routing: pair the headphones once in **Android Settings → Connected devices → Bluetooth** (you
-can reach Android settings from OpenRide's Profile tab), and audio follows them automatically
+can reach Android settings from OpenRide's Settings tab), and audio follows them automatically
 whenever they're connected, falling back to the bike's speakers when they're not. There is no
 OpenRide-side setting for this by design — the OS owns it.

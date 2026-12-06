@@ -14,6 +14,22 @@ It's installed using a free tool called [OpenPelo](https://github.com/doudar/Ope
   <img src="docs/screenshots/classes.png" width="32%" alt="Classes catalog" />
 </p>
 
+## New in 1.4
+
+Your ride now follows you into other apps, Settings is one tidy page, and you can ride in kilometres.
+
+- **Ride stats over other apps** — start a ride, switch to a video, a browser or any other app, and your numbers stay on screen. Keep it small as a bubble, show one row of the numbers you pick, or open the larger card for averages, bests, a live graph, and Pause and End. Drag it anywhere, pinch it to any size, or make it see-through. Switch it on in **Settings → Display OpenRide in other apps**. Thanks to DarkWingMcQuack for asking for it in [#100](https://github.com/digitalducktape/openride/issues/100).
+- **Metric units** — **Settings → Units → Metric** shows distance in km, speed in km/h and weight in kg on the ride screen, in the overlay and in Settings ([#103](https://github.com/digitalducktape/openride/issues/103)).
+- **A new Settings tab** — what used to be Profile is now **Settings**: every option on one page, with the things Android has to allow gathered under **Permissions**, and on/off switches you can see at a glance.
+
+<p align="center">
+  <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
+  <img src="docs/screenshots/overlay_compact.png" width="32%" alt="The mini row: time, output, cadence, resistance and distance in one line over the video" />
+  <img src="docs/screenshots/overlay_expanded.png" width="32%" alt="The larger card: output, cadence and resistance with a live graph, averages, bests, and Pause and End buttons" />
+</p>
+
+<sub>Background video: [Dirt Road Drive](https://dareful.com/dirt-road-drive/), courtesy of [Dareful](https://dareful.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
+
 ## New in 1.3
 
 Under-the-hood improvements: steadier lean steering in the camera games with a **Low / Normal / High** sensitivity setting in the games hub, clearer handling when the bike's sensors don't answer, and no surprise pause while you set up a game.
@@ -28,8 +44,8 @@ Seven new mini-games, circuits that change every ride, and a round of fixes for 
 - **Ride to your own music** — **Mute class** in the class player turns the class's sound off and lets your music app play. A class you open while music is playing starts muted.
 - **Sharper class video** — classes now ask YouTube for a format the bike plays smoothly, so the picture holds its resolution instead of dropping to 480p.
 - **Delete a ride** — the bin button on a ride's details removes it from your history.
-- **Import your Peloton history** — **Profile → Backup & restore → Import Peloton history** adds the cycling rides from Peloton's workout-history CSV export to your history. Thanks to coyotemojo and Drewmiller1 for asking for these two.
-- **About & support** — **Profile → About & support** shows what's new in your version, where to send feedback, and how to help fund the app.
+- **Import your Peloton history** — **Settings → Import Peloton history** adds the cycling rides from Peloton's workout-history CSV export to your history. Thanks to coyotemojo and Drewmiller1 for asking for these two.
+- **About & support** — **Settings → About & support** shows what's new in your version, where to send feedback, and how to help fund the app.
 
 ## Support OpenRide
 
@@ -37,7 +53,7 @@ OpenRide is free and always will be. If it's made your rides better and you'd li
 
 <a href="https://buymeacoffee.com/digitalducktape"><img src="https://img.buymeacoffee.com/button-api/?text=Support%20OpenRide%20Development&emoji=&slug=digitalducktape&button_colour=5F7FFF&font_colour=ffffff&font_family=Bree&outline_colour=000000&coffee_colour=FFDD00" alt="Support OpenRide Development on Buy Me a Coffee" /></a>
 
-On the bike, **Profile → About & support** shows a QR code for the same page, so you can scan it with your phone.
+On the bike, **Settings → About & support** shows a QR code for the same page, so you can scan it with your phone.
 
 ## New in 1.1
 
@@ -45,7 +61,7 @@ Your music now has a place in the app, the bike's home screen is a setting you c
 
 - **Music player** — see what's playing in your music app, with its cover, song and artist and previous, play/pause and next buttons, in the top bar and on the Just Ride screen. Tested with Spotify, Apple Music, Pandora, SiriusXM and Plexamp. See [Music player](#music-player).
 - **Music in the games** — game music steps aside while your own music plays, the **♪** button in the hub and in every game opens the player, and there's a Game music switch in the hub's settings.
-- **Home screen setting** — **Profile → Device → Home screen → Turn on** makes OpenRide the screen the bike starts into, with no computer or `adb` commands. This fixes [#47](https://github.com/digitalducktape/openride/issues/47), and the home-screen part of [#63](https://github.com/digitalducktape/openride/issues/63) on the newer tablet. Pressing Home also no longer opens a second copy of the app.
+- **Home screen setting** — **Settings → Set OpenRide as the home screen launcher** makes OpenRide the screen the bike starts into, with no computer or `adb` commands. This fixes [#47](https://github.com/digitalducktape/openride/issues/47), and the home-screen part of [#63](https://github.com/digitalducktape/openride/issues/63) on the newer tablet. Pressing Home also no longer opens a second copy of the app.
 - **Heart-rate strap** — it now connects reliably, reconnects by itself when the link drops, and shows **Connected • 72 bpm** on the pairing screen. Your heart rate also shows in the games.
 - **Ride screen and display fixes** — bigger readings on the ride screens, form labels that no longer overlap their boxes, games that fill the bike's whole screen with no side bars, and one sensor warning that every screen shows and clears together, including when the bike's sensor board goes quiet.
 
@@ -68,14 +84,14 @@ This update brings a new Kart Race, a games hub for your workouts, better game g
 - **A music player for your own music** — what's playing in Spotify, Apple Music, Pandora, SiriusXM, Plexamp and other music apps, with controls, right on the ride screen. [Details below](#music-player)
 - **Mini-games (BETA)** — five pedal-powered games, including a full Kart Race, plus 20-, 30- and 45-minute game circuits and circuits you build yourself. [Details below](#mini-games-beta)
 - **Ride history and personal bests** — a calendar of every past ride, plus your all-time best output, cadence, and duration
-- **Bring your Peloton history with you** — import the workout-history CSV from your Peloton profile (**Profile → Import Peloton history**) and your past rides join your history, totals and personal bests. The export is a summary per ride, so imported rides have no graph
+- **Bring your Peloton history with you** — import the workout-history CSV from your Peloton profile (**Settings → Import Peloton history**) and your past rides join your history, totals and personal bests. The export is a summary per ride, so imported rides have no graph
 - **Export your ride data** — download any ride as a file (TCX or CSV) to keep or use elsewhere, so your data is always yours
 - **Heart-rate strap and Bluetooth headphone support** — pair a heart-rate monitor, see your bpm on the ride screens and in the games, and headphone audio just works once paired
 
 <p align="center">
   <img src="docs/screenshots/ride_summary.png" width="32%" alt="Ride summary with export" />
   <img src="docs/screenshots/history.png" width="32%" alt="Ride history and personal records" />
-  <img src="docs/screenshots/profile.png" width="32%" alt="Profile and settings" />
+  <img src="docs/screenshots/settings.png" width="32%" alt="Settings: rider, units, permissions and data on one page" />
 </p>
 
 ## Music player
@@ -84,10 +100,10 @@ OpenRide shows whatever your music app is playing: the cover, the song and the a
 
 It works with music apps that tell Android what they're playing. It's been tried on the bike with Spotify, Apple Music, Pandora, SiriusXM and Plexamp (a way to play your own library from a Plex server on a NAS).
 
-**To set it up**, open **Profile → Music**:
+**To set it up**, open **Settings**:
 
-1. **Music app** — pick the app you listen to. When nothing is playing, the player offers to open it.
-2. **Now playing** — tap the row. Android needs you to give OpenRide **Notification access** before it will share what other apps are playing, and takes you to that screen.
+1. **Set music app** — pick the app you listen to. When nothing is playing, the player offers to open it.
+2. **Enable music now playing notifications** — turn the switch on. Android needs you to give OpenRide **Notification access** before it will share what other apps are playing, and takes you to that screen.
 
 Android words that permission as access to all notifications. OpenRide only uses it to find out what's playing: it never reads, stores or reacts to a notification, and nothing leaves the bike. You can turn it off again at any time in the same place.
 
@@ -163,7 +179,7 @@ A circuit strings the games into a structured interval workout — warm-up, work
 ### Good to know
 
 - **Resistance scores more.** In the effort games (Dodge Ball and Tug of War), points get a multiplier from 1.0× at light resistance (30% or less) up to 1.5× at 60% and above — but only while you're pedaling at 60 rpm or more, so grinding at a standstill doesn't count.
-- **Targets follow your FTP.** Games scale their power targets to your FTP. Set it in **Profile → Edit profile**; until you do, they assume 150 W.
+- **Targets follow your FTP.** Games scale their power targets to your FTP. Set it in **Settings → Edit profile**; until you do, they assume 150 W.
 - **The camera is optional, and private.** Only Dodge Ball, Kart Race and Gate Crasher need it (and the optional lean modes in Tug of War and Keepy Uppy), to find where your head is or whether you're standing. It looks for a head position, and nothing is recorded or saved. If you don't allow the camera, circuits leave out the games that need it. A well-lit room helps.
 - **Music and sound effects are generated on the device.** Game music turns itself off while you're playing your own music (you can set it to always on or off, and set volumes, in the hub's settings).
 - **Stars and personal bests.** Each game awards up to three stars and remembers your best.
@@ -203,15 +219,15 @@ OpenRide isn't in an app store, but you don't need to be technical to install it
 
 ### Make it the bike's home screen (optional)
 
-To make OpenRide the screen that greets you when the bike turns on, open **Profile → Device → Home screen** and tap **Turn on**, then choose OpenRide in Android's prompt. **Turn off** puts the bike's previous home app back. Making sure a Peloton software update doesn't undo this, and what to do if Peloton's own screen still comes up over OpenRide on newer software, are covered step by step in **[docs/INSTALL.md](docs/INSTALL.md)**. Please read it in full before starting: the order of steps there matters.
+To make OpenRide the screen that greets you when the bike turns on, turn on **Settings → Set OpenRide as the home screen launcher**, then choose OpenRide in Android's prompt. Turning it off puts the bike's previous home app back. Making sure a Peloton software update doesn't undo this, and what to do if Peloton's own screen still comes up over OpenRide on newer software, are covered step by step in **[docs/INSTALL.md](docs/INSTALL.md)**. Please read it in full before starting: the order of steps there matters.
 
 ### Staying up to date
 
-Once it's installed, OpenRide checks this repo's [Releases](https://github.com/digitalducktape/openride/releases) on its own each time it launches, and shows a notice at the top of the screen when a newer build is available. Tap it (or go to **Profile → App updates**) to download and install; no computer needed. Reinstalling from OpenPelo's catalog also gets you the latest release. See [docs/INSTALL.md](docs/INSTALL.md#in-app-updates-t22--22) for details.
+Once it's installed, OpenRide checks this repo's [Releases](https://github.com/digitalducktape/openride/releases) on its own each time it launches, and shows a notice at the top of the screen when a newer build is available. Tap it (or go to **Settings → About & support → Check for updates**) to download and install; no computer needed. Reinstalling from OpenPelo's catalog also gets you the latest release. See [docs/INSTALL.md](docs/INSTALL.md#in-app-updates-t22--22) for details.
 
 ## Privacy
 
-Sharing usage metrics is **off until you say yes**: OpenRide asks once, and nothing is sent otherwise. If you opt in, it sends anonymous counts of which screens and features get used, so we know what to fix. No names, heart rate, power, or song or artist info. To turn it off, go to Profile, then Device, then Share usage metrics. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what is sent.
+Sharing usage metrics is **off until you say yes**: OpenRide asks once, and nothing is sent otherwise. If you opt in, it sends anonymous counts of which screens and features get used, so we know what to fix. No names, heart rate, power, or song or artist info. To turn it off, turn off **Settings → Share app usage metrics**. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what is sent.
 
 ## For developers
 
