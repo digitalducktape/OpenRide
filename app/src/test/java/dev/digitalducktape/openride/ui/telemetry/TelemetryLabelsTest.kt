@@ -16,7 +16,7 @@ class TelemetryLabelsTest {
 
     @Test
     fun noticeCoversOffSwitchAndInFlightRequests() {
-        assertTrue(notice.contains("Share usage metrics"))
+        assertTrue(notice.contains("Share app usage metrics"))
         assertTrue(notice.contains("held in memory only"))
     }
 
@@ -31,7 +31,7 @@ class TelemetryLabelsTest {
         // The prompt body is the maintainer's own wording, which says "app telemetry" on purpose.
         val all = listOf(
             TelemetryLabels.PROMPT_TITLE, TelemetryLabels.SHARE, TelemetryLabels.DECLINE,
-            TelemetryLabels.WHATS_COLLECTED, TelemetryLabels.WHATS_COLLECTED_HINT, TelemetryLabels.SETTINGS_TITLE,
+            TelemetryLabels.WHATS_COLLECTED, TelemetryLabels.WHATS_COLLECTED_HINT, TelemetryLabels.SETTINGS_TITLE, TelemetryLabels.WHY,
             TelemetryLabels.settingsValue(true), TelemetryLabels.settingsValue(false), notice,
         ).joinToString("\n").replace("docs/TELEMETRY.md", "") // the doc's filename is fine
         assertFalse(all.contains("telemetry", ignoreCase = true))

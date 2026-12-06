@@ -2,7 +2,7 @@ package dev.digitalducktape.openride.ui.update
 
 /**
  * The updates screen's derived text and which step's button shows, kept out of the composable so
- * it can be unit-tested. Each step stays its own explicit tap (Check → Download → Install).
+ * it can be unit-tested. The check runs on open; Download and Install stay their own taps.
  */
 object UpdateLabels {
     /** "Installed: 0.5.1 (build 51)". */
@@ -15,9 +15,6 @@ object UpdateLabels {
 
     /** Install shows once the APK is downloaded. */
     fun showInstall(uiState: UpdateViewModel.UiState): Boolean = uiState.downloadedApk != null
-
-    /** Check is the screen's main (accent) action only until there is something newer to fetch. */
-    fun checkIsMainAction(uiState: UpdateViewModel.UiState): Boolean = uiState.available == null
 
     /** The notes panel's heading: "What's new in 0.6.0", or a plain one before a release is found. */
     fun notesTitle(uiState: UpdateViewModel.UiState): String =

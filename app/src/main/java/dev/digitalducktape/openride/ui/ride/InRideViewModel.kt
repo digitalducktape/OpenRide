@@ -17,11 +17,12 @@ import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * Combined snapshot the in-ride screen renders from. Kept as one immutable value (rather
@@ -56,6 +57,8 @@ data class InRideUiState(
     val autoPaused: Boolean = false,
     val route: Route? = null,
     val routePosition: RoutePosition? = null,
+    /** What the rider reads speed and distance in (#103); the numbers above stay mph and miles. */
+    val units: UnitSystem = UnitSystem.Imperial,
 ) {
     val sensorsAvailable: Boolean get() = !sensorsOffline
     val isPaused: Boolean get() = sessionState == RideSessionState.Paused
@@ -106,9 +109,11 @@ class InRideViewModel(
     routeHolder: RouteHolder? = null,
     /** The app's one "sensors offline" rule ([dev.digitalducktape.openride.AppContainer.sensorsOffline]); `null` = not known yet. */
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
+    units: Flow<UnitSystem> = flowOf(UnitSystem.Imperial),
 ) : ViewModel() {
     private val feed = LiveRideFeed(
         rideSessionManager, bikeDataSource, profileRepository, activeProfileHolder, heartRateManager, routeHolder, sensorsOffline,
+        units,
     )
 
     val uiState: Flow<InRideUiState> = feed.uiState
@@ -141,6 +146,8 @@ class LiveRideFeed(
     heartRateManager: HeartRateManager? = null,
     routeHolder: RouteHolder? = null,
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
+    /** The rider's units (#103), from [dev.digitalducktape.openride.core.units.UnitsSettings]. */
+    units: Flow<UnitSystem> = flowOf(UnitSystem.Imperial),
 ) {
     // profileRepository.observeProfiles() is backed by a Room @Query Flow, which (unlike the
     // rest of this view model's plain in-memory StateFlows) doesn't necessarily emit its first
@@ -197,7 +204,8 @@ class LiveRideFeed(
         rideSessionManager.goal,
         ftpFlow,
         secondaryFlow,
-    ) { core, goal, ftp, secondary ->
+        units,
+    ) { core, goal, ftp, secondary, units ->
         InRideUiState(
             elapsedSec = core.elapsedSec,
             sessionState = core.sessionState,
@@ -212,10 +220,11 @@ class LiveRideFeed(
             autoPaused = secondary.autoPaused,
             route = secondary.route,
             distanceMiles = secondary.distanceMiles,
+            units = units,
         )
     }.map { state ->
         // Map the ride's distance onto the active route for the grade/progress overlay (T21).
-        state.copy(routePosition = state.route?.positionAt(state.distanceMiles * METERS_PER_MILE))
+        state.copy(routePosition = state.route?.positionAt(state.distanceMiles * UnitSystem.METERS_PER_MILE))
     }
 
     fun pause() = rideSessionManager.pause()
@@ -245,9 +254,4 @@ class LiveRideFeed(
         val route: Route?,
         val distanceMiles: Double,
     )
-
-    private companion object {
-        /** Exact international-mile conversion, for mapping display miles onto route metres. */
-        const val METERS_PER_MILE = 1609.344
-    }
 }

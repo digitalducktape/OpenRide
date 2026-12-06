@@ -19,7 +19,6 @@ class UpdateLabelsTest {
 
     @Test
     fun `before a check only Check shows, as the main action`() {
-        assertTrue(UpdateLabels.checkIsMainAction(installed))
         assertFalse(UpdateLabels.showDownload(installed))
         assertFalse(UpdateLabels.showInstall(installed))
         assertEquals("Release notes", UpdateLabels.notesTitle(installed))
@@ -28,7 +27,6 @@ class UpdateLabelsTest {
     @Test
     fun `a found release offers Download, not Install`() {
         val found = installed.copy(available = update)
-        assertFalse(UpdateLabels.checkIsMainAction(found))
         assertTrue(UpdateLabels.showDownload(found))
         assertFalse(UpdateLabels.showInstall(found))
         assertEquals("What's new in 0.6.0", UpdateLabels.notesTitle(found))

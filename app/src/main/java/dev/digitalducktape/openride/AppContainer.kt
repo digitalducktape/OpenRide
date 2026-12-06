@@ -64,6 +64,8 @@ import dev.digitalducktape.openride.core.telemetry.MusicSurface
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.core.telemetry.TelemetryConsentStore
+import dev.digitalducktape.openride.core.units.SharedPrefsUnitsSettings
+import dev.digitalducktape.openride.core.units.UnitsSettings
 import dev.digitalducktape.openride.core.update.AvailableUpdate
 import dev.digitalducktape.openride.core.update.UpdateCheckResult
 import dev.digitalducktape.openride.core.update.UpdateRepository
@@ -245,6 +247,9 @@ class AppContainer(private val applicationContext: Context) {
 
     /** The floating metrics overlay's settings (#100): on/off, and where and how the rider left the card. */
     val rideOverlaySettings: RideOverlaySettings by lazy { SharedPrefsRideOverlaySettings(applicationContext) }
+
+    /** Miles or kilometres, for the whole app (#103). */
+    val unitsSettings: UnitsSettings by lazy { SharedPrefsUnitsSettings(applicationContext) }
 
     /**
      * Starts [RideOverlayService] whenever an app ride starts recording ([RideOverlayPolicy.serviceWanted]),

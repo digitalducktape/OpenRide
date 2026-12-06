@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.profile
 
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.units.UnitSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -29,34 +30,27 @@ class ProfileTabLabelsTest {
     }
 
     @Test
+    fun `in metric, weight reads in kilograms and routes in kilometres`() {
+        assertEquals("83.9 kg  •  FTP 210W", ProfileTabLabels.riderDetails(rider(weightKg = 83.91452, ftp = 210), UnitSystem.Metric))
+        assertEquals("Hill loop  •  12.40 km", ProfileTabLabels.routeSummary("Hill loop", 12_400.0, UnitSystem.Metric))
+    }
+
+    @Test
+    fun `the units row names what the rider reads in`() {
+        assertEquals("mi  •  mph  •  lb", ProfileTabLabels.units(UnitSystem.Imperial))
+        assertEquals("km  •  km/h  •  kg", ProfileTabLabels.units(UnitSystem.Metric))
+    }
+
+    @Test
     fun `the strap row says whether one is paired`() {
         assertEquals("Paired", ProfileTabLabels.heartRateStrap(true))
         assertEquals("Not paired", ProfileTabLabels.heartRateStrap(false))
     }
 
     @Test
-    fun `the floating metrics row asks for Android's permission before anything else`() {
-        assertEquals("Off. Needs Android's \"display over other apps\"", ProfileTabLabels.floatingMetrics(enabled = true, permitted = false))
-        assertEquals("On", ProfileTabLabels.floatingMetrics(enabled = true, permitted = true))
-        assertEquals("Off", ProfileTabLabels.floatingMetrics(enabled = false, permitted = true))
-    }
-
-    @Test
-    fun `the home-screen row says whether OpenRide is the bike's home screen`() {
-        assertEquals("Off", ProfileTabLabels.homeScreen(isHome = false))
-        assertEquals("On", ProfileTabLabels.homeScreen(isHome = true))
-    }
-
-    @Test
-    fun `the music app row names the app, or says the player will ask`() {
+    fun `the music app row names the app, or says none is chosen`() {
         assertEquals("Spotify", ProfileTabLabels.musicApp("Spotify"))
-        assertEquals("Not chosen. The player's Music button asks", ProfileTabLabels.musicApp(null))
-    }
-
-    @Test
-    fun `the now playing row names the permission it needs while off`() {
-        assertEquals("On. Shows what's playing, with controls", ProfileTabLabels.musicControls(true))
-        assertEquals("Off. Needs Notification access; reads only what's playing", ProfileTabLabels.musicControls(false))
+        assertEquals("Not chosen yet", ProfileTabLabels.musicApp(null))
     }
 
     @Test

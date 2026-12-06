@@ -28,6 +28,7 @@ import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
@@ -120,6 +121,7 @@ fun InRideScreen(
                 RouteProgressRow(
                     routeName = uiState.route?.name,
                     position = position,
+                    units = uiState.units,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.md),
@@ -238,9 +240,10 @@ private fun ZoneChip(zone: PowerZone, modifier: Modifier = Modifier) {
 private fun RouteProgressRow(
     routeName: String?,
     position: RoutePosition,
+    units: UnitSystem,
     modifier: Modifier = Modifier,
 ) {
-    val remainingMiles = position.remainingMeters / METERS_PER_MILE
+    val remaining = units.distanceFromMeters(position.remainingMeters)
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -253,7 +256,7 @@ private fun RouteProgressRow(
                 maxLines = 1,
             )
             Text(
-                text = "%+.1f%% grade  •  %.2f mi to go".format(position.gradePercent, remainingMiles),
+                text = "%+.1f%% grade  •  %.2f %s to go".format(position.gradePercent, remaining, units.distanceUnit),
                 style = OrType.Body,
                 color = OrColors.OnSurfaceMuted,
                 maxLines = 1,
@@ -272,9 +275,6 @@ private fun RouteProgressRow(
         )
     }
 }
-
-/** Miles are the app's display unit; routes are measured in metres. */
-private const val METERS_PER_MILE = 1609.344
 
 /** Compact goal readout for the timer's sub-label (PRD P1-3) — the top-edge hairline
  *  carries the progress itself. */

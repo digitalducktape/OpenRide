@@ -98,7 +98,12 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         composable(Destinations.ProfileCreate) {
             val viewModel: ProfileEditorViewModel = viewModel(
                 factory = viewModelFactory {
-                    ProfileEditorViewModel(appContainer.profileRepository, appContainer.activeProfileHolder, telemetry = appContainer.telemetry)
+                    ProfileEditorViewModel(
+                        appContainer.profileRepository,
+                        appContainer.activeProfileHolder,
+                        telemetry = appContainer.telemetry,
+                        units = appContainer.unitsSettings.system.value,
+                    )
                 },
             )
             ProfileEditorRoute(
@@ -121,6 +126,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.profileRepository,
                         appContainer.activeProfileHolder,
                         editActiveProfile = true,
+                        units = appContainer.unitsSettings.system.value,
                     )
                 },
             )
@@ -177,6 +183,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             AboutRoute(
                 versionName = BuildConfig.VERSION_NAME,
                 onDone = { navController.popBackStack() },
+                onCheckForUpdates = { navController.navigate(Destinations.AppUpdate) },
             )
         }
 
@@ -207,6 +214,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.heartRateManager,
                         appContainer.routeHolder,
                         sensorsOffline = appContainer.sensorsOffline,
+                        units = appContainer.unitsSettings.system,
                     )
                 },
             )
@@ -236,6 +244,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.heartRateManager,
                         appContainer.routeHolder,
                         sensorsOffline = appContainer.sensorsOffline,
+                        units = appContainer.unitsSettings.system,
                     )
                 },
             )

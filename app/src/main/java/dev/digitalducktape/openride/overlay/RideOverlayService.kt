@@ -129,6 +129,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             container.heartRateManager,
             container.routeHolder,
             sensorsOffline = container.sensorsOffline,
+            units = container.unitsSettings.system,
         ).uiState.toFloatingMetrics().stateIn(scope, SharingStarted.Eagerly, FloatingMetricsState())
 
         val appInFront = ProcessLifecycleOwner.get().lifecycle.currentStateFlow

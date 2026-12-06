@@ -34,18 +34,18 @@ class UpdateChecker(private val json: Json = DefaultJson) {
         val release = try {
             json.decodeFromString(GitHubRelease.serializer(), releaseJson)
         } catch (e: Exception) {
-            return UpdateCheckResult.Failed("Couldn't read the latest release")
+            return UpdateCheckResult.Failed("Couldn't read the latest release. Try again later")
         }
 
         val pattern = Regex("""^openride-${Regex.escape(assetInfix)}-(\d+)\.apk$""")
         val match = release.assets.firstNotNullOfOrNull { asset ->
             pattern.matchEntire(asset.name)?.let { m -> asset to m.groupValues[1].toInt() }
-        } ?: return UpdateCheckResult.Failed("No matching build in the latest release")
+        } ?: return UpdateCheckResult.Failed("The latest release has no download for this bike yet")
 
         val (asset, versionCode) = match
 
         if (!asset.browserDownloadUrl.startsWith(HTTPS_PREFIX, ignoreCase = true)) {
-            return UpdateCheckResult.Failed("Update download URL must be https")
+            return UpdateCheckResult.Failed("The download link isn't secure, so OpenRide won't use it")
         }
 
         return if (versionCode > currentVersionCode) {

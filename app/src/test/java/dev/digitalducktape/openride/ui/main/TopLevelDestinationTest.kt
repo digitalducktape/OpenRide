@@ -15,7 +15,7 @@ class TopLevelDestinationTest {
             TopLevelDestination.entries.map { it.route },
         )
         assertEquals(
-            listOf("Home", "Classes", "Games", "History", "Profile"),
+            listOf("Home", "Classes", "Games", "History", "Settings"),
             TopLevelDestination.entries.map { it.label },
         )
     }

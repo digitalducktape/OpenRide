@@ -224,15 +224,15 @@ private fun SecondaryRow(uiState: InRideUiState, modifier: Modifier = Modifier) 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SecondaryMetric(
             label = "SPEED",
-            unit = "MPH",
-            value = if (live) "%.1f".format(uiState.metrics.speedMph) else dash,
+            unit = uiState.units.speedUnit.uppercase(),
+            value = if (live) "%.1f".format(uiState.units.speed(uiState.metrics.speedMph)) else dash,
             modifier = Modifier.weight(1f),
         )
         SecondaryDivider()
         SecondaryMetric(
             label = "DISTANCE",
-            unit = "MI",
-            value = if (live) "%.2f".format(uiState.distanceMiles) else dash,
+            unit = uiState.units.distanceUnit.uppercase(),
+            value = if (live) "%.2f".format(uiState.units.distance(uiState.distanceMiles)) else dash,
             modifier = Modifier.weight(1f),
         )
         SecondaryDivider()

@@ -57,13 +57,14 @@ object AboutLabels {
 fun AboutRoute(
     versionName: String,
     onDone: () -> Unit,
+    onCheckForUpdates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val notes = remember {
         context.resources.openRawResource(R.raw.release_notes).bufferedReader().use { it.readText() }.trim()
     }
-    AboutScreen(versionName = versionName, releaseNotes = notes, onDone = onDone, modifier = modifier)
+    AboutScreen(versionName = versionName, releaseNotes = notes, onDone = onDone, onCheckForUpdates = onCheckForUpdates, modifier = modifier)
 }
 
 /**
@@ -71,7 +72,7 @@ fun AboutRoute(
  * requests, and a QR code for the developer's Buy Me a Coffee page. A rider scans it with their
  * phone: the bike's tablet may have no browser, so the screen links to nothing and opens nothing.
  *
- * Reached only from Profile → Device → About & support; nothing here pops up on its own, and
+ * Reached only from Settings → Other → About & support; nothing here pops up on its own, and
  * nothing of it shows during rides or games. The notes are the only part that scrolls.
  */
 @Composable
@@ -80,11 +81,16 @@ fun AboutScreen(
     releaseNotes: String,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens App updates (moved here from Settings, 2026-12-05). */
+    onCheckForUpdates: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
         OrTopBar(
             title = "About & support",
-            actions = { OrSecondaryButton(text = "Done", onClick = onDone) },
+            actions = {
+                OrSecondaryButton(text = "Check for updates", onClick = onCheckForUpdates)
+                OrSecondaryButton(text = "Done", onClick = onDone)
+            },
         )
         Row(
             modifier = Modifier

@@ -90,7 +90,7 @@ class UpdateRepositoryTest {
 
         val result = repository.check(currentVersionCode = 1, assetInfix = "real")
 
-        assertEquals(UpdateCheckResult.Failed("Couldn't reach GitHub releases"), result)
+        assertEquals(UpdateCheckResult.Failed("Couldn't reach GitHub. Check the Wi-Fi and try again"), result)
     }
 
     @Test

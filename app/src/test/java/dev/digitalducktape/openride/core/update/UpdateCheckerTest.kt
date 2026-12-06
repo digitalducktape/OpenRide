@@ -94,7 +94,7 @@ class UpdateCheckerTest {
         // Only a real asset published; a mock build finds nothing to install.
         val result = checker.evaluate(currentVersionCode = 1, assetInfix = "mock", releaseJson = releaseJson(infix = "real"))
 
-        assertEquals(UpdateCheckResult.Failed("No matching build in the latest release"), result)
+        assertEquals(UpdateCheckResult.Failed("The latest release has no download for this bike yet"), result)
     }
 
     @Test
@@ -105,14 +105,14 @@ class UpdateCheckerTest {
             releaseJson = releaseJson(apkUrl = "http://github.com/o/r/openride-real-2.apk"),
         )
 
-        assertEquals(UpdateCheckResult.Failed("Update download URL must be https"), result)
+        assertEquals(UpdateCheckResult.Failed("The download link isn't secure, so OpenRide won't use it"), result)
     }
 
     @Test
     fun `malformed JSON fails gracefully`() {
         val result = checker.evaluate(currentVersionCode = 1, assetInfix = "real", releaseJson = "not json at all")
 
-        assertEquals(UpdateCheckResult.Failed("Couldn't read the latest release"), result)
+        assertEquals(UpdateCheckResult.Failed("Couldn't read the latest release. Try again later"), result)
     }
 
     @Test

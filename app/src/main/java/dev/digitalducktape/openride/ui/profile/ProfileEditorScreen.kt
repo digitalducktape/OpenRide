@@ -200,9 +200,9 @@ fun ProfileEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OrTextField(
-                        value = uiState.weightLbsInput,
+                        value = uiState.weightInput,
                         onValueChange = onWeightChange,
-                        label = "Weight (lbs) — optional",
+                        label = "Weight (${uiState.units.weightUnit}) — optional",
                         error = uiState.weightError,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.sm),
@@ -311,7 +311,7 @@ private fun ProfileEditorScreenPreview() {
             uiState = ProfileEditorUiState(
                 name = "Sam",
                 avatarColor = AvatarOptions.colors[1],
-                weightLbsInput = "185",
+                weightInput = "185",
                 ftpInput = "0",
                 ftpError = "Enter an FTP in watts greater than 0",
             ),

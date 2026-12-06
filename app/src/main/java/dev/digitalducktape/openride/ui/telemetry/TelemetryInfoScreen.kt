@@ -23,7 +23,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrTile
 import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
-/** "What's collected" (#85): the usage-metrics notice as short bulleted sections. Reached from the prompt and from Profile. */
+/** "What's collected" (#85): the usage-metrics notice as short bulleted sections. Reached from the prompt and from Settings. */
 @Composable
 fun TelemetryInfoScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
@@ -36,6 +36,12 @@ fun TelemetryInfoScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 .weight(1f)
                 .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.lg),
         ) {
+            Text(
+                text = TelemetryLabels.WHY,
+                style = OrType.Subtitle,
+                color = OrColors.OnBackground,
+                modifier = Modifier.padding(bottom = OrSpacing.lg),
+            )
             // Two columns on the wide bike screen: what's sent on the left, the rest on the right.
             Row(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

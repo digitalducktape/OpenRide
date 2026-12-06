@@ -18,7 +18,7 @@ enum class TopLevelDestination(
     Classes(MainTabs.Classes, "Classes", OrIcons.Classes),
     Games(MainTabs.Games, "Games", OrIcons.Games, emoji = "🎮"),
     History(MainTabs.History, "History", OrIcons.History),
-    Profile(MainTabs.Profile, "Profile", OrIcons.Profile),
+    Profile(MainTabs.Profile, "Settings", OrIcons.Settings),
     ;
 
     companion object {

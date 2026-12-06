@@ -4,6 +4,7 @@ import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -23,6 +24,7 @@ class FloatingMetricsTest {
         ftp: Int? = null,
         strap: Boolean = false,
         bpm: Int? = null,
+        units: UnitSystem = UnitSystem.Imperial,
     ) = InRideUiState(
         elapsedSec = elapsedSec,
         sessionState = if (paused) RideSessionState.Paused else RideSessionState.Active,
@@ -35,7 +37,25 @@ class FloatingMetricsTest {
         heartRatePaired = strap,
         heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Unavailable,
         autoPaused = autoPaused,
+        units = units,
     )
+
+    @Test
+    fun `speed and distance read in the rider's units`() {
+        val imperial = ride()
+        assertEquals("1.23", FloatingMetricsLabels.metric(FloatingMetricId.Distance, imperial)!!.value)
+        assertEquals("mi", FloatingMetricsLabels.metric(FloatingMetricId.Distance, imperial)!!.unit)
+        assertEquals("mph", FloatingMetricsLabels.metric(FloatingMetricId.Speed, imperial)!!.unit)
+
+        val metric = ride(units = UnitSystem.Metric)
+        val speed = FloatingMetricsLabels.metric(FloatingMetricId.Speed, metric)!!
+        val distance = FloatingMetricsLabels.metric(FloatingMetricId.Distance, metric)!!
+        assertEquals("29.4" to "km/h", speed.value to speed.unit)
+        assertEquals("1.99" to "km", distance.value to distance.unit)
+        assertEquals("1.99 km", FloatingMetricsLabels.details(metric).toMap()["Distance"])
+        // Everything else keeps its own unit.
+        assertEquals("W", FloatingMetricsLabels.metric(FloatingMetricId.Output, metric)!!.unit)
+    }
 
     @Test
     fun `the compact row shows output, cadence and resistance, and heart rate once a strap is paired`() {

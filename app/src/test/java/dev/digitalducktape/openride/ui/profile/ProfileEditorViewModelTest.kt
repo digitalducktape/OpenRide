@@ -9,6 +9,7 @@ import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.WeightUnits
 import dev.digitalducktape.openride.core.telemetry.ProfileCreated
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -220,8 +221,25 @@ class ProfileEditorViewModelTest {
         assertEquals("🚴", state.avatarEmoji)
         assertEquals(AvatarOptions.colors[1], state.avatarColor)
         assertEquals("/data/avatars/old.jpg", state.avatarPhotoPath)
-        assertEquals(WeightUnits.formatLbs(80.0), state.weightLbsInput)
+        assertEquals(WeightUnits.formatLbs(80.0), state.weightInput)
         assertEquals("220", state.ftpInput)
+    }
+
+    @Test
+    fun `in metric, weight is typed and prefilled in kg`() = runTest {
+        val id = seedActiveProfile()
+        val editor = ProfileEditorViewModel(profileRepository, activeProfileHolder, editActiveProfile = true, units = UnitSystem.Metric)
+        editor.loadForEdit()
+        assertEquals("80", editor.uiState.value.weightInput)
+        assertEquals(UnitSystem.Metric, editor.uiState.value.units)
+
+        editor.onWeightChange("-1")
+        assertTrue(!editor.save())
+        assertEquals("Enter a weight in kg greater than 0", editor.uiState.value.weightError)
+
+        editor.onWeightChange("72.5")
+        assertTrue(editor.save())
+        assertEquals(72.5, profileRepository.getProfile(id)!!.weightKg!!, 0.0001)
     }
 
     @Test

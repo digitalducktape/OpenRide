@@ -43,7 +43,7 @@ class UpdateRepository(
                 fetcher.fetch(LATEST_RELEASE_URL).use { it.bufferedReader().readText() }
             } catch (e: Exception) {
                 telemetry.trackSafely { UpdateFailed(UpdateStage.CHECK) }
-                return@withContext UpdateCheckResult.Failed("Couldn't reach GitHub releases")
+                return@withContext UpdateCheckResult.Failed("Couldn't reach GitHub. Check the Wi-Fi and try again")
             }
             checker.evaluate(currentVersionCode, assetInfix, body).also {
                 if (it is UpdateCheckResult.Failed) telemetry.trackSafely { UpdateFailed(UpdateStage.CHECK) }

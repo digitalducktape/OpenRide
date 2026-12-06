@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
-import dev.digitalducktape.openride.core.profile.WeightUnits
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.ProfileCreated
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * calorie estimates, power zones P1-3, and export accuracy P1-1). One state for both the
  * create-rider flow and editing the active rider's existing profile.
  *
- * Weight is entered and displayed in *pounds* (matching the app's miles-first units); it is
+ * Weight is entered and displayed in the rider's [units] (pounds or kilograms, #103); it is
  * converted to canonical kilograms only at save time.
  */
 data class ProfileEditorUiState(
@@ -27,7 +27,8 @@ data class ProfileEditorUiState(
     val avatarEmoji: String = AvatarOptions.defaultEmoji,
     val avatarColor: Int = AvatarOptions.defaultColor,
     val avatarPhotoPath: String? = null,
-    val weightLbsInput: String = "",
+    val weightInput: String = "",
+    val units: UnitSystem = UnitSystem.Imperial,
     val weightError: String? = null,
     val ftpInput: String = "",
     val ftpError: String? = null,
@@ -48,8 +49,10 @@ class ProfileEditorViewModel(
     private val activeProfileHolder: ActiveProfileHolder,
     private val editActiveProfile: Boolean = false,
     private val telemetry: Telemetry = NoOpTelemetry,
+    /** The unit the weight is typed in (#103), as Settings had it when the form opened. */
+    private val units: UnitSystem = UnitSystem.Imperial,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ProfileEditorUiState())
+    private val _uiState = MutableStateFlow(ProfileEditorUiState(units = units))
     val uiState: StateFlow<ProfileEditorUiState> = _uiState.asStateFlow()
 
     private var loadedForEdit = false
@@ -69,7 +72,8 @@ class ProfileEditorViewModel(
             avatarEmoji = profile.avatarEmoji,
             avatarColor = profile.avatarColor,
             avatarPhotoPath = profile.avatarPhotoPath,
-            weightLbsInput = profile.weightKg?.let(WeightUnits::formatLbs) ?: "",
+            weightInput = profile.weightKg?.let(units::formatWeight) ?: "",
+            units = units,
             ftpInput = profile.ftp?.toString() ?: "",
         )
     }
@@ -96,8 +100,8 @@ class ProfileEditorViewModel(
         _uiState.value = _uiState.value.copy(avatarPhotoPath = null)
     }
 
-    fun onWeightChange(weightLbs: String) {
-        _uiState.value = _uiState.value.copy(weightLbsInput = weightLbs, weightError = null)
+    fun onWeightChange(weight: String) {
+        _uiState.value = _uiState.value.copy(weightInput = weight, weightError = null)
     }
 
     fun onFtpChange(ftp: String) {
@@ -107,7 +111,7 @@ class ProfileEditorViewModel(
     /**
      * Validates the form and, if valid, persists it and returns `true`: creating inserts a
      * new profile and sets it active; editing updates the active rider's row in place. Name
-     * is required (non-blank); weight (lbs, positive decimal) and FTP (watts, positive whole
+     * is required (non-blank); weight (in [units], positive decimal) and FTP (watts, positive whole
      * number) are optional but must be well-formed if provided. Returns `false` on the first
      * invalid field, surfacing the relevant `*Error` in [ProfileEditorUiState] without
      * touching the repository.
@@ -131,11 +135,11 @@ class ProfileEditorViewModel(
         }
 
         val weightKg: Double? = when {
-            current.weightLbsInput.isBlank() -> null
-            else -> current.weightLbsInput.toDoubleOrNull()?.takeIf { it > 0.0 }
-                ?.let(WeightUnits::lbsToKg)
+            current.weightInput.isBlank() -> null
+            else -> current.weightInput.toDoubleOrNull()?.takeIf { it > 0.0 }
+                ?.let(units::weightToKg)
                 ?: run {
-                    next = next.copy(weightError = "Enter a weight in lbs greater than 0")
+                    next = next.copy(weightError = "Enter a weight in ${units.weightUnit} greater than 0")
                     valid = false
                     null
                 }

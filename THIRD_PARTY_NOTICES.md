@@ -152,6 +152,17 @@ licence, in `games/addons/gdUnit4/` (including the addon's own UI images).
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Bundled images
+
+### Dirt Road Drive (Dareful)
+
+`app/src/main/res/drawable-nodpi/overlay_demo.webp`, the screenshot in Settings' "OpenRide
+overlay on other apps" explainer, shows a frame of [Dirt Road Drive](https://dareful.com/dirt-road-drive/).
+Video courtesy of [Dareful](https://dareful.com), licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+Changes: one frame, cropped and scaled, with OpenRide's ride overlay drawn over it. The credit
+is also in the release notes of the version that adds it, which the app shows on About & support.
+
 ## Third-party content at runtime
 
 OpenRide's class library streams **third-party YouTube videos through YouTube's

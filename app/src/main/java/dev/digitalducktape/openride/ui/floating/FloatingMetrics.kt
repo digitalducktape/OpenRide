@@ -100,10 +100,9 @@ data class FloatingMetricsState(
     }
 }
 
-/** One number on the card ("Output" / "182" / "W"). */
-data class FloatingMetric(val id: FloatingMetricId, val value: String) {
+/** One number on the card ("Output" / "182" / "W"); speed and distance take the rider's units (#103). */
+data class FloatingMetric(val id: FloatingMetricId, val value: String, val unit: String = id.unit) {
     val label: String get() = id.label
-    val unit: String get() = id.unit
 }
 
 /**
@@ -131,11 +130,16 @@ object FloatingMetricsLabels {
             } else {
                 DASH
             }
-            FloatingMetricId.Speed -> live(ride) { "%.1f".format(it.metrics.speedMph) }
-            FloatingMetricId.Distance -> "%.2f".format(ride.distanceMiles)
+            FloatingMetricId.Speed -> live(ride) { "%.1f".format(it.units.speed(it.metrics.speedMph)) }
+            FloatingMetricId.Distance -> "%.2f".format(ride.units.distance(ride.distanceMiles))
             FloatingMetricId.TotalOutput -> "%.0f".format(ride.liveOutputKj)
         }
-        return FloatingMetric(id, value)
+        val unit = when (id) {
+            FloatingMetricId.Speed -> ride.units.speedUnit
+            FloatingMetricId.Distance -> ride.units.distanceUnit
+            else -> id.unit
+        }
+        return FloatingMetric(id, value, unit)
     }
 
     /** The compact row: the rider's [chosen] metrics, less heart rate without a strap. */

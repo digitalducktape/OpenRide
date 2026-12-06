@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -50,6 +51,11 @@ fun UpdateRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Opening this screen is the rider asking to check (About & support's "Check for updates",
+    // or the update notice), so it checks straight away. Download and Install stay their own taps.
+    LaunchedEffect(Unit) {
+        if (uiState.status == null) viewModel.checkForUpdate()
+    }
 
     UpdateScreen(
         uiState = uiState,
@@ -67,7 +73,8 @@ fun UpdateRoute(
  * system installer, so updating the bike's tablet doesn't need ADB. OpenRide also checks on
  * launch and shows a notice in the shell; this screen is the manual entry point.
  *
- * Each step is a separate explicit tap (Check → Download → Install); nothing chains on its own.
+ * The check runs when the screen opens; Download and Install are each their own tap, and nothing
+ * after the check chains on its own.
  * The installed version, the status and the step buttons on the left; the release notes on the
  * right, the only part that scrolls, so the buttons and Done always stay on screen.
  */
@@ -124,11 +131,7 @@ fun UpdateScreen(
                     horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (UpdateLabels.checkIsMainAction(uiState)) {
-                        OrAccentButton(text = "Check for updates", onClick = onCheck, enabled = !uiState.isBusy)
-                    } else {
-                        OrSecondaryButton(text = "Check again", onClick = onCheck, enabled = !uiState.isBusy)
-                    }
+                    OrSecondaryButton(text = "Check again", onClick = onCheck, enabled = !uiState.isBusy)
                     if (UpdateLabels.showDownload(uiState)) {
                         OrAccentButton(text = "Download", onClick = onDownload, enabled = !uiState.isBusy)
                     }
@@ -142,7 +145,7 @@ fun UpdateScreen(
                 OrEyebrow(text = UpdateLabels.notesTitle(uiState))
                 val notes = uiState.available?.notes
                 Text(
-                    text = notes ?: "Check for updates to see what's in the latest release.",
+                    text = notes ?: "When there's a newer version, its release notes show here.",
                     style = OrType.Body,
                     color = if (notes != null) OrColors.OnBackground else OrColors.OnSurfaceMuted,
                     modifier = Modifier

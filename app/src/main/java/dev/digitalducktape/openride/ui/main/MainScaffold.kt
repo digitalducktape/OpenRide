@@ -257,6 +257,7 @@ fun MainScaffold(
                     viewModel = profileViewModel,
                     activeProfile = activeProfile,
                     rideOverlaySettings = appContainer.rideOverlaySettings,
+                    unitsSettings = appContainer.unitsSettings,
                     onOverlaySwitched = { on ->
                         appContainer.telemetry.trackSafely { OverlaySetting(if (on) OnOff.ON else OnOff.OFF) }
                     },
@@ -276,7 +277,6 @@ fun MainScaffold(
                         // "switch rider": pairing is a full-screen flow, not a fifth tab.
                         outerNavController.navigate(Destinations.HrPairing)
                     },
-                    onManageAppUpdates = { outerNavController.navigate(Destinations.AppUpdate) },
                     onShowAbout = { outerNavController.navigate(Destinations.About) },
                     onShowTelemetryInfo = { outerNavController.navigate(Destinations.TelemetryInfo) },
                     onManageContentSources = {

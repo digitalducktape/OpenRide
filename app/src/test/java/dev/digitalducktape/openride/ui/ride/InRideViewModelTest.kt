@@ -16,6 +16,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -52,6 +53,21 @@ class InRideViewModelTest {
         )
         activeProfileHolder.setActiveProfile(profileId)
         fakeBikeDataSource = FakeBikeDataSource()
+    }
+
+    @Test
+    fun `the rider's units follow Settings while riding`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        val units = MutableStateFlow(UnitSystem.Imperial)
+        val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder, units = units)
+        val values = mutableListOf<InRideUiState>()
+        backgroundScope.launch { viewModel.uiState.collect { values.add(it) } }
+        runCurrent()
+        assertEquals(UnitSystem.Imperial, values.last().units)
+
+        units.value = UnitSystem.Metric
+        runCurrent()
+        assertEquals(UnitSystem.Metric, values.last().units)
     }
 
     @Test

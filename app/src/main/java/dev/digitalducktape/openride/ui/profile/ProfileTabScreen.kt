@@ -15,7 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
+import dev.digitalducktape.openride.ui.designsystem.OrIcons
+import dev.digitalducktape.openride.ui.designsystem.OrSize
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,21 +55,20 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsGroup
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsRow
 import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
 import dev.digitalducktape.openride.core.telemetry.Consent
+import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.core.units.UnitsSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Width of the Profile tab's rider column. */
-
 /**
- * Profile nav tab: shows the active rider, offers "Switch rider" (PRD P0-3/P1-6 — tap-to-
- * confirm before clearing the active profile and returning to profile select, so a stray tap
- * mid-session can't silently log the next ride under the wrong rider), quick shortcuts to
- * stock Android Wi-Fi/device settings (PRD P1-5, T12), the home-screen switch (#47), whole-database backup/restore
- * (PRD P1-8, T15), and importing past rides from a Peloton workout-history CSV (#83). Laid out as the rider on the left and grouped settings rows on the right
- * (Ride, Classes, Device, Music, Backup & restore), every row a 72 dp touch target.
+ * The Settings tab (named Profile in code; renamed for riders 2026-12-05): one page, no scrolling,
+ * in five groups. Rider (profile, units, heart-rate strap), Classes & music, Permissions (every
+ * switch Android has to allow: home screen #47, Now playing, usage metrics #85, the overlay #100),
+ * Data (GPX route, backup and restore, Peloton history import #83) and Other (About & support,
+ * Android's own settings). Every row is at least 56 dp tall.
  */
 @Composable
 fun ProfileTabScreen(
@@ -71,10 +77,11 @@ fun ProfileTabScreen(
     activeProfile: Profile?,
     /** The floating metrics overlay's on/off (#100). */
     rideOverlaySettings: RideOverlaySettings,
+    /** Miles or kilometres for the whole app (#103). */
+    unitsSettings: UnitsSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
-    onManageAppUpdates: () -> Unit,
     onShowAbout: () -> Unit,
     onShowTelemetryInfo: () -> Unit,
     onManageContentSources: () -> Unit,
@@ -155,10 +162,14 @@ fun ProfileTabScreen(
         if (text != null) pendingRestoreContent = text
     }
 
-    // One page, no scrolling (the rider's ask, 2026-10-21): three columns of groups under the
-    // shared top bar, which carries the rider and Switch rider; Edit profile is a setting like
-    // the rest. The tallest column is about 360 dp of the 528 between the bars, leaving room for
-    // a notice.
+    // One page with no scrolling (the rider's ask, 2026-10-21), redone 2026-12-05 in plainer
+    // words: every on/off is a switch, everything Android must allow sits under Permissions, and
+    // no setting takes two rows.
+    val units by unitsSettings.system.collectAsState()
+    var showOverlayInfo by remember { mutableStateOf(false) }
+    val sharing = consent == Consent.Granted
+    val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
+
     Row(
         modifier = modifier
             .fillMaxSize()
@@ -169,25 +180,132 @@ fun ProfileTabScreen(
             OrSettingsGroup(title = "Rider") {
                 OrSettingsRow(
                     title = "Edit profile",
-                    value = activeProfile?.let(ProfileTabLabels::riderDetails) ?: "Name, weight, FTP, avatar",
+                    value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) } ?: "Name, weight, FTP, avatar",
                     onClick = onEditProfile,
+                )
+                OrSettingsDivider()
+                OrSettingsRow(title = "Units", value = ProfileTabLabels.units(units)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs), modifier = Modifier.selectableGroup()) {
+                        OrChip(
+                            text = "Imperial",
+                            selected = units == UnitSystem.Imperial,
+                            onClick = { unitsSettings.set(UnitSystem.Imperial) },
+                        )
+                        OrChip(
+                            text = "Metric",
+                            selected = units == UnitSystem.Metric,
+                            onClick = { unitsSettings.set(UnitSystem.Metric) },
+                        )
+                    }
+                }
+                OrSettingsDivider()
+                OrSettingsRow(
+                    title = "Heart-rate strap",
+                    value = ProfileTabLabels.heartRateStrap(pairedStrap),
+                    valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
+                    onClick = onManageHeartRateStrap,
                 )
             }
 
-            OrSettingsGroup(title = "Ride") {
-                val paired = activeProfile?.pairedHrDeviceAddress != null
+            OrSettingsGroup(title = "Classes & music") {
                 OrSettingsRow(
-                    title = "Heart-rate strap",
-                    value = ProfileTabLabels.heartRateStrap(paired),
-                    valueColor = if (paired) OrColors.Success else OrColors.OnSurfaceMuted,
-                    onClick = onManageHeartRateStrap,
+                    title = "Content sources",
+                    value = "Your creators and playlists",
+                    onClick = onManageContentSources,
                 )
                 OrSettingsDivider()
-                // GPX route import (PRD #21/T21).
+                OrSettingsRow(
+                    title = "Set music app",
+                    value = ProfileTabLabels.musicApp(musicApp?.label),
+                    onClick = { pickingMusicApp = true },
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+            // What Android has to allow. Switches that need Android's own page go there; it's re-read on resume.
+            OrSettingsGroup(title = "Permissions") {
+                OrSettingsRow(
+                    title = "Set OpenRide as the home screen launcher",
+                    value = homeError,
+                    valueColor = OrColors.Warning,
+                ) {
+                    OrSwitch(
+                        checked = isHome,
+                        onCheckedChange = { on ->
+                            if (!on) {
+                                if (HomeScreenLauncher.hasOtherHome(context)) confirmHomeOff = true
+                                else homeError = "No other home app to fall back to"
+                            } else {
+                                homeError = null
+                                HomeScreenLauncher.setEnabled(context, true)
+                                isHome = HomeScreenLauncher.isHome(context)
+                                if (!isHome) chooseDefaultHome.launch(HomeScreenLauncher.chooseDefaultIntent(context))
+                            }
+                        },
+                        contentDescription = "Set OpenRide as the home screen launcher",
+                    )
+                }
+                OrSettingsDivider()
+                OrSettingsRow(title = "Enable music now playing notifications") {
+                    OrSwitch(
+                        checked = musicControlsOn,
+                        onCheckedChange = { onManageMusicControls() },
+                        contentDescription = "Enable music now playing notifications",
+                    )
+                }
+                OrSettingsDivider()
+                OrSettingsRow(title = TelemetryLabels.SETTINGS_TITLE) {
+                    InfoButton(contentDescription = TelemetryLabels.WHATS_COLLECTED, onClick = onShowTelemetryInfo)
+                    OrSwitch(
+                        checked = sharing,
+                        onCheckedChange = viewModel::setSharing,
+                        contentDescription = TelemetryLabels.SETTINGS_TITLE,
+                    )
+                }
+                OrSettingsDivider()
+                // #100: one switch for the overlay. Turning it on asks Android first when it must.
+                OrSettingsRow(title = "Display OpenRide in other apps") {
+                    InfoButton(contentDescription = OverlayInfoLabels.TITLE, onClick = { showOverlayInfo = true })
+                    OrSwitch(
+                        checked = overlayPermitted && overlayPrefs.enabled,
+                        onCheckedChange = { on ->
+                            rideOverlaySettings.update { it.copy(enabled = on) }
+                            onOverlaySwitched(on)
+                            if (on && !overlayPermitted) {
+                                runCatching {
+                                    context.startActivity(RideOverlayService.permissionIntent(context))
+                                    onOverlayPermissionOpened()
+                                }
+                            }
+                        },
+                        contentDescription = "Display OpenRide in other apps",
+                    )
+                }
+            }
+
+            OrSettingsGroup(title = "Other") {
+                OrSettingsRow(
+                    title = "About & support",
+                    value = AboutLabels.rowValue(BuildConfig.VERSION_NAME),
+                    onClick = onShowAbout,
+                )
+                OrSettingsDivider()
+                // PRD P1-5 (T12): Android's own settings, for when OpenRide is the launcher.
+                OrSettingsRow(
+                    title = "Android settings",
+                    value = "Wi-Fi, Bluetooth, volume, display",
+                    onClick = { launchSettings(context, Settings.ACTION_SETTINGS) },
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+            OrSettingsGroup(title = "Data") {
                 OrSettingsRow(
                     title = "Route (GPX)",
                     value = routeError
-                        ?: activeRoute?.let { ProfileTabLabels.routeSummary(it.name, it.totalDistanceMeters) }
+                        ?: activeRoute?.let { ProfileTabLabels.routeSummary(it.name, it.totalDistanceMeters, units) }
                         ?: "No route loaded",
                     valueColor = if (routeError != null) OrColors.Warning else OrColors.OnSurfaceMuted,
                 ) {
@@ -198,147 +316,14 @@ fun ProfileTabScreen(
                         })
                     }
                     OrSecondaryButton(
-                        text = if (activeRoute == null) "Load route" else "Change",
+                        text = if (activeRoute == null) "Load" else "Change",
                         onClick = { pickRouteFile.launch("*/*") },
                     )
                 }
                 OrSettingsDivider()
-                // #100: a ride keeps recording behind other apps; this is whether its metrics float over them.
-                OrSettingsRow(
-                    title = "Metrics over other apps",
-                    value = ProfileTabLabels.floatingMetrics(overlayPrefs.enabled, overlayPermitted),
-                    valueColor = if (overlayPrefs.enabled && overlayPermitted) OrColors.Success else OrColors.OnSurfaceMuted,
-                ) {
-                    if (!overlayPermitted) {
-                        OrSecondaryButton(text = "Allow", onClick = {
-                            runCatching {
-                                context.startActivity(RideOverlayService.permissionIntent(context))
-                                onOverlayPermissionOpened()
-                            }
-                        })
-                    } else {
-                        OrSecondaryButton(
-                            text = if (overlayPrefs.enabled) "Turn off" else "Turn on",
-                            onClick = {
-                                val on = !overlayPrefs.enabled
-                                rideOverlaySettings.update { it.copy(enabled = on) }
-                                onOverlaySwitched(on)
-                            },
-                        )
-                    }
-                }
-            }
-
-            OrSettingsGroup(title = "Classes") {
-                OrSettingsRow(
-                    title = "Content sources",
-                    value = "Your creators and playlists",
-                    onClick = onManageContentSources,
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-            // PRD P1-5 (T12): stock Android settings, for when OpenRide is the tablet's launcher.
-            OrSettingsGroup(title = "Device") {
-                OrSettingsRow(
-                    title = "Wi-Fi",
-                    value = "Android Wi-Fi settings",
-                    onClick = { launchSettings(context, Settings.ACTION_WIFI_SETTINGS) },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Device settings",
-                    value = "Volume, display, Bluetooth",
-                    onClick = { launchSettings(context, Settings.ACTION_SETTINGS) },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Home screen",
-                    value = homeError ?: ProfileTabLabels.homeScreen(isHome),
-                    valueColor = when {
-                        homeError != null -> OrColors.Warning
-                        isHome -> OrColors.Success
-                        else -> OrColors.OnSurfaceMuted
-                    },
-                ) {
-                    // One button: two side by side squeezed the title to a word per line.
-                    if (isHome) {
-                        OrSecondaryButton(text = "Turn off", onClick = {
-                            if (HomeScreenLauncher.hasOtherHome(context)) {
-                                confirmHomeOff = true
-                            } else {
-                                homeError = "No other home app to fall back to"
-                            }
-                        })
-                    } else {
-                        OrSecondaryButton(text = "Turn on", onClick = {
-                            homeError = null
-                            HomeScreenLauncher.setEnabled(context, true)
-                            isHome = HomeScreenLauncher.isHome(context)
-                            if (!isHome) chooseDefaultHome.launch(HomeScreenLauncher.chooseDefaultIntent(context))
-                        })
-                    }
-                }
-                OrSettingsDivider()
-                // Opt-in usage metrics (#85): the switch is the whole control; the row below explains it.
-                val sharing = consent == Consent.Granted
-                OrSettingsRow(
-                    title = TelemetryLabels.SETTINGS_TITLE,
-                    value = TelemetryLabels.settingsValue(sharing),
-                    onClick = { viewModel.setSharing(!sharing) },
-                    trailing = {
-                        OrSwitch(
-                            checked = sharing,
-                            onCheckedChange = viewModel::setSharing,
-                            contentDescription = TelemetryLabels.SETTINGS_TITLE,
-                        )
-                    },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = TelemetryLabels.WHATS_COLLECTED,
-                    value = TelemetryLabels.WHATS_COLLECTED_HINT,
-                    onClick = onShowTelemetryInfo,
-                )
-                OrSettingsDivider()
-                OrSettingsRow(title = "App updates", onClick = onManageAppUpdates)
-                OrSettingsDivider()
-                // #86: version, license and the Buy Me a Coffee QR code, on a page of its own.
-                OrSettingsRow(
-                    title = "About & support",
-                    value = AboutLabels.rowValue(BuildConfig.VERSION_NAME),
-                    onClick = onShowAbout,
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-            // The music player's two settings (rider's ask, 2026-10-27): which app its button
-            // opens, and the permission that lets it show what's playing. Here, not under Device:
-            // with the Home screen row, the middle column outgrew the page.
-            OrSettingsGroup(title = "Music") {
-                OrSettingsRow(
-                    title = "Music app",
-                    value = ProfileTabLabels.musicApp(musicApp?.label),
-                    onClick = { pickingMusicApp = true },
-                )
-                OrSettingsDivider()
-                // The player reads other apps' media sessions, which Android only allows with
-                // Notification access; the row says so before Android's own warning does.
-                OrSettingsRow(
-                    title = "Now playing",
-                    value = ProfileTabLabels.musicControls(musicControlsOn),
-                    valueColor = if (musicControlsOn) OrColors.Success else OrColors.OnSurfaceMuted,
-                    onClick = onManageMusicControls,
-                )
-            }
-
-            // Whole-database backup and restore (PRD P1-8, T15).
-            OrSettingsGroup(title = "Backup & restore") {
                 OrSettingsRow(
                     title = "Back up",
-                    value = "Every rider and ride, as a file",
+                    value = "Also saved after every ride",
                     onClick = {
                         scope.launch {
                             val backup = viewModel.createBackupContent()
@@ -354,7 +339,6 @@ fun ProfileTabScreen(
                     onClick = { pickBackupFile.launch("application/json") },
                 )
                 OrSettingsDivider()
-                // Adds to the active rider's history; nothing is replaced (#83).
                 OrSettingsRow(
                     title = "Import Peloton history",
                     value = importResult ?: ProfileTabLabels.IMPORT_HINT,
@@ -366,15 +350,10 @@ fun ProfileTabScreen(
                     onClick = { pickHistoryFile.launch("*/*") },
                 )
             }
-            Text(
-                // The folder only: the full file name wrapped over four lines in the column.
-                text = "Also saved after every ride to " + MediaStoreAutoBackupStore.RELATIVE_PATH.trimEnd('/'),
-                style = OrType.Caption,
-                color = OrColors.OnSurfaceMuted,
-                modifier = Modifier.padding(horizontal = OrSpacing.md),
-            )
         }
     }
+
+    if (showOverlayInfo) OverlayInfoDialog(onDismiss = { showOverlayInfo = false })
 
     if (confirmHomeOff) {
         OrConfirmDialog(
@@ -425,5 +404,14 @@ fun ProfileTabScreen(
                 }
             },
         )
+    }
+}
+
+
+/** An ⓘ that opens a setting's explanation, at the smallest touch size. */
+@Composable
+private fun InfoButton(contentDescription: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(OrSize.TouchMin)) {
+        Icon(OrIcons.Info, contentDescription = contentDescription, tint = OrColors.OnSurfaceMuted)
     }
 }
