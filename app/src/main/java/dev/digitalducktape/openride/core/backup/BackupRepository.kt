@@ -80,6 +80,9 @@ class BackupRepository(
      * IDs are preserved exactly as backed up — Room only auto-generates a fresh id when an
      * autoGenerate primary key field is 0 — so every ride's `profileId` and every sample's
      * `rideId` still points at the right restored row afterward.
+     *
+     * Restored rides go straight into the tables, never through ride saving, so a restore sends
+     * no `ride.saved` webhook (#105): the rides were already sent, if at all, when first ridden.
      */
     suspend fun restore(snapshot: BackupSnapshot) {
         require(snapshot.version <= BackupSnapshot.CURRENT_VERSION) {

@@ -19,6 +19,8 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.common.ExportShare
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.digitalducktape.openride.core.webhook.WebhookState
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -253,6 +255,9 @@ fun MainScaffold(
                 )
             }
             composable(MainTabs.Profile) {
+                val webhookState by remember(activeProfile?.uuid) {
+                    activeProfile?.uuid?.let(appContainer.webhookSettings::observe) ?: flowOf(WebhookState(null, null))
+                }.collectAsState(initial = WebhookState(null, null))
                 ProfileTabScreen(
                     viewModel = profileViewModel,
                     activeProfile = activeProfile,
@@ -282,6 +287,8 @@ fun MainScaffold(
                     onManageContentSources = {
                         outerNavController.navigate(Destinations.ContentSources)
                     },
+                    webhookState = webhookState,
+                    onManageWebhook = { outerNavController.navigate(Destinations.Webhook) },
                     routeHolder = appContainer.routeHolder,
                     musicApp = remember(defaultMusicApp) { defaultMusicApp?.let { MusicApps.find(context, it) } },
                     onMusicAppChosen = {

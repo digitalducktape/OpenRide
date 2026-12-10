@@ -33,6 +33,17 @@ interface RideDao {
     @Query("SELECT * FROM ride_samples WHERE rideId = :rideId ORDER BY tSec ASC")
     suspend fun getSamples(rideId: Long): List<RideSample>
 
+    /** The ride the webhook queue (#105) holds by [Ride.uuid]; null once the ride is deleted. */
+    @Query("SELECT * FROM rides WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): Ride?
+
+    /**
+     * Mean of this ride's recorded heart-rate samples (#105), or null when it has none: rides
+     * without a paired strap record `null`, and a reading of 0 means no contact, so neither counts.
+     */
+    @Query("SELECT AVG(heartRateBpm) FROM ride_samples WHERE rideId = :rideId AND heartRateBpm > 0")
+    suspend fun getAverageHeartRate(rideId: Long): Double?
+
     /**
      * Deletes one ride (#84). Its samples and game results go with it: both tables reference
      * the ride with `ON DELETE CASCADE`.

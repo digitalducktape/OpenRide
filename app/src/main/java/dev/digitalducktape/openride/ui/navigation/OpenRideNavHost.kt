@@ -19,6 +19,8 @@ import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.ui.creator.CreatorRoute
 import dev.digitalducktape.openride.ui.creator.CreatorViewModel
 import dev.digitalducktape.openride.ui.sources.ContentSourcesRoute
+import dev.digitalducktape.openride.ui.webhook.WebhookRoute
+import dev.digitalducktape.openride.ui.webhook.WebhookViewModel
 import dev.digitalducktape.openride.ui.sources.ContentSourcesViewModel
 import dev.digitalducktape.openride.ui.about.AboutRoute
 import dev.digitalducktape.openride.ui.update.UpdateRoute
@@ -185,6 +187,22 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 onDone = { navController.popBackStack() },
                 onCheckForUpdates = { navController.navigate(Destinations.AppUpdate) },
             )
+        }
+
+        composable(Destinations.Webhook) {
+            // Per rider: the rider whose Settings opened it. None (a restore just ran) goes back.
+            val rider = appContainer.activeProfile.value
+            if (rider == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+            val viewModel: WebhookViewModel = viewModel(
+                key = "webhook-${rider.uuid}",
+                factory = viewModelFactory {
+                    WebhookViewModel(rider.uuid, appContainer.webhookSettings, appContainer.rideWebhook)
+                },
+            )
+            WebhookRoute(viewModel = viewModel, onDone = { navController.popBackStack() })
         }
 
         composable(Destinations.ContentSources) {

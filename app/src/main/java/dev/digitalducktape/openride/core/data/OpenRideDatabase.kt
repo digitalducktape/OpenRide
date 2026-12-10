@@ -3,12 +3,13 @@ package dev.digitalducktape.openride.core.data
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.util.UUID
 import dev.digitalducktape.openride.core.content.ContentSource
 import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -132,5 +133,26 @@ val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE game_results ADD COLUMN planId TEXT")
         db.execSQL("ALTER TABLE game_results ADD COLUMN planRun INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * Stable identities for the ride webhook (#105): `rides.uuid` and `profiles.uuid`. The numeric
+ * ids count up per database and start over after a reinstall, so a receiver can't use them to
+ * tell rides or riders apart. Every existing row gets its own random UUID here; new rows get one
+ * from the entity's default. Unique indexes keep them distinct.
+ */
+val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("rides", "profiles")) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `uuid` TEXT NOT NULL DEFAULT ''")
+            val ids = db.query("SELECT id FROM `$table`").use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            }
+            ids.forEach { id ->
+                db.execSQL("UPDATE `$table` SET uuid = ? WHERE id = ?", arrayOf<Any>(UUID.randomUUID().toString(), id))
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_${table}_uuid` ON `$table` (`uuid`)")
+        }
     }
 }
