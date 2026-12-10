@@ -16,13 +16,13 @@ object WebhookLabels {
             "cadence, power, resistance, output, calories, and average heart rate. Nothing is sent until you " +
             "save an address, and only your own rides go to it."
     const val URL_LABEL = "Address (URL)"
-    const val URL_PLACEHOLDER = "https://example.com/openride or http://192.168.1.20:8080/ride"
+    const val URL_PLACEHOLDER = "https://example.com/openride"
     const val SECRET_LABEL = "Signing secret (optional)"
     const val SECRET_SAVED = "Signing secret: •••••••• (saved)"
     const val SECRET_HINT = "With a secret, each request is signed so your server can tell it came from OpenRide."
     const val LAST_DELIVERY = "Last delivery"
     const val NOTHING_SENT = "Nothing sent yet."
-    const val ROW_OFF = "Off. Send each ride to an address you choose"
+    const val ROW_OFF = "Off. Sends rides to your server"
 
     /** The Settings row's value: off, or on with the last result. */
     fun rowValue(state: WebhookState): String = when {

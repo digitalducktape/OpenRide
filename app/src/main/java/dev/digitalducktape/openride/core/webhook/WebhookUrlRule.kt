@@ -20,9 +20,7 @@ sealed interface UrlCheck {
  */
 object WebhookUrlRule {
     const val NOT_A_URL = "Enter the full address, starting with https:// or http://"
-    const val PLAIN_HTTP_REFUSED =
-        "Plain http:// only works for addresses on your home network, like 192.168.1.20, a one-word name, " +
-            "or a .local name. Use https:// for anything else."
+    const val PLAIN_HTTP_REFUSED = "Use https://. Plain http:// only works on your home network (like 192.168.1.20)."
 
     fun check(raw: String): UrlCheck {
         val uri = try {
