@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f",
+  "type": "ride.saved",
+  "time": "2026-12-07T14:36:12Z",
+  "source": {
+    "app": "openride",
+    "appVersion": "1.4.0",
+    "installId": "0b7e8a52-3c41-4f6d-9a2e-5d8c1b4f7e60"
+  },
+  "ride": {
+    "id": "a3d5f7b9-1c2e-4f60-8a9b-c1d2e3f4a5b6",
+    "riderId": "e9c8b7a6-5d4e-4f3a-9b2c-1d0e9f8a7b6c",
+    "rider": "Alex",
+    "startedAt": "2026-12-07T14:05:00Z",
+    "durationSec": 1800,
+    "avgCadence": 82,
+    "maxCadence": 108,
+    "avgPower": 145,
+    "maxPower": 310,
+    "avgResistance": 36,
+    "outputKj": 261.0,
+    "calories": 251,
+    "avgHeartRate": 138
+  }
+}

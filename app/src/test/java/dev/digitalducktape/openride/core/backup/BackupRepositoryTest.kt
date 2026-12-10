@@ -1,6 +1,8 @@
 package dev.digitalducktape.openride.core.backup
 
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.webhook.WebhookSettingsStore
 import dev.digitalducktape.openride.core.data.GameResult
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
 import dev.digitalducktape.openride.core.data.Profile
@@ -14,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -147,6 +150,41 @@ class BackupRepositoryTest {
         val result = snapshot.gameResults.single().toEntity()
         assertEquals(null, result.planId)
         assertEquals(0, result.planRun)
+    }
+
+    @Test
+    fun `a backup keeps ride and rider uuids, and never the webhook settings`() = runTest {
+        val (_, rideId, _) = seedData()
+        val ride = rideRepository.getRide(rideId)!!
+        val rider = profileRepository.getProfile(ride.profileId)!!
+        val webhook = WebhookSettingsStore(ApplicationProvider.getApplicationContext())
+        webhook.save(rider.uuid, "https://hooks.example.com/openride/TOKEN123", "s3cret-value")
+
+        val json = backupRepository.exportJson()
+
+        assertTrue(json.contains(ride.uuid))
+        assertTrue(json.contains(rider.uuid))
+        assertFalse(json.contains("TOKEN123"))
+        assertFalse(json.contains("hooks.example.com"))
+        assertFalse(json.contains("s3cret-value"))
+    }
+
+    @Test
+    fun `an older backup without uuids restores with a fresh one for each row`() = runTest {
+        val snapshot = backupRepository.parse(
+            """{"version":1,"exportedAtEpochMs":0,"profiles":[{"id":1,"name":"Ed","avatarEmoji":"x","avatarColor":0,""" +
+                """"weightKg":null,"ftp":null}],"rides":[""" +
+                listOf(1, 2).joinToString(",") {
+                    """{"id":$it,"profileId":1,"startEpochMs":$it,"durationSec":60,"avgCadence":80,"maxCadence":90,""" +
+                        """"avgPower":100,"maxPower":150,"avgResistance":40,"outputKj":6.0,"calories":6}"""
+                } + """],"samples":[]}""",
+        )
+
+        backupRepository.restore(snapshot)
+
+        val rides = db.rideDao().getAllRidesOnce()
+        assertEquals(2, rides.map { it.uuid }.filter { it.isNotEmpty() }.toSet().size)
+        assertTrue(db.profileDao().getById(1)!!.uuid.isNotEmpty())
     }
 
     @Test

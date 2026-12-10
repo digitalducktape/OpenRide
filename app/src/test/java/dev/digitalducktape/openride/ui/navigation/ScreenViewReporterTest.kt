@@ -8,8 +8,8 @@ import org.junit.Test
 import java.lang.reflect.Modifier
 
 class ScreenViewReporterTest {
-    /** Routes that deliberately send no screen_view. */
-    private val unsent = setOf("main", "in_ride", "ride_summary/{rideId}", "video_ride/{videoId}")
+    /** Routes that deliberately send no screen_view. The ride webhook (#105) leaves telemetry untouched. */
+    private val unsent = setOf("main", "in_ride", "ride_summary/{rideId}", "video_ride/{videoId}", "webhook")
 
     private fun constants(holder: Class<*>): List<String> = holder.declaredFields
         .filter { Modifier.isStatic(it.modifiers) && Modifier.isPublic(it.modifiers) && it.type == String::class.java && it.name != "INSTANCE" }

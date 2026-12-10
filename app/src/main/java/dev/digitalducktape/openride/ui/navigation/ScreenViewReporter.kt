@@ -10,7 +10,8 @@ import dev.digitalducktape.openride.core.telemetry.Telemetry
 
 /**
  * The `screen` for a nav route pattern, or null for routes that send no `screen_view`: the outer
- * `main` wrapper (its tab reports instead), the ride screens, and unknown routes. Matches the
+ * `main` wrapper (its tab reports instead), the ride screens, the ride webhook (#105, which
+ * leaves telemetry untouched), and unknown routes. Matches the
  * route pattern, never an argument value, so ids cannot leak.
  */
 fun screenOf(route: String?): Screen? = when (route) {

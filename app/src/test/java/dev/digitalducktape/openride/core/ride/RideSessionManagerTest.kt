@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
+import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.DurationBucket
@@ -217,6 +218,25 @@ class RideSessionManagerTest {
     }
 
     // --- stop() persistence + aggregate computation ---------------------------------------
+
+    @Test
+    fun `stop hands the saved ride to onRideSaved, and a failure there doesn't reach the ride`() = runTest {
+        val told = mutableListOf<Ride>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            onRideSaved = { told += it; error("queue unavailable") },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        advanceTimeBy(2_000)
+        runCurrent()
+
+        val ride = manager.stop()
+        runCurrent()
+
+        requireNotNull(ride)
+        assertEquals(listOf(ride), told)
+        assertEquals(ride, rideRepository.getRide(ride.id))
+    }
 
     @Test
     fun `stop persists the ride and its samples in one transaction`() = runTest {

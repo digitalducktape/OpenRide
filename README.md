@@ -229,6 +229,8 @@ Once it's installed, OpenRide checks this repo's [Releases](https://github.com/d
 
 Sharing usage metrics is **off until you say yes**: OpenRide asks once, and nothing is sent otherwise. If you opt in, it sends anonymous counts of which screens and features get used, so we know what to fix. No names, heart rate, power, or song or artist info. To turn it off, turn off **Settings → Share app usage metrics**. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what is sent.
 
+Ride data leaves the bike only if a rider sets up a ride webhook (**Settings → Ride webhook**), and then only to the address they enter. [docs/WEBHOOK.md](docs/WEBHOOK.md) lists exactly what is sent.
+
 ## For developers
 
 The rest of this section is technical detail for anyone contributing to the code — feel free to skip it otherwise.

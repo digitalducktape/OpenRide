@@ -4,6 +4,7 @@ import dev.digitalducktape.openride.core.data.GameResult
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import java.util.UUID
 import kotlinx.serialization.Serializable
 
 /**
@@ -17,6 +18,11 @@ import kotlinx.serialization.Serializable
  *   rather than [Profile.avatarPhotoPath] (an install-specific path that would dangle on any
  *   other device/install). [BackupRepository] attaches it on export and re-materializes a
  *   photo file on restore.
+ * @param uuid [Profile.uuid] (#105), so a restore keeps the rider's webhook `riderId`. Absent
+ *   from older files, which get a fresh one on restore.
+ *
+ * The ride webhook's settings (#105) are not part of a profile and never appear here: the
+ * backup lands in shared storage, and the webhook URL and secret stay on the bike.
  */
 @Serializable
 data class ProfileBackup(
@@ -28,6 +34,7 @@ data class ProfileBackup(
     val ftp: Int?,
     val pairedHrDeviceAddress: String? = null,
     val avatarPhotoBase64: String? = null,
+    val uuid: String? = null,
 )
 
 @Serializable
@@ -45,6 +52,8 @@ data class RideBackup(
     val calories: Int?,
     val videoId: String? = null,
     val gamePlan: String? = null,
+    /** [Ride.uuid] (#105), so a restore keeps the webhook's `ride.id`. Older files get a fresh one. */
+    val uuid: String? = null,
 )
 
 @Serializable
@@ -60,14 +69,19 @@ data class RideSampleBackup(
 // avatarPhotoPath deliberately doesn't round-trip here: the path is install-specific, so
 // BackupRepository swaps it for the photo *bytes* (avatarPhotoBase64) on export and writes a
 // fresh file (new path) on restore.
-fun Profile.toBackup() = ProfileBackup(id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress)
-fun ProfileBackup.toEntity() = Profile(id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress)
+fun Profile.toBackup() = ProfileBackup(id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress, uuid = uuid)
+fun ProfileBackup.toEntity() = Profile(
+    id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress,
+    uuid = uuid ?: UUID.randomUUID().toString(),
+)
 
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
+    uuid,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
+    uuid ?: UUID.randomUUID().toString(),
 )
 
 /** A mini-games segment result (#35). */
