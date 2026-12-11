@@ -454,6 +454,35 @@ class RideSessionManagerTest {
     }
 
     @Test
+    fun `never auto-pauses when the rider has turned auto-pause off, and honours turning it back on`() = runTest {
+        var enabled = false
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope, autoPauseThresholdSec = 3,
+            autoPauseEnabled = { enabled },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+
+        // Pedal, then stop for a cooldown off the bike: the ride keeps running.
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(2_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        assertTrue(!manager.autoPaused.value)
+
+        // Turned back on mid-ride: the next coast after pedaling pauses as usual.
+        enabled = true
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(2_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(RideSessionState.Paused, manager.state.value)
+        assertTrue(manager.autoPaused.value)
+    }
+
+    @Test
     fun `does not auto-pause while auto-pause is not allowed, and pedalling then does not count`() = runTest {
         val manager = RideSessionManager(
             fakeBikeDataSource, rideRepository, backgroundScope, autoPauseThresholdSec = 3,
