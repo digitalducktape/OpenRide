@@ -31,7 +31,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `app_open` | `tablet`: bike, bike_plus, other. `firmware`: RQ.250113.A, QT.250804.A, other. `profiles`: 1, 2, 3+. `flavor`: real, mock | Which tablets and software versions to support |
-| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
+| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
 | `telemetry_enabled` | `source`: first_run, settings | Your answer to the prompt, sent when you say yes |
 | `profile_created` | `has_photo`: true, false | Whether the photo step is worth keeping |
 
@@ -102,8 +102,11 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 | `ride_export` | `format`: tcx, csv_ride, csv_history | Which export formats are used |
 | `gpx_import` | `result`: success, failed. `points`: <500, 500–2k, 2k–10k, 10k+ | Whether route loading works |
 | `gpx_route_cleared` | none | Whether routes are cleared |
+| `webhook_setting` | `value`: on, off. `signed`: true, false. `scheme`: https, http | Whether the ride webhook is used, and whether riders sign it and use plain HTTP at home. Sent when it's turned on or off |
+| `webhook_test` | `result`: delivered, http_4xx, http_5xx, timeout, unknown_host, tls, connection, refused | Whether Send test works. `http_4xx` covers any status that stops delivery, redirects included. `refused` means the address wasn't on the home network |
+| `webhook_delivery` | `result`: delivered, rejected, gave_up. `reason`: same values as `webhook_test`'s `result`, only when not delivered | Whether rides reach the webhook. Sent once per ride when its delivery is finished, never per retry |
 
-Results and rough counts only, never the contents. Failures to open a file before a GPX or history file is read are not reported.
+Results and rough counts only, never the contents. The webhook events never carry the address, its host, the server's answer or anything from the ride. Failures to open a file before a GPX or history file is read are not reported.
 
 ### Updates
 

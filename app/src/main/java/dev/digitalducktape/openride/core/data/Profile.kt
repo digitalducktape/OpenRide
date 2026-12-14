@@ -1,7 +1,10 @@
 package dev.digitalducktape.openride.core.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 /**
  * A household rider. Every [Ride] is scoped to exactly one profile (PRD P0-3: multi-user
@@ -20,8 +23,10 @@ import androidx.room.PrimaryKey
  * @param headCalibration the rider's camera lean extremes for the mini-games (#33), as
  *   [dev.digitalducktape.openride.core.camera.HeadCalibration] JSON, reused while fresh (the
  *   same day). Added in schema version 6 ([MIGRATION_5_6]); `null` until the first calibration.
+ * @param uuid this rider's stable identity (#105), sent as the ride webhook's `riderId` (names
+ *   get edited; [id] starts over after a reinstall). Added in schema version 9 ([MIGRATION_8_9]).
  */
-@Entity(tableName = "profiles")
+@Entity(tableName = "profiles", indices = [Index(value = ["uuid"], unique = true)])
 data class Profile(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -32,4 +37,5 @@ data class Profile(
     val pairedHrDeviceAddress: String? = null,
     val avatarPhotoPath: String? = null,
     val headCalibration: String? = null,
+    @ColumnInfo(defaultValue = "") val uuid: String = UUID.randomUUID().toString(),
 )

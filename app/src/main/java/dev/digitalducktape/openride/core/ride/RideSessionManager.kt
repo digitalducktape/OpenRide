@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.core.ride
 
+import android.util.Log
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
@@ -17,6 +18,7 @@ import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.TelemetryBuckets
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -63,6 +65,8 @@ private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow(
  * @param rideTracker collects the per-ride props of `ride_end`; `null` sends defaults.
  * @param epochMillisProvider supplies the ride's start wall-clock time; injectable so tests
  *   don't depend on real time.
+ * @param onRideSaved told about each ride once it's saved, on [scope] so [stop] never waits for
+ *   it; production queues the ride webhook (#105). A failure there never reaches the ride.
  */
 class RideSessionManager(
     private val bikeDataSource: BikeDataSource,
@@ -72,6 +76,7 @@ class RideSessionManager(
     private val autoPauseThresholdSec: Int = 3,
     private val telemetry: Telemetry = NoOpTelemetry,
     private val rideTracker: RideTelemetryTracker? = null,
+    private val onRideSaved: suspend (Ride) -> Unit = {},
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<RideSessionState>(RideSessionState.Idle)
@@ -309,6 +314,16 @@ class RideSessionManager(
 
         val rideId = rideRepository.saveRide(ride, sampleBuffer.toList())
         val savedRide = ride.copy(id = rideId)
+        scope.launch {
+            try {
+                onRideSaved(savedRide)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never the URL: only that queuing failed.
+                Log.w(TAG, "Couldn't queue the ride webhook: ${e.javaClass.simpleName}")
+            }
+        }
         _state.value = RideSessionState.Finished(savedRide)
         reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
         return savedRide
@@ -476,6 +491,7 @@ class RideSessionManager(
     }
 
     companion object {
+        private const val TAG = "RideSessionManager"
         private const val TICK_INTERVAL_MS = 1000L
         private const val KCAL_PER_KJ = 0.96
         private const val SECONDS_PER_HOUR = 3600.0

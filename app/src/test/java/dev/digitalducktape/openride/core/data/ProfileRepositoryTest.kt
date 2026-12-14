@@ -70,6 +70,17 @@ class ProfileRepositoryTest {
     }
 
     @Test
+    fun `deleting a profile tells the listener which rider went`() = runTest {
+        val deleted = mutableListOf<Profile>()
+        val withListener = ProfileRepository(db.profileDao(), onProfileDeleted = { deleted += it })
+        val profile = withListener.getProfile(withListener.createProfile(sampleProfile()))!!
+
+        withListener.deleteProfile(profile)
+
+        assertEquals(listOf(profile.uuid), deleted.map { it.uuid })
+    }
+
+    @Test
     fun `getProfile returns null for an unknown id`() = runTest {
         assertNull(repository.getProfile(id = 999L))
     }

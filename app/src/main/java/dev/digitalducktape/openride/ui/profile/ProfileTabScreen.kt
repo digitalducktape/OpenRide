@@ -58,6 +58,8 @@ import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.core.units.UnitsSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
+import dev.digitalducktape.openride.ui.webhook.WebhookLabels
+import dev.digitalducktape.openride.core.webhook.WebhookState
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,7 +69,7 @@ import kotlinx.coroutines.withContext
  * The Settings tab (named Profile in code; renamed for riders 2026-12-05): one page, no scrolling,
  * in five groups. Rider (profile, units, heart-rate strap), Classes & music, Permissions (every
  * switch Android has to allow: home screen #47, Now playing, usage metrics #85, the overlay #100),
- * Data (GPX route, backup and restore, Peloton history import #83) and Other (About & support,
+ * Data (GPX route, backup and restore, Peloton history import #83, ride webhook #105) and Other (About & support,
  * Android's own settings). Every row is at least 56 dp tall.
  */
 @Composable
@@ -85,6 +87,9 @@ fun ProfileTabScreen(
     onShowAbout: () -> Unit,
     onShowTelemetryInfo: () -> Unit,
     onManageContentSources: () -> Unit,
+    /** The active rider's ride webhook (#105), for its row; opened with [onManageWebhook]. */
+    webhookState: WebhookState,
+    onManageWebhook: () -> Unit,
     routeHolder: RouteHolder,
     /** The app the music player's button opens, chosen here; null before one is. */
     musicApp: MusicApp?,
@@ -348,6 +353,17 @@ fun ProfileTabScreen(
                         else -> OrColors.Success
                     },
                     onClick = { pickHistoryFile.launch("*/*") },
+                )
+                OrSettingsDivider()
+                OrSettingsRow(
+                    title = WebhookLabels.TITLE,
+                    value = WebhookLabels.rowValue(webhookState),
+                    valueColor = when {
+                        webhookState.target == null || webhookState.lastResult == null -> OrColors.OnSurfaceMuted
+                        webhookState.lastResult.delivered -> OrColors.Success
+                        else -> OrColors.Warning
+                    },
+                    onClick = onManageWebhook,
                 )
             }
         }

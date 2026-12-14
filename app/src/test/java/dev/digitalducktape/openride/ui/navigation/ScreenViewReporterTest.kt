@@ -28,6 +28,7 @@ class ScreenViewReporterTest {
 
     @Test fun argumentsNeverLeak() {
         assertEquals(Screen.CREATOR, screenOf(Destinations.Creator))
+        assertEquals(Screen.RIDE_WEBHOOK, screenOf(Destinations.Webhook))
         assertNull(screenOf("video_ride/abc123"))
         assertNull(screenOf("ride_summary/7"))
     }
