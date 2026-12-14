@@ -96,4 +96,20 @@ class WebhookRetryTest {
         val error = WebhookRetry.networkError(IOException("failed posting to $url"), "hooks.example.com", url)
         assertFalse(error.detail, error.detail.contains("SECRET_TOKEN"))
     }
+
+    @Test
+    fun `a refused connection is described briefly, without the platform's socket details`() {
+        val raw = "failed to connect to /192.168.0.23 (port 8080) from /192.168.0.65 (port 39960) after 10000ms: " +
+            "isConnected failed: ECONNREFUSED (Connection refused)"
+        val error = WebhookRetry.networkError(ConnectException(raw), "192.168.0.23", "http://192.168.0.23:8080/openride")
+        assertEquals("Couldn't connect to 192.168.0.23: nothing is listening on that port", error.detail)
+        assertEquals(
+            "Couldn't connect to 192.168.0.23. Trying again (try 1 of ${WebhookRetry.MAX_ATTEMPTS})",
+            WebhookResultText.describe(
+                WebhookRetry.networkError(ConnectException("connect timed out"), "192.168.0.23", "http://192.168.0.23/"),
+                Verdict.RETRY,
+                attempt = 1,
+            ),
+        )
+    }
 }

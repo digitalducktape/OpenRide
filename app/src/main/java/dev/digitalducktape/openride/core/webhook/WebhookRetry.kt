@@ -92,10 +92,22 @@ object WebhookRetry {
             SendOutcome.NetworkError.Kind.TIMEOUT -> "Timed out waiting for $host"
             SendOutcome.NetworkError.Kind.UNKNOWN_HOST ->
                 "Couldn't find $host. Try its IP address instead, like http://192.168.1.20:8080/…"
-            SendOutcome.NetworkError.Kind.CONNECTION -> "Couldn't connect to $host" + (message?.let { ": $it" } ?: "")
+            // The platform's text here is long and low-level ("failed to connect to /… (port …) from /…
+            // after 10000ms: isConnected failed: ECONNREFUSED …"), so only the gist is kept.
+            SendOutcome.NetworkError.Kind.CONNECTION -> "Couldn't connect to $host" + connectionReason(e)
             SendOutcome.NetworkError.Kind.TLS -> "Secure connection to $host failed" + (message?.let { ": $it" } ?: "")
             SendOutcome.NetworkError.Kind.OTHER -> e.javaClass.simpleName + (message?.let { ": $it" } ?: "")
         }
         return SendOutcome.NetworkError(kind, detail)
+    }
+
+    /** A short reason for a failed connection, or "" when there's nothing clearer than "couldn't connect". */
+    private fun connectionReason(e: IOException): String {
+        val text = e.message.orEmpty()
+        return when {
+            e is NoRouteToHostException || "EHOSTUNREACH" in text || "ENETUNREACH" in text -> ": not reachable from the bike's network"
+            "ECONNREFUSED" in text || "refused" in text.lowercase() -> ": nothing is listening on that port"
+            else -> ""
+        }
     }
 }
