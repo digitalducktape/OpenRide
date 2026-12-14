@@ -30,6 +30,8 @@ import kotlinx.serialization.json.Json
  *   (tests without photo concerns) simply leaves photos out.
  * @param gameResultDao mini-games results (#35), which travel with their rides. `null` (tests
  *   that predate them) leaves them out of the snapshot and untouched on restore.
+ * @param onProfilesReplaced runs after a successful restore with the restored riders' UUIDs, so
+ *   settings kept outside the database for riders that are gone are forgotten (the ride webhook, #105).
  */
 class BackupRepository(
     private val database: RoomDatabase,
@@ -37,6 +39,7 @@ class BackupRepository(
     private val rideDao: RideDao,
     private val avatarPhotoStore: AvatarPhotoStore? = null,
     private val gameResultDao: GameResultDao? = null,
+    private val onProfilesReplaced: (Set<String>) -> Unit = {},
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json {
@@ -104,6 +107,7 @@ class BackupRepository(
             rideDao.insertSamples(snapshot.samples.map { it.toEntity() })
             gameResultDao?.insertAll(snapshot.gameResults.map { it.toEntity() })
         }
+        onProfilesReplaced(restoredProfiles.map { it.uuid }.toSet())
     }
 
     private fun restorePhoto(backup: ProfileBackup): String? = backup.avatarPhotoBase64

@@ -74,6 +74,20 @@ class WebhookSettingsStore(context: Context) {
         }.apply()
     }
 
+    /**
+     * Forgets the webhook of every rider not in [riderUuids]: after a restore replaced the
+     * profiles, so riders that are gone (or came back with new UUIDs from an older backup) leave
+     * no address or secret behind.
+     */
+    fun retainOnly(riderUuids: Set<String>) {
+        val stale = prefs.all.keys
+            .filter { it != INSTALL_ID && '.' in it }
+            .map { it.substringBefore('.') }
+            .filterNot { it in riderUuids }
+            .toSet()
+        stale.forEach(::clear)
+    }
+
     fun lastResult(riderUuid: String): WebhookDeliveryResult? {
         val at = prefs.getLong(key(riderUuid, LAST_AT), 0L).takeIf { it > 0 } ?: return null
         return WebhookDeliveryResult(

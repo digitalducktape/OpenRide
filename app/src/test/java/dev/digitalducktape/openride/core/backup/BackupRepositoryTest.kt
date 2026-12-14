@@ -188,6 +188,19 @@ class BackupRepositoryTest {
     }
 
     @Test
+    fun `a restore reports the restored riders' uuids, so settings for riders that are gone can be forgotten`() = runTest {
+        seedData()
+        val json = backupRepository.exportJson()
+        val kept = db.profileDao().getAllOnce().map { it.uuid }.toSet()
+        var reported: Set<String>? = null
+        val restoring = BackupRepository(db, db.profileDao(), db.rideDao(), onProfilesReplaced = { reported = it }) { 0L }
+
+        restoring.restore(restoring.parse(json))
+
+        assertEquals(kept, reported)
+    }
+
+    @Test
     fun `a backup file without game results still parses`() {
         val snapshot = backupRepository.parse(
             """{"version":1,"exportedAtEpochMs":0,"profiles":[],"rides":[],"samples":[]}""",

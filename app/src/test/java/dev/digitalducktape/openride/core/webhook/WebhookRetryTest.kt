@@ -28,6 +28,12 @@ class WebhookRetryTest {
     }
 
     @Test
+    fun `408 and 429 are retried, since the server is busy rather than refusing`() {
+        listOf(408, 429).forEach { assertEquals("HTTP $it", Verdict.RETRY, verdict(SendOutcome.Http(it))) }
+        assertEquals(Verdict.GAVE_UP, verdict(SendOutcome.Http(429), attempt = WebhookRetry.MAX_ATTEMPTS))
+    }
+
+    @Test
     fun `network errors and timeouts are retried`() {
         SendOutcome.NetworkError.Kind.entries.forEach { kind ->
             assertEquals(kind.name, Verdict.RETRY, verdict(SendOutcome.NetworkError(kind, "x")))
@@ -35,8 +41,8 @@ class WebhookRetryTest {
     }
 
     @Test
-    fun `any 4xx stops`() {
-        listOf(400, 401, 403, 404, 405, 408, 410, 413, 422, 429, 499).forEach {
+    fun `any other 4xx stops`() {
+        listOf(400, 401, 403, 404, 405, 410, 413, 422, 499).forEach {
             assertEquals("HTTP $it", Verdict.REJECTED, verdict(SendOutcome.Http(it)))
         }
     }

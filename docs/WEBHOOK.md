@@ -87,8 +87,8 @@ def verify(secret: bytes, timestamp: str, body: bytes, signature: str) -> bool:
 Saving a ride never waits on the network. The request is queued and sent in the background, and the queue survives the app being closed.
 
 - **2xx**: delivered.
-- **Network errors, timeouts, and 5xx**: retried with growing waits (1, 2, 4 … minutes, up to 5 hours apart), only while the bike is online. OpenRide gives up after 12 tries or 3 days, whichever comes first.
-- **Any other status** (4xx, and 3xx, since redirects are not followed): not retried. Fix the address and the next ride will go through.
+- **Network errors, timeouts, 5xx, 408 and 429**: retried with growing waits (1, 2, 4 … minutes, up to 5 hours apart), only while the bike is online. OpenRide gives up after 12 tries or 3 days, whichever comes first.
+- **Any other status** (other 4xx, and 3xx, since redirects are not followed): not retried. Fix the address and the next ride will go through.
 - A ride deleted before it was sent is dropped quietly.
 
 Because of retries, the same event can arrive more than once. Use `id` (or `ride.id`) to ignore repeats.
@@ -97,12 +97,23 @@ Because of retries, the same event can arrive more than once. Use `id` (or `ride
 
 HTTPS works with any address. Plain `http://` is only allowed on your home network:
 
-- a private IP address, such as `192.168.1.20`, `10.0.0.5`, or `172.16.0.2`,
+- a private IP address, such as `192.168.1.20`, `10.0.0.5`, or `172.16.0.2`, or a Tailscale address in `100.64.0.0/10`,
 - a one-word name, such as `http://umbrel:8080/`,
 - a `.local` name, such as `http://umbrel.local:8080/`.
 
 The bike's Android may not resolve `.local` or one-word names. If **Send test** says it couldn't find the host, use the IP address instead.
 
+Names are looked up when each request is sent, and plain HTTP is only sent if every address the name resolves to is private. If your network's DNS answers with a public address, OpenRide doesn't send the ride and says the host isn't on your home network: use `https://` or the IP address.
+
+Each request must finish within 30 seconds, or it counts as a timeout and is retried.
+
 ## Privacy
 
-The address and secret are kept only on the bike. They are not in OpenRide's backup file, not in Android's backup, and never written to logs or usage metrics. Webhook addresses often carry a token in their path, so treat the address like a password.
+The address and secret are kept only on the bike. They are not in OpenRide's backup file, not in Android's backup, and never written to logs or usage metrics. Webhook addresses often carry a token in their path, so treat the address like a password. Deleting a rider forgets their address and secret.
+
+If you share usage metrics, OpenRide reports when the webhook is turned on or off, Send test results, and how each ride's delivery ended, as fixed categories only. See [TELEMETRY.md](TELEMETRY.md).
+
+## Restoring a backup
+
+Because the address and secret aren't in the backup, a restore onto a new install leaves every rider's webhook off. Restoring a backup made before the webhook existed also gives each rider a new `riderId`, which turns off any webhook already set up on this bike. Either way, set the address again under Settings → Ride webhook.
+

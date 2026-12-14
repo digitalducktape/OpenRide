@@ -45,6 +45,9 @@ class TelemetryEventTest {
         RideExport(ExportFormat.CSV_HISTORY),
         GpxImport(SuccessResult.FAILED, GpxPointsBucket.K2_10K),
         GpxRouteCleared,
+        WebhookSetting(OnOff.ON, signed = true, scheme = WebhookScheme.HTTP),
+        WebhookTest(WebhookResult.UNKNOWN_HOST),
+        WebhookDelivery(WebhookDeliveryOutcome.GAVE_UP, WebhookResult.HTTP_5XX),
         UpdatePrompt(UpdateAction.INSTALL_TAPPED),
         UpdateFailed(UpdateStage.DOWNLOAD),
     )
@@ -100,6 +103,23 @@ class TelemetryEventTest {
         assertEquals(
             "overlay_permission" to mapOf("result" to "denied"),
             OverlayPermission(GrantResult.DENIED).let { it.name to it.props() },
+        )
+    }
+
+    @Test
+    fun webhookEvents() {
+        assertEquals(
+            "webhook_setting" to mapOf("value" to "off", "signed" to "false", "scheme" to "https"),
+            WebhookSetting(OnOff.OFF, signed = false, scheme = WebhookScheme.HTTPS).let { it.name to it.props() },
+        )
+        assertEquals("webhook_test" to mapOf("result" to "refused"), WebhookTest(WebhookResult.REFUSED).let { it.name to it.props() })
+        assertEquals(
+            "webhook_delivery" to mapOf("result" to "delivered"),
+            WebhookDelivery(WebhookDeliveryOutcome.DELIVERED, reason = null).let { it.name to it.props() },
+        )
+        assertEquals(
+            mapOf("result" to "rejected", "reason" to "http_4xx"),
+            WebhookDelivery(WebhookDeliveryOutcome.REJECTED, WebhookResult.HTTP_4XX).props(),
         )
     }
 

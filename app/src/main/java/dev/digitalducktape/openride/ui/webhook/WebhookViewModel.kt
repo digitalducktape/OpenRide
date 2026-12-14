@@ -2,10 +2,16 @@ package dev.digitalducktape.openride.ui.webhook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
+import dev.digitalducktape.openride.core.telemetry.OnOff
+import dev.digitalducktape.openride.core.telemetry.Telemetry
+import dev.digitalducktape.openride.core.telemetry.WebhookScheme
+import dev.digitalducktape.openride.core.telemetry.WebhookSetting
 import dev.digitalducktape.openride.core.webhook.RideWebhook
 import dev.digitalducktape.openride.core.webhook.UrlCheck
 import dev.digitalducktape.openride.core.webhook.WebhookSettingsStore
 import dev.digitalducktape.openride.core.webhook.WebhookState
+import dev.digitalducktape.openride.core.webhook.WebhookTarget
 import dev.digitalducktape.openride.core.webhook.WebhookUrlRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,12 +24,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * The ride webhook screen (#105) for one rider, [riderUuid]: save or remove the address and the
- * secret, and Send test.
+ * secret, and Send test. Sends `webhook_setting` when the webhook goes from off to on or back
+ * (not when an address or secret is changed while it stays on).
  */
 class WebhookViewModel(
     private val riderUuid: String,
     private val settings: WebhookSettingsStore,
     private val rideWebhook: RideWebhook,
+    private val telemetry: Telemetry = NoOpTelemetry,
 ) : ViewModel() {
     val state: StateFlow<WebhookState> = settings.observe(riderUuid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settings.state(riderUuid))
@@ -40,7 +48,9 @@ class WebhookViewModel(
         return when (val check = WebhookUrlRule.check(url)) {
             is UrlCheck.Refused -> check.reason
             is UrlCheck.Allowed -> {
+                val wasOn = settings.target(riderUuid) != null
                 settings.save(riderUuid, url, newSecret)
+                if (!wasOn) settings.target(riderUuid)?.let { track(OnOff.ON, it) }
                 null
             }
         }
@@ -51,7 +61,16 @@ class WebhookViewModel(
         settings.save(riderUuid, url, "")
     }
 
-    fun turnOff() = settings.clear(riderUuid)
+    fun turnOff() {
+        val was = settings.target(riderUuid)
+        settings.clear(riderUuid)
+        if (was != null) track(OnOff.OFF, was)
+    }
+
+    private fun track(value: OnOff, target: WebhookTarget) {
+        val scheme = if (target.url.trim().startsWith("https:", ignoreCase = true)) WebhookScheme.HTTPS else WebhookScheme.HTTP
+        telemetry.track(WebhookSetting(value, signed = !target.secret.isNullOrEmpty(), scheme = scheme))
+    }
 
     fun sendTest() {
         if (_testing.value) return

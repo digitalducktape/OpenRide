@@ -8,7 +8,8 @@ data class WebhookTarget(val url: String, val secret: String?)
 /**
  * Builds and sends one webhook request (#105): the [WebhookEnvelope] stamped with the send time,
  * the `X-OpenRide-*` headers, and the signature when the rider set a secret. Checks
- * [WebhookUrlRule] on every send. Blocking: call it off the main thread.
+ * [WebhookUrlRule] on every send; a plain-HTTP name that resolves outside the home network
+ * ([NotOnHomeNetworkException]) is not sent and not retried. Blocking: call it off the main thread.
  *
  * Nothing here logs; the URL and secret are never written anywhere but the request itself.
  *
@@ -47,6 +48,8 @@ class WebhookSender(
         }
         return try {
             SendOutcome.Http(transport.post(uri, headers, body.toByteArray(Charsets.UTF_8)))
+        } catch (e: NotOnHomeNetworkException) {
+            SendOutcome.NotSent("${uri.host} isn't on your home network. Use https:// or its IP address.")
         } catch (e: IOException) {
             WebhookRetry.networkError(e, host = uri.host, url = target.url.trim())
         }

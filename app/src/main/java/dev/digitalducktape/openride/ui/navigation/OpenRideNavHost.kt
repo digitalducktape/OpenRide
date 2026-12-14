@@ -199,7 +199,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             val viewModel: WebhookViewModel = viewModel(
                 key = "webhook-${rider.uuid}",
                 factory = viewModelFactory {
-                    WebhookViewModel(rider.uuid, appContainer.webhookSettings, appContainer.rideWebhook)
+                    WebhookViewModel(rider.uuid, appContainer.webhookSettings, appContainer.rideWebhook, appContainer.telemetry)
                 },
             )
             WebhookRoute(viewModel = viewModel, onDone = { navController.popBackStack() })

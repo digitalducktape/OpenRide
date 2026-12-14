@@ -2,6 +2,7 @@ package dev.digitalducktape.openride.core.webhook
 
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -74,6 +75,59 @@ class DefaultWebhookTransportTest {
             assertThrows(SocketTimeoutException::class.java) {
                 transport.post(URI("http://127.0.0.1:${server.localPort}/"), emptyMap(), ByteArray(0))
             }
+        }
+    }
+
+    @Test
+    fun `a name that resolves to a public address is refused before connecting`() {
+        val public = arrayOf(InetAddress.getByAddress("umbrel", byteArrayOf(93, 184.toByte(), 216.toByte(), 34)))
+        val transport = DefaultWebhookTransport(resolve = { public })
+        val e = assertThrows(NotOnHomeNetworkException::class.java) {
+            transport.post(URI("http://umbrel:8080/hook"), emptyMap(), ByteArray(0))
+        }
+        assertEquals("umbrel isn't on your home network", e.message)
+    }
+
+    @Test
+    fun `a name is refused when any of its addresses is public`() {
+        val mixed = arrayOf(
+            InetAddress.getByAddress("nas.local", byteArrayOf(192.toByte(), 168.toByte(), 1, 20)),
+            InetAddress.getByAddress("nas.local", byteArrayOf(8, 8, 8, 8)),
+        )
+        assertThrows(NotOnHomeNetworkException::class.java) {
+            DefaultWebhookTransport(resolve = { mixed }).post(URI("http://nas.local/"), emptyMap(), ByteArray(0))
+        }
+    }
+
+    @Test
+    fun `a private name connects to the address that was checked and keeps its Host header`() {
+        serveOnce("HTTP/1.1 200 OK\r\n\r\n") { port, request ->
+            val transport = DefaultWebhookTransport(resolve = { arrayOf(InetAddress.getByAddress("umbrel", byteArrayOf(127, 0, 0, 1))) })
+            assertEquals(200, transport.post(URI("http://umbrel:$port/hook"), emptyMap(), ByteArray(0)))
+            assertTrue(request().lines().contains("Host: umbrel:$port"))
+        }
+    }
+
+    @Test
+    fun `a server that trickles its answer is cut off at the deadline`() {
+        ServerSocket(0).use { server ->
+            val worker = thread(isDaemon = true) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val out = socket.getOutputStream()
+                        // One byte every 100 ms, never a newline: each read succeeds, so only the deadline ends it.
+                        repeat(100) { out.write('H'.code); out.flush(); Thread.sleep(100) }
+                    }
+                }
+            }
+            val transport = DefaultWebhookTransport(connectTimeoutMs = 1_000, readTimeoutMs = 1_000, requestDeadlineMs = 600)
+            val started = System.nanoTime()
+            assertThrows(SocketTimeoutException::class.java) {
+                transport.post(URI("http://127.0.0.1:${server.localPort}/"), emptyMap(), ByteArray(0))
+            }
+            val tookMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("took $tookMs ms", tookMs < 2_000)
+            worker.interrupt()
         }
     }
 }

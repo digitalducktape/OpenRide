@@ -3,6 +3,12 @@ package dev.digitalducktape.openride.core.webhook
 import dev.digitalducktape.openride.core.data.ProfileDao
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideDao
+import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
+import dev.digitalducktape.openride.core.telemetry.Telemetry
+import dev.digitalducktape.openride.core.telemetry.WebhookDelivery
+import dev.digitalducktape.openride.core.telemetry.WebhookDeliveryOutcome
+import dev.digitalducktape.openride.core.telemetry.WebhookResult
+import dev.digitalducktape.openride.core.telemetry.WebhookTest
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -25,6 +31,10 @@ data class PendingDelivery(val eventId: String, val rideUuid: String, val queued
  *
  * Rides restored from a backup or imported from Peloton history are written straight to the
  * database and never pass through [onRideSaved], so they send nothing.
+ *
+ * Telemetry: `webhook_delivery` once per ride when its verdict is final (never per retry, never
+ * for a dropped ride) and `webhook_test` per Send test, each with only the bucketed
+ * [WebhookResult]: never the host, URL, status text or payload.
  */
 class RideWebhook(
     private val settings: WebhookSettingsStore,
@@ -34,6 +44,7 @@ class RideWebhook(
     private val queue: WebhookQueue,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newEventId: () -> String = { UUID.randomUUID().toString() },
+    private val telemetry: Telemetry = NoOpTelemetry,
 ) {
     /** Queues a `ride.saved` for [ride] if its rider has the webhook on. */
     suspend fun onRideSaved(ride: Ride) {
@@ -64,6 +75,16 @@ class RideWebhook(
                 detail = WebhookResultText.describe(outcome, verdict, attempt),
             ),
         )
+        val final = when (verdict) {
+            Verdict.DELIVERED -> WebhookDeliveryOutcome.DELIVERED
+            Verdict.REJECTED -> WebhookDeliveryOutcome.REJECTED
+            Verdict.GAVE_UP -> WebhookDeliveryOutcome.GAVE_UP
+            Verdict.RETRY, Verdict.DROPPED -> null
+        }
+        if (final != null) {
+            val reason = if (final == WebhookDeliveryOutcome.DELIVERED) null else outcome.telemetryResult()
+            telemetry.track(WebhookDelivery(final, reason))
+        }
         return verdict
     }
 
@@ -76,6 +97,7 @@ class RideWebhook(
             sender.send(target, newEventId(), WebhookEnvelope.TYPE_RIDE_TEST)
         }
         val delivered = outcome is SendOutcome.Http && outcome.status in 200..299
+        if (target != null) telemetry.track(WebhookTest(outcome.telemetryResult()))
         return WebhookDeliveryResult(
             atEpochMs = clock(),
             type = WebhookEnvelope.TYPE_RIDE_TEST,
@@ -83,6 +105,22 @@ class RideWebhook(
             detail = WebhookResultText.describe(outcome, verdict = null, attempt = 1),
         ).also { if (target != null) settings.recordResult(riderUuid, it) }
     }
+}
+
+/** [this] as `webhook_test`'s `result` and `webhook_delivery`'s `reason`. */
+internal fun SendOutcome.telemetryResult(): WebhookResult = when (this) {
+    is SendOutcome.Http -> when (status) {
+        in 200..299 -> WebhookResult.DELIVERED
+        in 500..599 -> WebhookResult.HTTP_5XX
+        else -> WebhookResult.HTTP_4XX
+    }
+    is SendOutcome.NetworkError -> when (kind) {
+        SendOutcome.NetworkError.Kind.TIMEOUT -> WebhookResult.TIMEOUT
+        SendOutcome.NetworkError.Kind.UNKNOWN_HOST -> WebhookResult.UNKNOWN_HOST
+        SendOutcome.NetworkError.Kind.TLS -> WebhookResult.TLS
+        SendOutcome.NetworkError.Kind.CONNECTION, SendOutcome.NetworkError.Kind.OTHER -> WebhookResult.CONNECTION
+    }
+    is SendOutcome.NotSent -> WebhookResult.REFUSED
 }
 
 /** The rider-facing text for a result: the HTTP status or the error, enough to debug with. */

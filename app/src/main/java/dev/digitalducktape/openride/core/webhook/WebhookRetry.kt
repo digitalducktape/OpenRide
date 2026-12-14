@@ -41,8 +41,9 @@ enum class Verdict {
 }
 
 /**
- * The webhook's retry rules (#105): retry on network errors, timeouts and 5xx; stop on any other
- * status (4xx, and 3xx since redirects aren't followed); give up after [MAX_ATTEMPTS] tries or
+ * The webhook's retry rules (#105): retry on network errors, timeouts, 5xx, 408 and 429 (the
+ * server is busy, not refusing the ride); stop on any other status (other 4xx, and 3xx since
+ * redirects aren't followed); give up after [MAX_ATTEMPTS] tries or
  * [MAX_AGE_MS], whichever comes first. The waits between tries are WorkManager's exponential
  * backoff from [BACKOFF_INITIAL_MINUTES] (1, 2, 4 … minutes, capped by WorkManager at 5 hours), and
  * only run while the bike is online, so 12 tries span about 18 hours of a server being down.
@@ -60,7 +61,7 @@ object WebhookRetry {
         val retryable = when (outcome) {
             is SendOutcome.Http -> when (outcome.status) {
                 in 200..299 -> return Verdict.DELIVERED
-                in 500..599 -> true
+                in 500..599, 408, 429 -> true
                 else -> false
             }
             is SendOutcome.NetworkError -> true

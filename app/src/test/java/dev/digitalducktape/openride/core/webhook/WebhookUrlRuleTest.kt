@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.core.webhook
 
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +25,36 @@ class WebhookUrlRuleTest {
             "http://192.168.0.10:8123/api/webhook/openride",
             "http://127.0.0.1:9000/",
             "http://169.254.10.20/",
+            "http://100.64.0.1/",
+            "http://100.101.102.103:8123/",
+            "http://100.127.255.255/",
         ).forEach { assertTrue(it, allowed(it)) }
+    }
+
+    @Test
+    fun `just outside Tailscale's range is public`() {
+        listOf("http://100.63.255.255/", "http://100.128.0.1/").forEach { assertFalse(it, allowed(it)) }
+    }
+
+    /** [InetAddress.getByAddress] builds an address without any lookup. */
+    private fun ip(vararg bytes: Int) = InetAddress.getByAddress(ByteArray(bytes.size) { bytes[it].toByte() })
+
+    @Test
+    fun `resolved addresses on the home network are private`() {
+        listOf(
+            ip(10, 0, 0, 5), ip(172, 16, 0, 1), ip(192, 168, 1, 20), ip(127, 0, 0, 1), ip(169, 254, 1, 1),
+            ip(100, 64, 0, 1), ip(100, 127, 255, 255),
+            InetAddress.getByName("::1"), InetAddress.getByName("fe80::1"), InetAddress.getByName("fd12:3456::1"),
+            InetAddress.getByName("::ffff:192.168.1.20"),
+        ).forEach { assertTrue(it.hostAddress, WebhookUrlRule.isPrivate(it)) }
+    }
+
+    @Test
+    fun `resolved public addresses are not private`() {
+        listOf(
+            ip(8, 8, 8, 8), ip(203, 0, 113, 9), ip(172, 32, 0, 1), ip(100, 128, 0, 1), ip(192, 169, 0, 1),
+            InetAddress.getByName("2001:db8::1"), InetAddress.getByName("::ffff:8.8.8.8"),
+        ).forEach { assertFalse(it.hostAddress, WebhookUrlRule.isPrivate(it)) }
     }
 
     @Test

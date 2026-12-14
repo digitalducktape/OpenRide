@@ -25,7 +25,7 @@ enum class Screen(override val wire: String) : Wire {
     PROFILE_SELECT("profile_select"), PROFILE_CREATE("profile_create"), PROFILE_EDIT("profile_edit"),
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
     HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
-    CREATOR("creator"), TELEMETRY_INFO("telemetry_info"),
+    CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
 }
 
 enum class ConsentSource(override val wire: String) : Wire { FIRST_RUN("first_run"), SETTINGS("settings") }
@@ -147,6 +147,24 @@ enum class BikeSensorState(override val wire: String) : Wire { CONNECTED("connec
 /** Which binder fed the bike: the `race()` winner (`AffernetBikeDataSource`), or polling. */
 enum class SensorPath(override val wire: String) : Wire {
     IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"),
+}
+
+/** The ride webhook's address scheme (#105), for `webhook_setting`. */
+enum class WebhookScheme(override val wire: String) : Wire { HTTPS("https"), HTTP("http") }
+
+/**
+ * What one ride webhook request came to (#105), for `webhook_test` and `webhook_delivery`'s
+ * `reason`. [HTTP_4XX] is any status that stops delivery (4xx, and 3xx since redirects aren't
+ * followed); [REFUSED] is an address the app wouldn't send plain HTTP to.
+ */
+enum class WebhookResult(override val wire: String) : Wire {
+    DELIVERED("delivered"), HTTP_4XX("http_4xx"), HTTP_5XX("http_5xx"), TIMEOUT("timeout"),
+    UNKNOWN_HOST("unknown_host"), TLS("tls"), CONNECTION("connection"), REFUSED("refused"),
+}
+
+/** How a queued ride webhook delivery (#105) finished, for `webhook_delivery`. */
+enum class WebhookDeliveryOutcome(override val wire: String) : Wire {
+    DELIVERED("delivered"), REJECTED("rejected"), GAVE_UP("gave_up"),
 }
 
 /** `success` / `failed`, for backup export and GPX import. */

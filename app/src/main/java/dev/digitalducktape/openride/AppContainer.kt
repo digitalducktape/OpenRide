@@ -145,7 +145,7 @@ class AppContainer(private val applicationContext: Context) {
     }
 
     val profileRepository: ProfileRepository by lazy {
-        ProfileRepository(database.profileDao())
+        ProfileRepository(database.profileDao(), onProfileDeleted = { webhookSettings.clear(it.uuid) })
     }
 
     /**
@@ -165,7 +165,10 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Whole-database backup/restore to one shareable file (PRD P1-8, T15). */
     val backupRepository: BackupRepository by lazy {
-        BackupRepository(database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao())
+        BackupRepository(
+            database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao(),
+            onProfilesReplaced = webhookSettings::retainOnly,
+        )
     }
 
     /**
@@ -235,6 +238,7 @@ class AppContainer(private val applicationContext: Context) {
                 installId = webhookSettings::installId,
             ),
             queue = WorkManagerWebhookQueue(applicationContext),
+            telemetry = telemetry,
         )
     }
 

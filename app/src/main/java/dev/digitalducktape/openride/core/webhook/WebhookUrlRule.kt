@@ -1,5 +1,8 @@
 package dev.digitalducktape.openride.core.webhook
 
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -16,7 +19,9 @@ sealed interface UrlCheck {
  * Android's network security config can't express this rule, so the sender checks it on every
  * send, and the app's cleartext policy is left as it is (see [DefaultWebhookTransport]).
  *
- * Only the address's text is examined; nothing is looked up, so a check never touches the network.
+ * [check] examines only the address's text; nothing is looked up, so it never touches the network.
+ * Names are resolved when sent, and [DefaultWebhookTransport] refuses plain HTTP unless every
+ * address they resolve to passes [isPrivate].
  */
 object WebhookUrlRule {
     const val NOT_A_URL = "Enter the full address, starting with https:// or http://"
@@ -52,7 +57,23 @@ object WebhookUrlRule {
     }
 
     /**
-     * 10/8, 172.16/12 and 192.168/16 (RFC 1918), 127/8 loopback and 169.254/16 link-local. Only the
+     * Whether a resolved address is on the home network: the same ranges as [allowsPlainHttp]'s
+     * literals. Java maps `::ffff:a.b.c.d` to [Inet4Address], so mapped addresses get the IPv4 check.
+     */
+    fun isPrivate(address: InetAddress): Boolean = when (address) {
+        is Inet4Address -> address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress ||
+            address.address.let { isCgnat(it[0].toInt() and 0xff, it[1].toInt() and 0xff) }
+        is Inet6Address -> address.isLoopbackAddress || address.isLinkLocalAddress ||
+            (address.address[0].toInt() and 0xfe) == 0xfc
+        else -> false
+    }
+
+    /** 100.64.0.0/10, the shared address space Tailscale gives each device. */
+    private fun isCgnat(a: Int, b: Int) = a == 100 && b in 64..127
+
+    /**
+     * 10/8, 172.16/12 and 192.168/16 (RFC 1918), 127/8 loopback, 169.254/16 link-local and
+     * 100.64/10 (Tailscale). Only the
      * plain dotted-decimal form counts: an octet with a leading zero reads as octal to some
      * resolvers (`010.0.0.1` is 8.0.0.1), so it isn't trusted.
      */
@@ -66,7 +87,8 @@ object WebhookUrlRule {
             (a == 172 && b in 16..31) ||
             (a == 192 && b == 168) ||
             a == 127 ||
-            (a == 169 && b == 254)
+            (a == 169 && b == 254) ||
+            isCgnat(a, b)
     }
 
     /** `::1`, unique-local fc00::/7 and link-local fe80::/10. [java.net.URI] has already checked the syntax. */
