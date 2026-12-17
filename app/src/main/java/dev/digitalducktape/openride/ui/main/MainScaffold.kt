@@ -258,6 +258,7 @@ fun MainScaffold(
                     activeProfile = activeProfile,
                     rideOverlaySettings = appContainer.rideOverlaySettings,
                     unitsSettings = appContainer.unitsSettings,
+                    classCaptionsSettings = appContainer.classCaptionsSettings,
                     onOverlaySwitched = { on ->
                         appContainer.telemetry.trackSafely { OverlaySetting(if (on) OnOff.ON else OnOff.OFF) }
                     },

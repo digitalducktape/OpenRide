@@ -57,6 +57,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
 import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.core.units.UnitsSettings
+import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,8 @@ fun ProfileTabScreen(
     rideOverlaySettings: RideOverlaySettings,
     /** Miles or kilometres for the whole app (#103). */
     unitsSettings: UnitsSettings,
+    /** Whether YouTube classes start with captions hidden (off by default). */
+    classCaptionsSettings: ClassCaptionsSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
@@ -166,6 +169,7 @@ fun ProfileTabScreen(
     // words: every on/off is a switch, everything Android must allow sits under Permissions, and
     // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
+    val captionsHidden by classCaptionsSettings.hidden.collectAsState()
     var showOverlayInfo by remember { mutableStateOf(false) }
     val sharing = consent == Consent.Granted
     val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
@@ -173,6 +177,7 @@ fun ProfileTabScreen(
     Row(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.lg),
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
@@ -219,6 +224,17 @@ fun ProfileTabScreen(
                     value = ProfileTabLabels.musicApp(musicApp?.label),
                     onClick = { pickingMusicApp = true },
                 )
+                OrSettingsDivider()
+                OrSettingsRow(
+                    title = "Hide class captions",
+                    value = ProfileTabLabels.classCaptions(captionsHidden),
+                ) {
+                    OrSwitch(
+                        checked = captionsHidden,
+                        onCheckedChange = classCaptionsSettings::set,
+                        contentDescription = "Start classes with captions hidden",
+                    )
+                }
             }
         }
 

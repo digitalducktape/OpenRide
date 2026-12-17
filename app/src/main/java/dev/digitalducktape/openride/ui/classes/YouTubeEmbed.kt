@@ -47,8 +47,12 @@ object YouTubeEmbed {
     /**
      * @param startMuted build the player silent from its first frame (a class started over the
      *   rider's music, on a WebView that can't be muted as a whole).
+     * @param hideCaptions start the class with captions off (the rider's setting). YouTube has no
+     *   player parameter that turns captions *off* (`cc_load_policy` only forces them on), so the
+     *   page unloads the captions module once the player is ready and again whenever YouTube
+     *   reloads it. The player's CC button still turns them back on.
      */
-    fun html(videoId: String, startMuted: Boolean = false): String {
+    fun html(videoId: String, startMuted: Boolean = false, hideCaptions: Boolean = false): String {
         require(VIDEO_ID.matches(videoId)) { "Not a YouTube video id: $videoId" }
         return """
             <!doctype html>
@@ -69,6 +73,27 @@ object YouTubeEmbed {
               var wantPaused = false;
               // Likewise the rider's mute choice (#72).
               var wantMuted = $startMuted;
+              // The rider's "hide captions" setting: applied once playback has actually started,
+              // so YouTube doesn't re-enable auto-captions on PLAYING, while still letting a
+              // rider who turns captions back on with the CC button mid-ride keep them.
+              var hideCaptions = $hideCaptions;
+              var captionsDropped = false;
+              var hasPlayed = false;
+
+              function dropCaptions(p) {
+                if (!hideCaptions || captionsDropped || !p || !p.unloadModule) { return; }
+                try {
+                  // Only once YouTube has actually loaded captions for this video: onReady often
+                  // fires first, and the module turns up later in onApiChange.
+                  var loaded = p.getOptions ? p.getOptions() : [];
+                  if (loaded.indexOf('captions') < 0 && loaded.indexOf('cc') < 0) { return; }
+                  p.unloadModule('captions');
+                  p.unloadModule('cc');
+                  // Don't latch until playback has started: YouTube's pre-PLAYING onApiChange
+                  // unloads are undone when the ASR track activates on PLAYING.
+                  if (hasPlayed) { captionsDropped = true; }
+                } catch (err) { /* YouTube renamed its module: captions simply show, as before. */ }
+              }
 
               // Whether the player on screen was built silent, the only kind of silence
               // that lets the rider's music play alongside.
@@ -88,14 +113,23 @@ object YouTubeEmbed {
                       // Muted while this player was still loading: start over, silent.
                       if (wantMuted && !builtMuted) { rebuildPlayer(); return; }
                       if (wantPaused) { e.target.pauseVideo(); } else { e.target.playVideo(); }
+                      dropCaptions(e.target);
                     },
+                    // The captions module often loads after onReady (with the video's tracks).
+                    onApiChange: function (e) { dropCaptions(e.target); },
                     onStateChange: function (e) {
                       if (e.data === YT.PlayerState.ENDED && window.$BRIDGE_NAME) {
                         window.$BRIDGE_NAME.onVideoEnded();
                       }
                       // The length is only known once the video is playing (telemetry, #85).
-                      if (e.data === YT.PlayerState.PLAYING && window.$BRIDGE_NAME && e.target.getDuration) {
-                        window.$BRIDGE_NAME.onDuration(e.target.getDuration());
+                      if (e.data === YT.PlayerState.PLAYING) {
+                        if (!hasPlayed) {
+                          hasPlayed = true;
+                          dropCaptions(e.target);
+                        }
+                        if (window.$BRIDGE_NAME && e.target.getDuration) {
+                          window.$BRIDGE_NAME.onDuration(e.target.getDuration());
+                        }
                       }
                     },
                     // YouTube's numeric error code and nothing else (telemetry, #85).
@@ -108,6 +142,8 @@ object YouTubeEmbed {
 
               function rebuildPlayer() {
                 var at = player.getCurrentTime ? player.getCurrentTime() : 0;
+                captionsDropped = false;
+                hasPlayed = false;
                 player.destroy();
                 buildPlayer(at);
               }

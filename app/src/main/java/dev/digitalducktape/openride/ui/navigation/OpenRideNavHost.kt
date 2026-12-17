@@ -252,6 +252,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 viewModel = viewModel,
                 videoId = videoId,
                 classTelemetry = appContainer.classRideTelemetry,
+                hideCaptions = appContainer.classCaptionsSettings.hidden.value,
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
                         popUpTo(Destinations.Main) { inclusive = false }

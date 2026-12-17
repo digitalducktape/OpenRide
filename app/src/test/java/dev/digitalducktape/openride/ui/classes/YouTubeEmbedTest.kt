@@ -128,4 +128,20 @@ class YouTubeEmbedTest {
         assertTrue(html.contains("window.OpenRideBridge.onPlayerError(e.data)"))
         assertTrue(html.contains("window.OpenRideBridge.onDuration(e.target.getDuration())"))
     }
+
+    @Test
+    fun `captions are left to YouTube by default`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ")
+        assertTrue(html.contains("var hideCaptions = false;"))
+    }
+
+    @Test
+    fun `hiding captions unloads YouTube's captions module once playback has started`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ", hideCaptions = true)
+        assertTrue(html.contains("var hideCaptions = true;"))
+        assertTrue(html.contains("unloadModule('captions')"))
+        assertTrue(html.contains("onApiChange"))
+        assertTrue(html.contains("if (hasPlayed) { captionsDropped = true; }"))
+        assertTrue(html.contains("hasPlayed = true;"))
+    }
 }

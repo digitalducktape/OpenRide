@@ -89,6 +89,8 @@ fun VideoRideScreen(
     onRideEnded: (rideId: Long) -> Unit,
     modifier: Modifier = Modifier,
     classTelemetry: ClassRideTelemetry = remember { ClassRideTelemetry(NoOpTelemetry) },
+    /** The rider's "hide class captions" setting, read when the class starts. */
+    hideCaptions: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
     val scope = rememberCoroutineScope()
@@ -138,6 +140,7 @@ fun VideoRideScreen(
             videoId = videoId,
             paused = uiState.isPaused,
             muted = classMuted,
+            hideCaptions = hideCaptions,
             onVideoEnded = { endRideAndShowSummary(true) },
             onDuration = classTelemetry::videoDuration,
             onPlayerError = classTelemetry::playerError,
@@ -209,6 +212,7 @@ private fun ClassPlayer(
     videoId: String,
     paused: Boolean,
     muted: Boolean,
+    hideCaptions: Boolean,
     onVideoEnded: () -> Unit,
     onDuration: (Double) -> Unit,
     onPlayerError: (Int) -> Unit,
@@ -259,7 +263,7 @@ private fun ClassPlayer(
                 if (webViewMute) WebViewCompat.setAudioMuted(this, muted)
                 loadDataWithBaseURL(
                     YouTubeEmbed.BASE_URL,
-                    YouTubeEmbed.html(videoId, startMuted = muted && !webViewMute),
+                    YouTubeEmbed.html(videoId, startMuted = muted && !webViewMute, hideCaptions = hideCaptions),
                     "text/html",
                     "utf-8",
                     null,
