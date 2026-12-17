@@ -22,6 +22,10 @@ object ProfileTabLabels {
     /** The heart-rate row's value. */
     fun heartRateStrap(paired: Boolean): String = if (paired) "Paired" else "Not paired"
 
+    /** The Hide class captions row's value. */
+    fun classCaptions(hidden: Boolean): String =
+        if (hidden) "On. Classes start without captions" else "Off. YouTube decides"
+
     /** The Set music app row's value: the chosen app, or that none is yet. */
     fun musicApp(label: String?): String = label ?: "Not chosen yet"
 
