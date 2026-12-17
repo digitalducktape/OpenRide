@@ -59,6 +59,9 @@ private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow(
  *   *spinning* rider coasting to a stop, not a sensor reading zero because nobody's on the
  *   bike. Auto-pause auto-resumes the instant cadence returns. Set to `0` (or negative) to
  *   disable auto-pause entirely; the default of 3 s matches the stock bike's freewheel feel.
+ * @param autoPauseEnabled the rider's setting ([AutoPauseSettings]), read every tick so a change
+ *   applies mid-ride. `false` never auto-pauses: the ride and the class keep running while the
+ *   rider coasts or steps off for a cooldown. Defaults to on, as before.
  * @param telemetry receives `ride_start` / `ride_end` (#85); a failure there never reaches the ride.
  * @param rideTracker collects the per-ride props of `ride_end`; `null` sends defaults.
  * @param epochMillisProvider supplies the ride's start wall-clock time; injectable so tests
@@ -70,6 +73,7 @@ class RideSessionManager(
     private val scope: CoroutineScope,
     private val heartRateBpm: StateFlow<Int?> = NO_HEART_RATE,
     private val autoPauseThresholdSec: Int = 3,
+    private val autoPauseEnabled: () -> Boolean = { true },
     private val telemetry: Telemetry = NoOpTelemetry,
     private val rideTracker: RideTelemetryTracker? = null,
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
@@ -428,7 +432,7 @@ class RideSessionManager(
                     zeroCadenceStreak = 0
                 } else if (hasPedaledThisStretch) {
                     zeroCadenceStreak++
-                    if (autoPauseThresholdSec > 0 && zeroCadenceStreak >= autoPauseThresholdSec) {
+                    if (autoPauseThresholdSec > 0 && autoPauseEnabled() && zeroCadenceStreak >= autoPauseThresholdSec) {
                         autoPause()
                         return@launch
                     }

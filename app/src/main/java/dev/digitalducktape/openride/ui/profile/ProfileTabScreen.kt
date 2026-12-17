@@ -57,6 +57,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
 import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.core.units.UnitsSettings
+import dev.digitalducktape.openride.core.ride.AutoPauseSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,8 @@ fun ProfileTabScreen(
     rideOverlaySettings: RideOverlaySettings,
     /** Miles or kilometres for the whole app (#103). */
     unitsSettings: UnitsSettings,
+    /** Whether rides auto-pause when the rider stops pedaling (on by default). */
+    autoPauseSettings: AutoPauseSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
@@ -166,6 +169,7 @@ fun ProfileTabScreen(
     // words: every on/off is a switch, everything Android must allow sits under Permissions, and
     // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
+    val autoPause by autoPauseSettings.enabled.collectAsState()
     var showOverlayInfo by remember { mutableStateOf(false) }
     val sharing = consent == Consent.Granted
     val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
@@ -173,6 +177,7 @@ fun ProfileTabScreen(
     Row(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.lg),
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
@@ -205,6 +210,17 @@ fun ProfileTabScreen(
                     valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
                     onClick = onManageHeartRateStrap,
                 )
+                OrSettingsDivider()
+                OrSettingsRow(
+                    title = "Auto-pause",
+                    value = ProfileTabLabels.autoPause(autoPause),
+                ) {
+                    OrSwitch(
+                        checked = autoPause,
+                        onCheckedChange = autoPauseSettings::set,
+                        contentDescription = "Auto-pause when you stop pedaling",
+                    )
+                }
             }
 
             OrSettingsGroup(title = "Classes & music") {

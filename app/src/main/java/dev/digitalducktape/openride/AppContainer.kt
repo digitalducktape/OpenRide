@@ -51,7 +51,9 @@ import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.heartrate.strapWanted
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
+import dev.digitalducktape.openride.core.ride.AutoPauseSettings
 import dev.digitalducktape.openride.core.ride.RideSessionManager
+import dev.digitalducktape.openride.core.ride.SharedPrefsAutoPauseSettings
 import dev.digitalducktape.openride.core.route.RouteHolder
 import dev.digitalducktape.openride.core.telemetry.AptabaseTelemetry
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
@@ -208,6 +210,7 @@ class AppContainer(private val applicationContext: Context) {
             rideRepository = rideRepository,
             scope = containerScope,
             heartRateBpm = heartRateManager.bpm,
+            autoPauseEnabled = { autoPauseSettings.enabled.value },
             telemetry = telemetry,
             rideTracker = rideSessionTracker,
         )
@@ -250,6 +253,9 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Miles or kilometres, for the whole app (#103). */
     val unitsSettings: UnitsSettings by lazy { SharedPrefsUnitsSettings(applicationContext) }
+
+    /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
+    val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
 
     /**
      * Starts [RideOverlayService] whenever an app ride starts recording ([RideOverlayPolicy.serviceWanted]),

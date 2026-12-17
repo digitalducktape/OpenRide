@@ -22,6 +22,10 @@ object ProfileTabLabels {
     /** The heart-rate row's value. */
     fun heartRateStrap(paired: Boolean): String = if (paired) "Paired" else "Not paired"
 
+    /** The Auto-pause row's value: what happens when the rider stops pedaling. */
+    fun autoPause(on: Boolean): String =
+        if (on) "On. Stop pedaling and the ride pauses" else "Off. The ride and class keep going"
+
     /** The Set music app row's value: the chosen app, or that none is yet. */
     fun musicApp(label: String?): String = label ?: "Not chosen yet"
 
