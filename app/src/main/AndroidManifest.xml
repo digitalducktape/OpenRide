@@ -59,6 +59,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Open-source bike sensor service (AfferFree 0.3.0+): normal permission allowing OpenRide to
+         bind org.afferfree when the stock affernet service denies third-party callers. -->
+    <uses-permission android:name="org.afferfree.permission.BIKE" />
+
     <!-- Profile avatar photos are taken by handing ACTION_IMAGE_CAPTURE to whatever camera app
          the tablet has. Because the manifest now declares CAMERA (above), Android refuses that
          intent until the permission is granted, so the profile editor asks for it first. On API
@@ -73,6 +77,8 @@
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
+        <!-- Package visibility for AfferFree on Android 11+ (g700 / Android 13 tablets). -->
+        <package android:name="org.afferfree" />
     </queries>
 
     <application

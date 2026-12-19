@@ -94,15 +94,23 @@ class AffernetBikeDataSource(
     private val v1: BoundBikeDataSource,
     private val bikeInterface: PollableBikeDataSource,
     private val telemetry: Telemetry = NoOpTelemetry,
+    private val afferFree: BoundBikeDataSource? = null,
 ) : BikeDataSource {
 
-    /** Production wiring: the two real affernet binder paths. */
+    /** Production wiring: the two stock affernet binder paths plus optional AfferFree. */
     constructor(context: Context, scope: CoroutineScope, telemetry: Telemetry = NoOpTelemetry) : this(
         scope = scope,
         v1 = PelotonBikeDataSource(context),
         bikeInterface = PelotonBikeInterfaceDataSource(context),
         telemetry = telemetry,
+        afferFree = AfferFreeBikeDataSource(context),
     )
+
+    private val candidates: List<Pair<String, BoundBikeDataSource>> = buildList {
+        add(PATH_V1 to v1)
+        add(PATH_BIKE to bikeInterface)
+        if (afferFree != null) add(PATH_AFFERFREE to afferFree)
+    }
 
     private val _metrics = MutableStateFlow(BikeMetrics.ZERO)
     override val metrics: StateFlow<BikeMetrics> = _metrics.asStateFlow()
@@ -126,18 +134,17 @@ class AffernetBikeDataSource(
     private var pollJob: Job? = null
     private var silenceJob: Job? = null
 
-    /** Paths whose failure this race round has logged already, and whether "both" has been. */
+    /** Paths whose failure this race round has logged already, and whether all-failed has been. */
     private val failuresLogged = mutableSetOf<String>()
-    private var bothFailedLogged = false
+    private var allFailedLogged = false
 
     /** `bike_sensor` goes out once for this source (once per process: the container owns one). */
     private val connectedReported = AtomicBoolean(false)
     private val unavailableReported = AtomicBoolean(false)
 
-    /** Binds both interfaces and starts the race. Safe on any device; never throws. */
+    /** Binds all candidate interfaces and starts the race. Safe on any device; never throws. */
     fun start() {
-        v1.start()
-        bikeInterface.start()
+        candidates.forEach { (_, source) -> source.start() }
 
         // No frame at all in the first SENSOR_UNAVAILABLE_AFTER_MS: report it. Cancelled the moment a path wins.
         silenceJob = scope.launch {
@@ -149,10 +156,10 @@ class AffernetBikeDataSource(
         openRace()
     }
 
-    /** Starts (or restarts) the race and arms the poll fallback. Both paths must be started. */
+    /** Starts (or restarts) the race and arms the poll fallback. All paths must be started. */
     private fun openRace() {
         failuresLogged.clear()
-        bothFailedLogged = false
+        allFailedLogged = false
         jobs += scope.launch { race() }
         jobs += scope.launch {
             // Give the push paths a fair chance before falling back to polling, so a board that
@@ -162,7 +169,7 @@ class AffernetBikeDataSource(
         }
     }
 
-    /** Unbinds both interfaces and stops all polling and observation. Safe before [start]. */
+    /** Unbinds all interfaces and stops all polling and observation. Safe before [start]. */
     fun stop() {
         jobs.forEach { it.cancel() }
         jobs.clear()
@@ -170,50 +177,59 @@ class AffernetBikeDataSource(
         adoptJobs.clear()
         pollJob = null
         silenceJob = null
-        v1.stop()
-        bikeInterface.stop()
+        candidates.forEach { (_, source) -> source.stop() }
         activePath = null
         _connectionState.value = ConnectionState.Unavailable
     }
 
     /**
      * Waits for the first path to report [ConnectionState.Connected] — which each source does
-     * only on a decoded frame — then latches onto it and releases the other. A path with a
+     * only on a decoded frame — then latches onto it and releases the others. A path with a
      * [BoundBikeDataSource.bindFailure] is never Connected, so it can't win; it is only logged.
      */
     private suspend fun race() {
         while (activePath == null) {
             noteFailures()
-            when {
-                v1.connectionState.value == ConnectionState.Connected ->
-                    adopt(v1, PATH_V1, loser = bikeInterface)
-
-                bikeInterface.connectionState.value == ConnectionState.Connected ->
-                    adopt(bikeInterface, PATH_BIKE, loser = v1)
-
-                else -> delay(RACE_POLL_MS)
+            val winner = candidates.firstOrNull { (_, source) ->
+                source.connectionState.value == ConnectionState.Connected
+            }
+            if (winner != null) {
+                val (path, source) = winner
+                val losers = candidates.filter { it.first != path }
+                adopt(source, path, losers)
+            } else {
+                delay(RACE_POLL_MS)
             }
         }
     }
 
-    private fun adopt(winner: BoundBikeDataSource, path: String, loser: BoundBikeDataSource) {
+    private fun adopt(
+        winner: BoundBikeDataSource,
+        path: String,
+        losers: List<Pair<String, BoundBikeDataSource>>,
+    ) {
         activePath = path
         silenceJob?.cancel()
         silenceJob = null
         // A board that only answers polls wins the race on the bike interface too: say which fed it.
-        val reported = if (path == PATH_V1) SensorPath.IV1_INTERFACE
-        else if (pollJob != null) SensorPath.POLLING else SensorPath.BIKE_INTERFACE
+        val reported = when {
+            path == PATH_V1 -> SensorPath.IV1_INTERFACE
+            path == PATH_AFFERFREE -> SensorPath.AFFERFREE
+            pollJob != null -> SensorPath.POLLING
+            else -> SensorPath.BIKE_INTERFACE
+        }
         if (connectedReported.compareAndSet(false, true)) {
             telemetry.trackSafely { BikeSensor(BikeSensorState.CONNECTED, reported) }
         }
         // The single most useful line in a field bug report: which binder this board feeds.
         val how = if (reported == SensorPath.POLLING) "polling getBikeData" else "push"
-        val loserName = if (path == PATH_V1) PATH_BIKE else PATH_V1
-        val loserNote = loser.bindFailure?.let { "; $loserName was unavailable: $it" } ?: ""
-        Log.i(TAG, "sensor path adopted: $path ($how); releasing $loserName$loserNote")
-        loser.stop()
-        // Polling only feeds the IBikeInterface path; if V1 won, stand it down.
-        if (path == PATH_V1) {
+        val loserSummary = losers.joinToString(", ") { (name, source) ->
+            source.bindFailure?.let { "$name (unavailable: $it)" } ?: name
+        }
+        Log.i(TAG, "sensor path adopted: $path ($how); releasing $loserSummary")
+        losers.forEach { (_, source) -> source.stop() }
+        // Polling only feeds the IBikeInterface path; if another path won, stand it down.
+        if (path != PATH_BIKE) {
             pollJob?.cancel()
             pollJob = null
         }
@@ -225,7 +241,7 @@ class AffernetBikeDataSource(
             winner.connectionState.collectLatest { state ->
                 if (state != ConnectionState.Connected) {
                     delay(SensorOfflineAfter)
-                    reopen(winner, path, loser)
+                    reopen(winner, path, losers)
                 }
             }
         }
@@ -233,11 +249,15 @@ class AffernetBikeDataSource(
 
     /**
      * The adopted [winner] has been off [ConnectionState.Connected] for [SensorOfflineAfter]:
-     * bind the released interface again and race both, as at start. The winner keeps its own
-     * rebind running, so whichever path delivers a frame first is adopted and the other released.
-     * [connectionState] keeps its last value (not Connected) until then.
+     * bind the released interfaces again and race all candidates, as at start. The winner keeps
+     * its own rebind running, so whichever path delivers a frame first is adopted and the others
+     * released. [connectionState] keeps its last value (not Connected) until then.
      */
-    private fun reopen(winner: BoundBikeDataSource, path: String, loser: BoundBikeDataSource) {
+    private fun reopen(
+        winner: BoundBikeDataSource,
+        path: String,
+        losers: List<Pair<String, BoundBikeDataSource>>,
+    ) {
         // First: stops the old winner's collectors (this call runs inside one of them; it is not
         // suspending, so it finishes), and a new adoption can't be cancelled by mistake.
         adoptJobs.forEach { it.cancel() }
@@ -245,32 +265,37 @@ class AffernetBikeDataSource(
         Log.w(
             TAG,
             "sensor path $path lost (${winner.bindFailure ?: winner.connectionState.value}) for " +
-                "${SensorOfflineAfter.inWholeSeconds} s; reopening the race on both interfaces",
+                "${SensorOfflineAfter.inWholeSeconds} s; reopening the race on all interfaces",
         )
         activePath = null
-        loser.start()
+        losers.forEach { (_, source) -> source.start() }
         openRace()
     }
 
     /**
-     * Logs each path's bind failure once per race round, and — when both have failed — one line
-     * naming both reasons: the line a bug report from new hardware needs (#63).
+     * Logs each path's bind failure once per race round, and — when every candidate has failed —
+     * one line naming all reasons: the line a bug report from new hardware needs (#63).
      */
     private fun noteFailures() {
-        val v1Failure = v1.bindFailure
-        val bikeFailure = bikeInterface.bindFailure
-        if (v1Failure != null && failuresLogged.add(PATH_V1) && bikeFailure == null) {
-            Log.w(TAG, "$PATH_V1 unavailable: $v1Failure; continuing on $PATH_BIKE")
+        val failed = candidates.mapNotNull { (path, source) ->
+            source.bindFailure?.let { path to it }
         }
-        if (bikeFailure != null && failuresLogged.add(PATH_BIKE) && v1Failure == null) {
-            Log.w(TAG, "$PATH_BIKE unavailable: $bikeFailure; continuing on $PATH_V1")
-        }
-        if (v1Failure != null && bikeFailure != null && !bothFailedLogged) {
-            bothFailedLogged = true
+        val alive = candidates.filter { (_, source) -> source.bindFailure == null }
+
+        if (alive.isNotEmpty()) {
+            val remaining = alive.joinToString(", ") { it.first }
+            for ((path, reason) in failed) {
+                if (failuresLogged.add(path)) {
+                    Log.w(TAG, "$path unavailable: $reason; continuing on $remaining")
+                }
+            }
+        } else if (!allFailedLogged) {
+            allFailedLogged = true
+            val reasons = failed.joinToString("; ") { (path, reason) -> "$path: $reason" }
             Log.w(
                 TAG,
-                "no sensor interface available: $PATH_V1: $v1Failure; $PATH_BIKE: $bikeFailure. " +
-                    "Sensors stay unavailable; both bindings keep retrying",
+                "no sensor interface available: $reasons. " +
+                    "Sensors stay unavailable; bindings keep retrying",
             )
         }
     }
@@ -297,6 +322,7 @@ class AffernetBikeDataSource(
 
         const val PATH_V1 = "IV1Interface"
         const val PATH_BIKE = "IBikeInterface"
+        const val PATH_AFFERFREE = "AfferFree"
 
         /** How long to wait for a pushed frame before polling instead. */
         const val PUSH_GRACE_MS = 5_000L
