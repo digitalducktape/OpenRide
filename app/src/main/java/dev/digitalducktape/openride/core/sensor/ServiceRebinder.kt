@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.core.sensor
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import dev.digitalducktape.openride.BuildConfig
 
 /**
  * Schedules re-binds of an affernet service binding with capped exponential backoff.
@@ -69,9 +70,15 @@ internal class BindFailure(private val tag: String) {
     var reason: String? = null
         private set
 
+    /** The current failure is the service turning OpenRide away, not a service that is missing or down. */
+    @Volatile
+    var denied: Boolean = false
+        private set
+
     private var lastLogged: String? = null
 
     fun record(reason: String, error: Throwable? = null) {
+        denied = error is SecurityException
         this.reason = reason
         if (reason != lastLogged) {
             lastLogged = reason
@@ -84,11 +91,25 @@ internal class BindFailure(private val tag: String) {
     /** A new bind is under way: no verdict yet, but a repeat of the old reason stays quiet. */
     fun pending() {
         reason = null
+        denied = false
     }
 
     /** Bound and registered: the next failure, whatever it is, gets logged. */
     fun clear() {
         reason = null
+        denied = false
         lastLogged = null
+    }
+}
+
+/**
+ * Bench switch for bikes whose Affernet still answers: makes it look like the 3.6.2 service, which
+ * accepts the bind and then turns the caller away, so the [DirectBikeDataSource] takeover can be
+ * tried on them. Debug builds only, and off unless set over adb:
+ * `adb shell setprop log.tag.ORAffernetRefused VERBOSE` (cleared by a reboot), then restart the app.
+ */
+internal fun refuseIfSimulated() {
+    if (BuildConfig.DEBUG && Log.isLoggable("ORAffernetRefused", Log.VERBOSE)) {
+        throw SecurityException("simulated: Untrusted Affernet caller")
     }
 }

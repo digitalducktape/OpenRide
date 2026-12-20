@@ -85,7 +85,7 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 | Event | Properties | Why |
 | --- | --- | --- |
 | `hr_strap_selected` | `result`: selected, bt_off, scan_failed | Why strap pairing fails |
-| `bike_sensor` | `state`: connected, unavailable. `path`: iv1_interface, bike_interface, polling, afferfree (not sent when unavailable) | Whether the bike's data arrives, and by which route |
+| `bike_sensor` | `state`: connected, unavailable. `path`: iv1_interface, bike_interface, polling, afferfree, direct (OpenRide's own reader; not sent when unavailable) | Whether the bike's data arrives, and by which route |
 | `camera_permission` | `result`: granted, denied | Whether the camera is allowed |
 
 `bike_sensor` can be sent twice in one app run: `unavailable` after 30 seconds without data, then `connected` if data arrives later. `path` may read `polling` for a late connection.

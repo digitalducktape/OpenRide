@@ -92,12 +92,14 @@ Godot's `COPYRIGHT.txt` (https://github.com/godotengine/godot/blob/4.7.2-stable/
 and are available at runtime from the engine itself (`Engine.get_copyright_info()` /
 `Engine.get_license_info()`).
 
-### AfferFree client interface
+### AfferFree
 
-OpenRide can read the bike through AfferFree, a separate open-source app the rider installs
-(https://github.com/doudar/AfferFree). OpenRide doesn't bundle that app; it includes only its two
-interface files, from v0.3.0, with a source comment added
-(`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and `IMetricsListener.aidl`).
+OpenRide's built-in bike reader is based on AfferFree v0.3.0 (https://github.com/doudar/AfferFree).
+Its board protocols and connections were ported to Kotlin, reading only, in `BikeBoardProtocol.kt`
+and `BikeBoardLink.kt` (`app/src/main/java/dev/digitalducktape/openride/core/sensor/`). OpenRide can
+also use the AfferFree app itself when the rider has installed it, through its two interface files,
+with a source comment added (`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and
+`IMetricsListener.aidl`).
 
 > MIT License
 >

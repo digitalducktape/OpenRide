@@ -63,6 +63,11 @@
          bind org.afferfree when the stock affernet service denies third-party callers. -->
     <uses-permission android:name="org.afferfree.permission.BIKE" />
 
+    <!-- The built-in bike reader (DirectBikeDataSource), used only when the stock Affernet service
+         turns OpenRide away. USB host is how the Bike+ is read (with Android's own question to
+         the rider); the original Bike doesn't need it. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <!-- Profile avatar photos are taken by handing ACTION_IMAGE_CAPTURE to whatever camera app
          the tablet has. Because the manifest now declares CAMERA (above), Android refuses that
          intent until the permission is granted, so the profile editor asks for it first. On API
@@ -79,6 +84,9 @@
         </intent>
         <!-- Package visibility for AfferFree on Android 11+ (g700 / Android 13 tablets). -->
         <package android:name="org.afferfree" />
+        <!-- The service that reads the original Bike's board, and the one that may hold it. -->
+        <package android:name="com.peloton.service.SensorData" />
+        <package android:name="com.onepeloton.affernetservice" />
     </queries>
 
     <application

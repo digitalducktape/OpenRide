@@ -98,6 +98,7 @@ import dev.digitalducktape.openride.core.sensor.MockBikeDataSource
 import java.io.File
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -200,7 +201,20 @@ class AppContainer(private val applicationContext: Context) {
 
     val bikeDataSource: BikeDataSource by lazy {
         if (BuildConfig.USE_REAL_BIKE_SENSOR) {
-            AffernetBikeDataSource(applicationContext, containerScope, telemetry).also { it.start() }
+            AffernetBikeDataSource(
+                context = applicationContext,
+                scope = containerScope,
+                // The strap's rule fits the board too: hold it while OpenRide is in front or a ride
+                // records, else Peloton's own app can't read the bike (DirectBikeDataSource).
+                boardWanted = strapWanted(
+                    foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                        .map { it.isAtLeast(Lifecycle.State.STARTED) },
+                    // Read on first collection: rideSessionManager takes this source.
+                    rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                    grace = 5.seconds,
+                ),
+                telemetry = telemetry,
+            ).also { it.start() }
         } else {
             MockBikeDataSource(scope = containerScope)
         }

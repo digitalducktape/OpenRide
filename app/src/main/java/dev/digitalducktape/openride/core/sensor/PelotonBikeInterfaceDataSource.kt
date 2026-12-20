@@ -79,6 +79,7 @@ class PelotonBikeInterfaceDataSource(
     private val failure = BindFailure(TAG)
 
     override val bindFailure: String? get() = failure.reason
+    override val accessDenied: Boolean get() = failure.denied
 
     private val callback = object : IBikeCallback.Stub() {
         override fun onSensorDataChange(bikeData: BikeData?) {
@@ -111,6 +112,7 @@ class PelotonBikeInterfaceDataSource(
             }
             service = iface
             try {
+                refuseIfSimulated()
                 iface.registerCallback(callback, CLIENT_ID)
                 rebinder.reset()
                 failure.clear()

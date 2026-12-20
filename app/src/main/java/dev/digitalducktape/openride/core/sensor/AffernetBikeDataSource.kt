@@ -11,6 +11,7 @@ import dev.digitalducktape.openride.core.telemetry.trackSafely
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +61,24 @@ import java.util.concurrent.atomic.AtomicBoolean
  * it. It races like the other two and comes last in the fixed order below, so a bike whose
  * affernet still answers normally keeps using it.
  *
+ * ## Both affernet interfaces denied: the built-in reader
+ *
+ * Most riders won't have that app, so OpenRide can also read the board itself:
+ * [DirectBikeDataSource]. It is not in the race from the start, because the board should have one
+ * reader at a time. Once Affernet is done with both binds and at least one was a refusal
+ * ([BoundBikeDataSource.accessDenied]; a service that is only missing or restarting doesn't
+ * count), [takeOver] takes both affernet paths out of the race and starts the reader.
+ * If AfferFree is installed and answering its bind, it gets [AFFERFREE_HEAD_START_MS] first.
+ *
+ * **The refused binding stays open on purpose.** Peloton's home app reconnects to Affernet every
+ * 30 s. With nobody else bound, each reconnect creates and destroys the service, and each creation
+ * opens the board's serial port and probes it. On an RB1VQ (2026-12-19, Affernet 3.4.1) one of
+ * those probes ran into the reader, and the sensors stayed silent for every app until the tablet
+ * was restarted. While our binding keeps the one service alive it doesn't probe again, and an
+ * Affernet with no callback registered leaves the port alone, so the reader works next to it.
+ * Only if the reader gets nothing that way within [READER_TRIAL_MS] is the binding closed and
+ * Affernet asked to stop, in case that firmware does hold the port.
+ *
  * ## Both answering
  *
  * The race looks at both paths every [RACE_POLL_MS]; if both have a frame by the same look,
@@ -103,22 +122,40 @@ class AffernetBikeDataSource(
     private val bikeInterface: PollableBikeDataSource,
     private val telemetry: Telemetry = NoOpTelemetry,
     private val afferFree: BoundBikeDataSource? = null,
+    private val direct: BoundBikeDataSource? = null,
+    private val stopAffernet: () -> Unit = {},
 ) : BikeDataSource {
 
-    /** Production wiring: the two stock affernet binder paths plus optional AfferFree. */
-    constructor(context: Context, scope: CoroutineScope, telemetry: Telemetry = NoOpTelemetry) : this(
+    /**
+     * Production wiring: the two stock affernet binder paths, AfferFree if it's installed, and the
+     * built-in reader, which holds the board only while [boardWanted].
+     */
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        boardWanted: Flow<Boolean>,
+        telemetry: Telemetry = NoOpTelemetry,
+    ) : this(
         scope = scope,
         v1 = PelotonBikeDataSource(context),
         bikeInterface = PelotonBikeInterfaceDataSource(context),
         telemetry = telemetry,
         afferFree = AfferFreeBikeDataSource(context),
+        direct = DirectBikeDataSource(context, scope, boardWanted),
+        stopAffernet = { DirectBikeDataSource.stopAffernet(context) },
     )
 
-    private val candidates: List<Pair<String, BoundBikeDataSource>> = buildList {
-        add(PATH_V1 to v1)
-        add(PATH_BIKE to bikeInterface)
-        if (afferFree != null) add(PATH_AFFERFREE to afferFree)
-    }
+    private val affernetPaths = listOf(PATH_V1 to v1, PATH_BIKE to bikeInterface)
+    private val afferFreePath = listOfNotNull(afferFree?.let { PATH_AFFERFREE to it })
+    private val directPath = listOfNotNull(direct?.let { PATH_DIRECT to it })
+
+    /** Affernet turned this app away and [takeOver] ran: its two paths are out until a restart. */
+    @Volatile
+    private var tookOver = false
+
+    /** The paths in the race right now, in the fixed order that settles a tie. */
+    private val candidates: List<Pair<String, BoundBikeDataSource>>
+        get() = if (tookOver) afferFreePath + directPath else affernetPaths + afferFreePath
 
     private val _metrics = MutableStateFlow(BikeMetrics.ZERO)
     override val metrics: StateFlow<BikeMetrics> = _metrics.asStateFlow()
@@ -173,7 +210,38 @@ class AffernetBikeDataSource(
             // Give the push paths a fair chance before falling back to polling, so a board that
             // does push is never polled needlessly.
             delay(PUSH_GRACE_MS)
-            if (activePath == null) startPolling()
+            if (activePath == null && !tookOver) startPolling()
+        }
+    }
+
+    /** Affernet has answered both binds with a no, and at least one was "not this app". */
+    private fun affernetRefused(): Boolean =
+        affernetPaths.all { (_, source) -> source.bindFailure != null } &&
+            affernetPaths.any { (_, source) -> source.accessDenied }
+
+    /** Takes Affernet out of the race for the rest of this run and starts the built-in reader (see above). */
+    private fun takeOver() {
+        Log.w(TAG, "Affernet turns this app away; reading the board directly")
+        tookOver = true
+        failuresLogged.clear()
+        allFailedLogged = false
+        pollJob?.cancel()
+        pollJob = null
+        // A path the board has no use for would only go on retrying; the refused one stays bound.
+        affernetPaths.forEach { (_, source) -> if (!source.accessDenied) source.stop() }
+        jobs += scope.launch {
+            // Binding has just made Affernet probe the board; let it finish.
+            delay(AFFERNET_PROBE_MS)
+            // An installed AfferFree reads the same board, so let it answer before competing.
+            if (afferFree != null && afferFree.bindFailure == null) delay(AFFERFREE_HEAD_START_MS)
+            if (activePath != null || direct == null) return@launch
+            direct.start()
+            delay(READER_TRIAL_MS)
+            if (direct.framesReceived == 0L && activePath == null) {
+                Log.w(TAG, "no reading next to Affernet; closing the bindings and asking it to stop")
+                affernetPaths.forEach { (_, source) -> source.stop() }
+                stopAffernet()
+            }
         }
     }
 
@@ -185,7 +253,8 @@ class AffernetBikeDataSource(
         adoptJobs.clear()
         pollJob = null
         silenceJob = null
-        candidates.forEach { (_, source) -> source.stop() }
+        (affernetPaths + afferFreePath + directPath).forEach { (_, source) -> source.stop() }
+        tookOver = false
         activePath = null
         _connectionState.value = ConnectionState.Unavailable
     }
@@ -198,6 +267,7 @@ class AffernetBikeDataSource(
     private suspend fun race() {
         while (activePath == null) {
             noteFailures()
+            if (!tookOver && direct != null && affernetRefused()) takeOver()
             val winner = candidates.firstOrNull { (_, source) ->
                 source.connectionState.value == ConnectionState.Connected
             }
@@ -223,6 +293,7 @@ class AffernetBikeDataSource(
         val reported = when {
             path == PATH_V1 -> SensorPath.IV1_INTERFACE
             path == PATH_AFFERFREE -> SensorPath.AFFERFREE
+            path == PATH_DIRECT -> SensorPath.DIRECT
             pollJob != null -> SensorPath.POLLING
             else -> SensorPath.BIKE_INTERFACE
         }
@@ -230,7 +301,11 @@ class AffernetBikeDataSource(
             telemetry.trackSafely { BikeSensor(BikeSensorState.CONNECTED, reported) }
         }
         // The single most useful line in a field bug report: which binder this board feeds.
-        val how = if (reported == SensorPath.POLLING) "polling getBikeData" else "push"
+        val how = when (reported) {
+            SensorPath.POLLING -> "polling getBikeData"
+            SensorPath.DIRECT -> "reading the board"
+            else -> "push"
+        }
         val loserSummary = losers.joinToString(", ") { (name, source) ->
             source.bindFailure?.let { "$name (unavailable: $it)" } ?: name
         }
@@ -331,6 +406,16 @@ class AffernetBikeDataSource(
         const val PATH_V1 = "IV1Interface"
         const val PATH_BIKE = "IBikeInterface"
         const val PATH_AFFERFREE = "AfferFree"
+        const val PATH_DIRECT = "direct"
+
+        /** How long an installed AfferFree has to deliver a frame before the built-in reader starts. */
+        const val AFFERFREE_HEAD_START_MS = 5_000L
+
+        /** How long Affernet is left to probe the board after a bind, before the reader starts. */
+        const val AFFERNET_PROBE_MS = 2_000L
+
+        /** How long the reader tries next to a bound Affernet before that is closed and stopped. */
+        const val READER_TRIAL_MS = 15_000L
 
         /** How long to wait for a pushed frame before polling instead. */
         const val PUSH_GRACE_MS = 5_000L

@@ -21,6 +21,12 @@ interface BoundBikeDataSource : BikeDataSource {
      */
     val bindFailure: String? get() = null
 
+    /**
+     * True while [bindFailure] is the service turning this app away (a `SecurityException`), which
+     * no retry fixes, rather than a service that is missing, restarting or wrong for the board.
+     */
+    val accessDenied: Boolean get() = false
+
     /** Opens the binding. Must never throw, on any device. */
     fun start()
 

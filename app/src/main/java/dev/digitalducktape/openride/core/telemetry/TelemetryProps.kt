@@ -147,6 +147,9 @@ enum class BikeSensorState(override val wire: String) : Wire { CONNECTED("connec
 /** Which binder fed the bike: the `race()` winner (`AffernetBikeDataSource`), or polling. */
 enum class SensorPath(override val wire: String) : Wire {
     IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"), AFFERFREE("afferfree"),
+
+    /** OpenRide's own reader, past an Affernet that turned it away (`DirectBikeDataSource`). */
+    DIRECT("direct"),
 }
 
 /** The ride webhook's address scheme (#105), for `webhook_setting`. */

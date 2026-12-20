@@ -114,28 +114,30 @@ reading depends on. Per OpenPelo's own setup guidance:
 
 ## If the bike's numbers stop after a Peloton update
 
-In December 2026 Peloton started rolling out an update to the bike's own sensor service
+In November 2026 Peloton started rolling out an update to the bike's own sensor service
 (`com.onepeloton.affernetservice`, seen as version 3.6.2) that refuses apps other than Peloton's.
-On it, OpenRide 1.4 and older close as soon as they open. OpenRide 1.5 opens normally, but reads
-cadence, resistance and output only with a second, free app installed:
-[AfferFree](https://github.com/doudar/AfferFree), an independent open-source service that talks to
-the bike's sensor hardware directly.
+On it, OpenRide 1.4 and older close as soon as they open. OpenRide 1.5 opens normally, and when
+that service refuses it, OpenRide reads cadence, resistance and output from the bike itself.
 
 1. Install OpenRide 1.5 or newer from a computer (section 1). An older version that closes on
    opening can't update itself.
-2. Download AfferFree 0.3.0 or newer from
-   [its Releases page](https://github.com/doudar/AfferFree/releases), install it the same way, open
-   it once, and allow USB access if it asks.
-3. Open OpenRide and pedal. There's nothing to set: OpenRide uses AfferFree by itself when the
-   bike's own service doesn't answer.
+2. Open OpenRide. On a Bike+, the tablet asks whether OpenRide may use a USB device: that is the
+   bike's own controller, so tap OK. It may ask again after the tablet restarts. The original Bike
+   doesn't ask.
+3. Wait about ten seconds for the green Sensors dot, then pedal. There's nothing to set.
 
 To see which service version a bike has:
 `adb shell dumpsys package com.onepeloton.affernetservice | grep versionName`
 
-AfferFree is new and experimental, and isn't part of OpenRide. Live rides with it have been
-confirmed on a Bike+ (`PLTN-TTR01`, Android 10). On the original Bike its author has had readings
-only with the bike standing still so far. Any app that asks for AfferFree's permission can also send the Bike+ motor
-commands, so install only apps you trust alongside it; OpenRide only reads from it.
+If the numbers don't show, restart the tablet (hold the power button) and open OpenRide first.
+Only one app at a time can read the bike, so OpenRide lets go of it when you leave the app without
+a ride running, and Peloton's own app can use it again.
+
+This reader is new. It was tried on an original Bike (`PLTN-RB1VQ`, Android 11) whose sensor service
+was made to refuse OpenRide, not yet on one with the update itself, and not yet on a Bike+. It only
+reads: OpenRide has no way to move the Bike+ resistance motor. It is based on
+[AfferFree](https://github.com/doudar/AfferFree), an independent open-source app that does the same
+job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
 
 ## 4. In-app settings shortcuts
 
