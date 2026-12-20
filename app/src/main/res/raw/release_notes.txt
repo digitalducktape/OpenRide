@@ -1,9 +1,9 @@
-OpenRide 1.4: A new OpenRide mini-modal to record your ride stats when using other apps like Netflix, Zoom, Plex, a browser and others. A refreshed Settings page with the ability to set your metric units.
+OpenRide 1.5: Keeps working after Peloton's latest update, sends your rides to your own apps, and adds two new settings.
 
-Ride stats over other apps: Start a ride, then switch to any app on your tablet. All metrics get recorded and stored as a ride. Choose from a small bubble, one row of the metrics you want to see, or a larger card with averages, bests and a live graph. Drag it anywhere and pinch to zoom to the size you want. Thanks to DarkWingMcQuack for the idea.
+Peloton's latest update: Peloton is rolling out an update that blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally. To see your cadence, resistance and output on an updated bike, also install AfferFree, a free, separate and still experimental app. The steps are in the install guide on our GitHub page. Thanks to jimbasilio for the fix and doudar for AfferFree.
 
-Metric unit setting: Settings now lets you choose Imperial or Metric for your rides.
+Ride webhook: Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in Settings, and each rider has their own. Thanks to johnnnjoseph.
 
-Refreshed Settings tab: We streamlined the Settings tab to make it easier to navigate.
+Auto-pause setting: Turn auto-pause off to keep the ride and class going when you stop pedaling. Thanks to jimbasilio.
 
-Overlay example video courtesy of Dareful (dareful.com), CC BY 4.0
+Hide class captions: Start classes without captions. The CC button still turns them on. Thanks to jimbasilio.

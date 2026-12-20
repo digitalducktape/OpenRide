@@ -112,6 +112,31 @@ reading depends on. Per OpenPelo's own setup guidance:
   extra conservative about update checks reaching the device at all. Not required — just an
   option if you'd rather not rely solely on in-OS update toggles.
 
+## If the bike's numbers stop after a Peloton update
+
+In December 2026 Peloton started rolling out an update to the bike's own sensor service
+(`com.onepeloton.affernetservice`, seen as version 3.6.2) that refuses apps other than Peloton's.
+On it, OpenRide 1.4 and older close as soon as they open. OpenRide 1.5 opens normally, but reads
+cadence, resistance and output only with a second, free app installed:
+[AfferFree](https://github.com/doudar/AfferFree), an independent open-source service that talks to
+the bike's sensor hardware directly.
+
+1. Install OpenRide 1.5 or newer from a computer (section 1). An older version that closes on
+   opening can't update itself.
+2. Download AfferFree 0.3.0 or newer from
+   [its Releases page](https://github.com/doudar/AfferFree/releases), install it the same way, open
+   it once, and allow USB access if it asks.
+3. Open OpenRide and pedal. There's nothing to set: OpenRide uses AfferFree by itself when the
+   bike's own service doesn't answer.
+
+To see which service version a bike has:
+`adb shell dumpsys package com.onepeloton.affernetservice | grep versionName`
+
+AfferFree is new and experimental, and isn't part of OpenRide. Live rides with it have been
+confirmed on a Bike+ (`PLTN-TTR01`, Android 10). On the original Bike its author has had readings
+only with the bike standing still so far. Any app that asks for AfferFree's permission can also send the Bike+ motor
+commands, so install only apps you trust alongside it; OpenRide only reads from it.
+
 ## 4. In-app settings shortcuts
 
 Once OpenRide is the launcher, the stock Settings app icon may not be one tap away anymore.

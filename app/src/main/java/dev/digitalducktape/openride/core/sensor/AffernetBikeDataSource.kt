@@ -52,6 +52,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * phone reads, and what the app's offline rule turns into "sensors offline"), and both paths
  * keep their own capped rebind going, so a service that recovers is still picked up.
  *
+ * ## Both affernet interfaces denied: AfferFree
+ *
+ * Newer affernet firmware (seen on 3.6.2) accepts both binds but throws `SecurityException:
+ * Untrusted Affernet caller` from `registerCallback`. A third, optional candidate covers that:
+ * [AfferFreeBikeDataSource], served by the open-source AfferFree app when the rider has installed
+ * it. It races like the other two and comes last in the fixed order below, so a bike whose
+ * affernet still answers normally keeps using it.
+ *
  * ## Both answering
  *
  * The race looks at both paths every [RACE_POLL_MS]; if both have a frame by the same look,

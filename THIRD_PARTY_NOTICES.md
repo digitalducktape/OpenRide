@@ -49,7 +49,7 @@ OpenRide's own source beyond attribution. Authoritative versions live in
 
 | Dependency | Group | License |
 |---|---|---|
-| AndroidX (core-ktx, lifecycle, activity, fragment, navigation, exifinterface, webkit) | `androidx.*` | Apache-2.0 |
+| AndroidX (core-ktx, lifecycle, activity, fragment, navigation, exifinterface, webkit, work) | `androidx.*` | Apache-2.0 |
 | Jetpack Compose (UI, Material 3, tooling) | `androidx.compose.*` | Apache-2.0 |
 | Room (runtime, ktx, compiler) | `androidx.room` | Apache-2.0 |
 | Kotlin stdlib & Coroutines | `org.jetbrains.kotlin*`, `org.jetbrains.kotlinx` | Apache-2.0 |
@@ -91,6 +91,35 @@ FreeType, zlib, libpng, HarfBuzz and others). They are listed, with their licens
 Godot's `COPYRIGHT.txt` (https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt),
 and are available at runtime from the engine itself (`Engine.get_copyright_info()` /
 `Engine.get_license_info()`).
+
+### AfferFree client interface
+
+OpenRide can read the bike through AfferFree, a separate open-source app the rider installs
+(https://github.com/doudar/AfferFree). OpenRide doesn't bundle that app; it includes only its two
+interface files, from v0.3.0, with a source comment added
+(`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and `IMetricsListener.aidl`).
+
+> MIT License
+>
+> Copyright (c) 2026 Anthony Doud
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 ### MediaPipe and the BlazeFace model
 

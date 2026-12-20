@@ -173,7 +173,8 @@ fun ProfileTabScreen(
         if (text != null) pendingRestoreContent = text
     }
 
-    // One page with no scrolling (the rider's ask, 2026-10-21), redone 2026-12-05 in plainer
+    // One page, laid out to fit without scrolling (the rider's ask, 2026-10-21); it scrolls only if
+    // the rows ever outgrow the screen. Redone 2026-12-05 in plainer
     // words: every on/off is a switch, everything Android must allow sits under Permissions, and
     // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
