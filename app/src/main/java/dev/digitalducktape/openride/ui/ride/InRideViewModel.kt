@@ -63,9 +63,9 @@ data class InRideUiState(
     val sensorsAvailable: Boolean get() = !sensorsOffline
     val isPaused: Boolean get() = sessionState == RideSessionState.Paused
 
-    /** Whether the BPM tile should be shown at all (PRD P1-4, T17) — only once a strap is
-     *  paired for the active rider, regardless of whether it's currently connected. */
-    val heartRateTileVisible: Boolean get() = heartRatePaired
+    /** Whether the BPM tile should be shown on shared layouts (Just Ride, floating card): true
+     *  once a BLE strap is paired OR a local DirCon HR bridge is actively streaming BPM. */
+    val heartRateTileVisible: Boolean get() = heartRatePaired || heartRateConnected
 
     /** Whether the paired strap is actually live right now (vs. paired but not yet connected). */
     val heartRateConnected: Boolean get() = heartRateConnectionState == ConnectionState.Connected

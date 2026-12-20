@@ -260,4 +260,66 @@ class HeartRateManagerTest {
         advanceTimeBy(60.seconds)
         assertEquals(listOf(true, false, true), seen)
     }
+
+    @Test
+    fun `fallback DirCon source feeds bpm when active profile has no paired BLE strap`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Jim", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val fallback = FakeManagedHeartRateDataSource("dircon")
+
+        val manager = HeartRateManager(
+            activeProfileHolder,
+            profileRepository,
+            FakeManagedHeartRateDataSource.factory(),
+            backgroundScope,
+            fallbackSourceFactory = { fallback },
+        )
+        runCurrent()
+
+        assertEquals(1, fallback.startCallCount)
+        assertNull(manager.connectedAddress.value)
+
+        fallback.emitBpm(148)
+        runCurrent()
+        assertEquals(148, manager.bpm.value)
+        assertEquals(ConnectionState.Connected, manager.connectionState.value)
+
+        manager.stop()
+        assertEquals(1, fallback.stopCallCount)
+    }
+
+    @Test
+    fun `paired BLE strap takes precedence over fallback source once connected`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(
+                name = "Jim", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null,
+                pairedHrDeviceAddress = "AA:BB:CC:DD:EE:FF",
+            ),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val fallback = FakeManagedHeartRateDataSource("dircon")
+
+        val manager = HeartRateManager(
+            activeProfileHolder,
+            profileRepository,
+            FakeManagedHeartRateDataSource.factory(),
+            backgroundScope,
+            fallbackSourceFactory = { fallback },
+        )
+        manager.connectedAddress.first { it == "AA:BB:CC:DD:EE:FF" }
+        val primary = FakeManagedHeartRateDataSource.created.getValue("AA:BB:CC:DD:EE:FF")
+
+        // Fallback works while BLE strap is still connecting/disconnected.
+        fallback.emitBpm(140)
+        runCurrent()
+        assertEquals(140, manager.bpm.value)
+        assertEquals(ConnectionState.Connected, manager.connectionState.value)
+
+        // Paired BLE strap connects -> takes over immediately.
+        primary.emitBpm(152)
+        runCurrent()
+        assertEquals(152, manager.bpm.value)
+    }
 }
