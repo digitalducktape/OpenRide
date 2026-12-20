@@ -16,12 +16,13 @@ It's installed using a free tool called [OpenPelo](https://github.com/doudar/Ope
 
 ## New in 1.5
 
-OpenRide keeps working after Peloton's latest update, can send your rides to your own apps, and has two new settings.
+A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
 
-- **Peloton's latest update** — Peloton is rolling out an update that blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally. To see your cadence, resistance and output on an updated bike, also install [AfferFree](https://github.com/doudar/AfferFree), a free, separate and still experimental app. **If OpenRide already closes on opening, install 1.5 from a computer**, since the old version can't update itself. See [the steps](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update). Thanks to jimbasilio for the fix and doudar for AfferFree.
-- **Ride webhook** — Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in **Settings → Ride webhook**, and each rider has their own ([what's sent](docs/WEBHOOK.md)). Thanks to johnnnjoseph ([#105](https://github.com/digitalducktape/openride/issues/105)).
-- **Auto-pause setting** — Turn auto-pause off to keep the ride and class going when you stop pedaling. Thanks to jimbasilio.
-- **Hide class captions** — Start classes without captions. The CC button still turns them on. Thanks to jimbasilio.
+- **Peloton update fix** — Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally. To see your cadence, resistance and output on an updated bike, also install [AfferFree](https://github.com/doudar/AfferFree), a free, separate and experimental app. It's confirmed on the Bike+ and still being tested on the original Bike. **If your OpenRide already closes on opening, install 1.5 from a computer.** See [the steps](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update). Thanks to jimbasilio for the PR ([#109](https://github.com/digitalducktape/openride/pull/109)).
+- **Ride data webhook** — Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in **Settings → Ride webhook**, and each rider has their own ([what's sent](docs/WEBHOOK.md)). Thanks to johnnnjoseph for the PR ([#106](https://github.com/digitalducktape/openride/pull/106)).
+- **New video playback settings** — Thanks to jimbasilio for the PRs ([#107](https://github.com/digitalducktape/openride/pull/107), [#108](https://github.com/digitalducktape/openride/pull/108)).
+  - **Auto-pause** — Turn auto-pause off to keep the ride and class going when you stop pedaling.
+  - **Hide class captions** — The CC button still turns them on.
 
 ## New in 1.4
 

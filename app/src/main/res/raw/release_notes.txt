@@ -1,9 +1,12 @@
-OpenRide 1.5: Keeps working after Peloton's latest update, sends your rides to your own apps, and adds two new settings.
+OpenRide 1.5: A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
 
-Peloton's latest update: Peloton is rolling out an update that blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally. To see your cadence, resistance and output on an updated bike, also install AfferFree, a free, separate and still experimental app. The steps are in the install guide on our GitHub page. Thanks to jimbasilio for the fix and doudar for AfferFree.
+Peloton update fix
+Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally. To see your cadence, resistance and output on an updated bike, also install AfferFree, a free, separate and experimental app. It's confirmed on the Bike+ and still being tested on the original Bike. If your OpenRide already closes on opening, install 1.5 from a computer. The steps are in the install guide on our GitHub page. Thanks to jimbasilio for the PR.
 
-Ride webhook: Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in Settings, and each rider has their own. Thanks to johnnnjoseph.
+Ride data webhook
+Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in Settings, and each rider has their own. Thanks to johnnnjoseph for the PR.
 
-Auto-pause setting: Turn auto-pause off to keep the ride and class going when you stop pedaling. Thanks to jimbasilio.
+New Video Playback Settings
+* Auto-pause - Turn auto-pause off to keep the ride and class going when you stop pedaling. Thanks to jimbasilio for the PR.
 
-Hide class captions: Start classes without captions. The CC button still turns them on. Thanks to jimbasilio.
+* Hide class captions - The CC button still turns them on. Thanks to jimbasilio for the PR.
