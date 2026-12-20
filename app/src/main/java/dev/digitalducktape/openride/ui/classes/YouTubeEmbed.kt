@@ -73,26 +73,50 @@ object YouTubeEmbed {
               var wantPaused = false;
               // Likewise the rider's mute choice (#72).
               var wantMuted = $startMuted;
-              // The rider's "hide captions" setting: applied once playback has actually started,
-              // so YouTube doesn't re-enable auto-captions on PLAYING, while still letting a
-              // rider who turns captions back on with the CC button mid-ride keep them.
+              // The rider's "hide captions" setting: cleared across a short post-PLAYING startup
+              // window so late-loading YouTube ASR tracks ("[Music]") and muted-autoplay captions
+              // don't pop back up, while still letting a rider who taps the CC button mid-ride
+              // turn captions back on and keep them.
               var hideCaptions = $hideCaptions;
               var captionsDropped = false;
               var hasPlayed = false;
+              var captionTimers = [];
 
-              function dropCaptions(p) {
-                if (!hideCaptions || captionsDropped || !p || !p.unloadModule) { return; }
+              function clearCaptionTimers() {
+                while (captionTimers.length) { clearTimeout(captionTimers.pop()); }
+              }
+
+              function dropCaptions(p, finishWindow) {
+                if (!hideCaptions || captionsDropped || !p) { return; }
                 try {
-                  // Only once YouTube has actually loaded captions for this video: onReady often
-                  // fires first, and the module turns up later in onApiChange.
                   var loaded = p.getOptions ? p.getOptions() : [];
-                  if (loaded.indexOf('captions') < 0 && loaded.indexOf('cc') < 0) { return; }
-                  p.unloadModule('captions');
-                  p.unloadModule('cc');
-                  // Don't latch until playback has started: YouTube's pre-PLAYING onApiChange
-                  // unloads are undone when the ASR track activates on PLAYING.
-                  if (hasPlayed) { captionsDropped = true; }
+                  var hasCap = loaded.indexOf('captions') >= 0;
+                  var hasCc = loaded.indexOf('cc') >= 0;
+                  if (hasCap || hasCc || hasPlayed) {
+                    // Explicitly clear the active track before unloading the module: YouTube's
+                    // ASR captions often ignore unloadModule() alone or re-activate on muted start.
+                    if (p.setOption) {
+                      try { p.setOption('captions', 'track', {}); } catch (_) {}
+                      try { p.setOption('cc', 'track', {}); } catch (_) {}
+                    }
+                    if (p.unloadModule) {
+                      try { p.unloadModule('captions'); } catch (_) {}
+                      try { p.unloadModule('cc'); } catch (_) {}
+                    }
+                  }
+                  if (finishWindow) { captionsDropped = true; }
                 } catch (err) { /* YouTube renamed its module: captions simply show, as before. */ }
+              }
+
+              function scheduleCaptionSweeps(p) {
+                if (!hideCaptions || captionsDropped) { return; }
+                clearCaptionTimers();
+                [600, 1800, 3600].forEach(function (ms, idx, arr) {
+                  var isLast = idx === arr.length - 1;
+                  captionTimers.push(setTimeout(function () {
+                    if (player === p) { dropCaptions(p, isLast); }
+                  }, ms));
+                });
               }
 
               // Whether the player on screen was built silent, the only kind of silence
@@ -113,10 +137,10 @@ object YouTubeEmbed {
                       // Muted while this player was still loading: start over, silent.
                       if (wantMuted && !builtMuted) { rebuildPlayer(); return; }
                       if (wantPaused) { e.target.pauseVideo(); } else { e.target.playVideo(); }
-                      dropCaptions(e.target);
+                      dropCaptions(e.target, false);
                     },
                     // The captions module often loads after onReady (with the video's tracks).
-                    onApiChange: function (e) { dropCaptions(e.target); },
+                    onApiChange: function (e) { dropCaptions(e.target, false); },
                     onStateChange: function (e) {
                       if (e.data === YT.PlayerState.ENDED && window.$BRIDGE_NAME) {
                         window.$BRIDGE_NAME.onVideoEnded();
@@ -125,7 +149,8 @@ object YouTubeEmbed {
                       if (e.data === YT.PlayerState.PLAYING) {
                         if (!hasPlayed) {
                           hasPlayed = true;
-                          dropCaptions(e.target);
+                          dropCaptions(e.target, false);
+                          scheduleCaptionSweeps(e.target);
                         }
                         if (window.$BRIDGE_NAME && e.target.getDuration) {
                           window.$BRIDGE_NAME.onDuration(e.target.getDuration());
@@ -142,6 +167,7 @@ object YouTubeEmbed {
 
               function rebuildPlayer() {
                 var at = player.getCurrentTime ? player.getCurrentTime() : 0;
+                clearCaptionTimers();
                 captionsDropped = false;
                 hasPlayed = false;
                 player.destroy();
