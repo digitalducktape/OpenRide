@@ -146,7 +146,7 @@ enum class BikeSensorState(override val wire: String) : Wire { CONNECTED("connec
 
 /** Which binder fed the bike: the `race()` winner (`AffernetBikeDataSource`), or polling. */
 enum class SensorPath(override val wire: String) : Wire {
-    IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"),
+    IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"), AFFERFREE("afferfree"),
 }
 
 /** `success` / `failed`, for backup export and GPX import. */

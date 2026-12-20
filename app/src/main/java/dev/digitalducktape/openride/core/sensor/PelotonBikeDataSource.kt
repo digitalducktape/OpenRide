@@ -147,6 +147,9 @@ class PelotonBikeDataSource(
             } catch (e: RemoteException) {
                 failure.record("registerCallback failed: $e", e)
                 _connectionState.value = ConnectionState.Unavailable
+            } catch (e: SecurityException) {
+                failure.record("registerCallback denied: $e", e)
+                _connectionState.value = ConnectionState.Unavailable
             }
         }
 

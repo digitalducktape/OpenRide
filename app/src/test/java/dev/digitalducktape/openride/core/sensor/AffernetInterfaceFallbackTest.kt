@@ -1,5 +1,7 @@
 package dev.digitalducktape.openride.core.sensor
 
+import android.content.ComponentName
+import android.os.Bundle
 import android.os.Looper
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
@@ -7,6 +9,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.onepeloton.affernetservice.BikeData
 import com.onepeloton.affernetservice.IBikeCallback
 import com.onepeloton.affernetservice.IBikeInterface
+import com.onepeloton.affernetservice.IV1Callback
+import com.onepeloton.affernetservice.IV1Interface
+import org.afferfree.client.IAfferFree
+import org.afferfree.client.IMetricsListener
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -171,5 +177,89 @@ class AffernetInterfaceFallbackTest {
 
         assertEquals(1, bikeCtx.bindCount)
         assertEquals(1, warnings("PelotonBikeIface", "denied").size)
+    }
+
+    @Test
+    fun `affernet registerCallback SecurityException falls back cleanly to AfferFree`() = runTest {
+        val rejectingV1 = object : IV1Interface.Stub() {
+            override fun registerCallback(callback: IV1Callback?, identifier: String?) {
+                throw SecurityException("Untrusted Affernet caller")
+            }
+            override fun unregisterCallback(callback: IV1Callback?, identifier: String?) = Unit
+            override fun setFakeDataMode(enabled: Boolean) = false
+            override fun setCallbackReportRate(rateMillis: Int) = 0
+        }
+        val rejectingBike = object : IBikeInterface.Stub() {
+            override fun registerCallback(callback: IBikeCallback, identifier: String?) {
+                throw SecurityException("Untrusted Affernet caller")
+            }
+            override fun unregisterCallback(callback: IBikeCallback?, identifier: String?) = Unit
+            override fun getRPM() = 0L
+            override fun getPower() = 0L
+            override fun getStepperMotorPosition() = 0L
+            override fun getLoadCellVolume() = 0L
+            override fun getCurrentResistance() = 0
+            override fun getTargetResistance() = 0
+            override fun setResistance(resistance: Int) = Unit
+            override fun getFWVersion(): String? = null
+            override fun getPacketData(): ByteArray? = null
+            override fun getPacketTime(): String? = null
+            override fun getStepperMotorStartPosition() = 0
+            override fun getStepperMotorEndPosition() = 0
+            override fun getCalibrationState() = 0
+            override fun getBikeData(): BikeData? = null
+            override fun setEnableFakeDataMode(mode: Int) = false
+        }
+        val liveAfferFree = object : IAfferFree.Stub() {
+            val listeners = mutableListOf<IMetricsListener>()
+            override fun getLatest(): Bundle? = null
+            override fun subscribe(listener: IMetricsListener) { listeners += listener }
+            override fun unsubscribe(listener: IMetricsListener) { listeners.remove(listener) }
+            override fun setResistance(percent: Int) = Unit
+            override fun setTargetPower(watts: Int) = Unit
+            override fun stopTargetPower() = Unit
+            override fun setMotorPosition(position: Int) = Unit
+            override fun homeMotor() = Unit
+            override fun calibrateBike() = Unit
+            override fun setSpeed(tenthsMph: Int) = Unit
+            override fun setIncline(tenthsPercent: Int) = Unit
+            override fun stopBelt() = Unit
+            override fun getConnectionError(): String? = null
+        }
+
+        val v1Ctx = RecordingBindContext(context)
+        val bikeCtx = RecordingBindContext(context)
+        val afCtx = RecordingBindContext(context)
+        val v1 = PelotonBikeDataSource(v1Ctx)
+        val bike = PelotonBikeInterfaceDataSource(bikeCtx)
+        val af = AfferFreeBikeDataSource(afCtx) { 10_100L }
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = af)
+        source.start()
+
+        // Simulate AffernetService 3.6.2 rejecting both stock binders on registerCallback.
+        v1Ctx.connection.onServiceConnected(RecordingBindContext.AFFERNET, rejectingV1)
+        bikeCtx.connection.onServiceConnected(RecordingBindContext.AFFERNET, rejectingBike)
+        assertTrue(v1.bindFailure.orEmpty().contains("SecurityException"))
+        assertTrue(bike.bindFailure.orEmpty().contains("SecurityException"))
+
+        // AfferFree connects and delivers a live Bike+ reading.
+        afCtx.connection.onServiceConnected(ComponentName("org.afferfree", "Service"), liveAfferFree)
+        liveAfferFree.listeners.single().onMetrics(
+            Bundle().apply {
+                putString(AfferFreeBikeDataSource.KEY_MACHINE, AfferFreeBikeDataSource.MACHINE_BIKE_PLUS)
+                putString(AfferFreeBikeDataSource.KEY_SOURCE, "usb")
+                putLong(AfferFreeBikeDataSource.KEY_RECEIVED_MS, 10_000L)
+                putInt(AfferFreeBikeDataSource.KEY_RPM, 84)
+                putInt(AfferFreeBikeDataSource.KEY_RESISTANCE, 42)
+                putDouble(AfferFreeBikeDataSource.KEY_WATTS, 175.0)
+            },
+        )
+        advanceTimeBy(300)
+
+        assertEquals("AfferFree", source.activePath)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertEquals(84, source.metrics.value.cadenceRpm)
+        assertEquals(42, source.metrics.value.resistancePercent)
+        assertEquals(175, source.metrics.value.powerWatts)
     }
 }

@@ -522,4 +522,27 @@ class AffernetBikeDataSourceTest {
         assertEquals(1, telemetry.events.size)
         assertEquals(BikeSensorState.CONNECTED, (telemetry.events.single() as BikeSensor).state)
     }
+
+    @Test
+    fun `adopts AfferFree when affernet paths fail and reports AFFERFREE telemetry`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource()
+        val telemetry = RecordingTelemetry()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, telemetry, afferFree = afferFree)
+        source.start()
+
+        v1.deny("registerCallback denied: SecurityException")
+        bike.deny("registerCallback denied: SecurityException")
+        afferFree.push(bikePlusFrame)
+        advanceTimeBy(500)
+
+        assertEquals("AfferFree", source.activePath)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertEquals(bikePlusFrame, source.metrics.value)
+        assertTrue("V1 should be released after AfferFree wins", v1.stopped)
+        assertTrue("IBikeInterface should be released after AfferFree wins", bike.stopped)
+        assertFalse("winning AfferFree source must stay bound", afferFree.stopped)
+        assertEquals(listOf<Any>(BikeSensor(BikeSensorState.CONNECTED, SensorPath.AFFERFREE)), telemetry.events)
+    }
 }
