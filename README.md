@@ -18,7 +18,7 @@ It's installed using a free tool called [OpenPelo](https://github.com/doudar/Ope
 
 A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
 
-- **Peloton update fix** — Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally and reads your cadence, resistance and output from the bike itself, so there's no second app to install. On a Bike+, tap OK when the tablet asks about USB access. This is new, so [tell us](https://github.com/digitalducktape/openride/issues) if your numbers don't show. **If your OpenRide already closes on opening, install 1.5 from a computer.** See [the steps](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update). Thanks to jimbasilio for the PR ([#109](https://github.com/digitalducktape/openride/pull/109)).
+- **Peloton update fix** — Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally and reads your cadence, resistance and output from the bike itself, so there's no second app to install. On a Bike+, tap OK when the tablet asks about USB access. This is new, so [tell us](https://github.com/digitalducktape/openride/issues) if your numbers don't show. **If your OpenRide already closes on opening, install 1.5 from a computer.** See [the steps](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update). Reading the bike directly is built on [AfferFree](https://github.com/doudar/AfferFree) by [doudar](https://github.com/doudar), who worked out how to do it and shared it as open source. Thank you! Thanks also to jimbasilio for the PR ([#109](https://github.com/digitalducktape/openride/pull/109)).
 - **Ride data webhook** — Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in **Settings → Ride webhook**, and each rider has their own ([what's sent](docs/WEBHOOK.md)). Thanks to johnnnjoseph for the PR ([#106](https://github.com/digitalducktape/openride/pull/106)).
 - **New video playback settings** — Thanks to jimbasilio for the PRs ([#107](https://github.com/digitalducktape/openride/pull/107), [#108](https://github.com/digitalducktape/openride/pull/108)).
   - **Auto-pause** — Turn auto-pause off to keep the ride and class going when you stop pedaling.
@@ -258,6 +258,9 @@ The rest of this section is technical detail for anyone contributing to the code
 OpenRide is released under the [Apache License 2.0](LICENSE). Attributions for
 prior community work and bundled dependencies are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+OpenRide's built-in bike reader is based on [AfferFree](https://github.com/doudar/AfferFree) by
+[doudar](https://github.com/doudar) (MIT License).
 
 ## Independent project — not affiliated with Peloton
 
