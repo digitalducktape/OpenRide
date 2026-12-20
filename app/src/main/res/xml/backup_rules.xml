@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android backup (API 30 and below): everything as before, except the usage-metrics answer (#85),
-     so a restore onto another tablet never carries a yes its riders didn't give. -->
+     so a restore onto another tablet never carries a yes its riders didn't give, and the ride
+     webhook's settings (#105), so its URL and secret never leave the bike. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="telemetry.xml" />
+    <exclude domain="sharedpref" path="ride_webhook.xml" />
 </full-backup-content>

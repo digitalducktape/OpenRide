@@ -32,6 +32,9 @@ object Destinations {
     /** Rider-managed Classes catalog (channels and playlists), reachable from the Profile tab. */
     const val ContentSources = "content_sources"
 
+    /** The active rider's ride webhook (#105): address, secret, Send test. From the Settings tab. */
+    const val Webhook = "webhook"
+
     private const val RideSummaryBase = "ride_summary"
     const val RideIdArg = "rideId"
     const val RideSummary = "$RideSummaryBase/{$RideIdArg}"

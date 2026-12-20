@@ -278,6 +278,29 @@ data object GpxRouteCleared : TelemetryEvent {
     override fun props() = emptyMap<String, String>()
 }
 
+// Ride webhook (#105). Never the host, URL, status text or anything from the payload.
+
+/** The rider turned the ride webhook on (saved an address) or off. */
+data class WebhookSetting(val value: OnOff, val signed: Boolean, val scheme: WebhookScheme) : TelemetryEvent {
+    override val name get() = "webhook_setting"
+    override fun props() = props("value" to value.wire, "signed" to signed.wire(), "scheme" to scheme.wire)
+}
+
+/** The rider pressed Send test. */
+data class WebhookTest(val result: WebhookResult) : TelemetryEvent {
+    override val name get() = "webhook_test"
+    override fun props() = props("result" to result.wire)
+}
+
+/**
+ * A ride's delivery finished: sent once, on the final verdict, never per retry. [reason] is the
+ * last attempt's result, null when [result] is `delivered`.
+ */
+data class WebhookDelivery(val result: WebhookDeliveryOutcome, val reason: WebhookResult?) : TelemetryEvent {
+    override val name get() = "webhook_delivery"
+    override fun props() = props("result" to result.wire, "reason" to reason?.wire)
+}
+
 // Updates
 
 data class UpdatePrompt(val action: UpdateAction) : TelemetryEvent {

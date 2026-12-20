@@ -1,9 +1,11 @@
 package dev.digitalducktape.openride.core.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 /**
  * A completed (or in-progress-being-saved) ride's aggregate summary, scoped to the profile
@@ -19,6 +21,9 @@ import androidx.room.PrimaryKey
  * @param gamePlan the mini-games session plan this ride recorded (#35), e.g.
  *   `just-ride:demo:minutes:20` or `circuit-20`, or `null` for any other ride. Its per-segment
  *   results are [GameResult] rows. Added in schema version 6 ([MIGRATION_5_6]).
+ * @param uuid this ride's stable identity (#105). [id] counts up per database and starts over
+ *   after a reinstall, so anything outside the app (the ride webhook's `ride.id`, a backup's
+ *   restore) uses this instead. Added in schema version 9 ([MIGRATION_8_9]).
  */
 @Entity(
     tableName = "rides",
@@ -30,7 +35,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("profileId")],
+    indices = [Index("profileId"), Index(value = ["uuid"], unique = true)],
 )
 data class Ride(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -46,4 +51,5 @@ data class Ride(
     val calories: Int?,
     val videoId: String? = null,
     val gamePlan: String? = null,
+    @ColumnInfo(defaultValue = "") val uuid: String = UUID.randomUUID().toString(),
 )

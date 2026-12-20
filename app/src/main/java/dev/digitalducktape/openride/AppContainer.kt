@@ -42,6 +42,12 @@ import dev.digitalducktape.openride.core.data.MIGRATION_4_5
 import dev.digitalducktape.openride.core.data.MIGRATION_5_6
 import dev.digitalducktape.openride.core.data.MIGRATION_6_7
 import dev.digitalducktape.openride.core.data.MIGRATION_7_8
+import dev.digitalducktape.openride.core.data.MIGRATION_8_9
+import dev.digitalducktape.openride.core.webhook.DefaultWebhookTransport
+import dev.digitalducktape.openride.core.webhook.RideWebhook
+import dev.digitalducktape.openride.core.webhook.WebhookSender
+import dev.digitalducktape.openride.core.webhook.WebhookSettingsStore
+import dev.digitalducktape.openride.core.webhook.WorkManagerWebhookQueue
 import dev.digitalducktape.openride.core.data.OpenRideDatabase
 import dev.digitalducktape.openride.core.data.ProfileHeadCalibrationStore
 import dev.digitalducktape.openride.core.data.ProfileRepository
@@ -134,7 +140,7 @@ class AppContainer(private val applicationContext: Context) {
             applicationContext,
             OpenRideDatabase::class.java,
             OpenRideDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
     }
 
     /** Rider avatar photos on disk (camera capture feature); paths live on [dev.digitalducktape.openride.core.data.Profile.avatarPhotoPath]. */
@@ -143,7 +149,7 @@ class AppContainer(private val applicationContext: Context) {
     }
 
     val profileRepository: ProfileRepository by lazy {
-        ProfileRepository(database.profileDao())
+        ProfileRepository(database.profileDao(), onProfileDeleted = { webhookSettings.clear(it.uuid) })
     }
 
     /**
@@ -163,7 +169,10 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Whole-database backup/restore to one shareable file (PRD P1-8, T15). */
     val backupRepository: BackupRepository by lazy {
-        BackupRepository(database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao())
+        BackupRepository(
+            database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao(),
+            onProfilesReplaced = webhookSettings::retainOnly,
+        )
     }
 
     /**
@@ -215,6 +224,26 @@ class AppContainer(private val applicationContext: Context) {
             autoPauseEnabled = { autoPauseSettings.enabled.value },
             telemetry = telemetry,
             rideTracker = rideSessionTracker,
+            onRideSaved = rideWebhook::onRideSaved,
+        )
+    }
+
+    /** Per-rider ride webhook settings (#105), kept out of every backup. */
+    val webhookSettings: WebhookSettingsStore by lazy { WebhookSettingsStore(applicationContext) }
+
+    /** The opt-in ride webhook (#105): queues each saved ride for riders who turned it on. */
+    val rideWebhook: RideWebhook by lazy {
+        RideWebhook(
+            settings = webhookSettings,
+            rideDao = database.rideDao(),
+            profileDao = database.profileDao(),
+            sender = WebhookSender(
+                transport = DefaultWebhookTransport(),
+                appVersion = BuildConfig.VERSION_NAME,
+                installId = webhookSettings::installId,
+            ),
+            queue = WorkManagerWebhookQueue(applicationContext),
+            telemetry = telemetry,
         )
     }
 
