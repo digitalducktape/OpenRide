@@ -82,8 +82,14 @@
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
-        <!-- Package visibility for AfferFree on Android 11+ (g700 / Android 13 tablets). -->
+        <!-- Package visibility for AfferFree providers on Android 11+ (g700 / Android 13 tablets):
+             standalone org.afferfree as well as Grupetto's embedded AfferFreeProviderService. -->
+        <intent>
+            <action android:name="org.afferfree.client.EQUIPMENT" />
+        </intent>
         <package android:name="org.afferfree" />
+        <package android:name="com.spop.poverlay" />
+        <package android:name="com.spop.poverlay.beta" />
         <!-- The service that reads the original Bike's board, and the one that may hold it. -->
         <package android:name="com.peloton.service.SensorData" />
         <package android:name="com.onepeloton.affernetservice" />

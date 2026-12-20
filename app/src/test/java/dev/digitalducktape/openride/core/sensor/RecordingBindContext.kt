@@ -23,6 +23,12 @@ internal class RecordingBindContext(base: Context) : ContextWrapper(base) {
     /** When set, `bindService` throws this instead (a bind the system denies outright). */
     var bindThrows: RuntimeException? = null
 
+    /** Optional per-package override for `bindService` return value. */
+    var bindPredicate: ((Intent) -> Boolean)? = null
+
+    /** Packages requested across all `bindService` calls, in order. */
+    val boundPackages = mutableListOf<String?>()
+
     private var lastConnection: ServiceConnection? = null
 
     /** The connection from the most recent bind. */
@@ -30,9 +36,11 @@ internal class RecordingBindContext(base: Context) : ContextWrapper(base) {
 
     override fun bindService(service: Intent, conn: ServiceConnection, flags: Int): Boolean {
         bindCount++
+        boundPackages += service.`package`
         bindThrows?.let { throw it }
-        lastConnection = conn
-        return bindResult
+        val ok = bindPredicate?.invoke(service) ?: bindResult
+        if (ok) lastConnection = conn
+        return ok
     }
 
     override fun unbindService(conn: ServiceConnection) {
