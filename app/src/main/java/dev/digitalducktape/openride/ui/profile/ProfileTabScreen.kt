@@ -58,6 +58,7 @@ import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.core.units.UnitsSettings
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
+import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +83,8 @@ fun ProfileTabScreen(
     unitsSettings: UnitsSettings,
     /** Whether rides auto-pause when the rider stops pedaling (on by default). */
     autoPauseSettings: AutoPauseSettings,
+    /** Whether YouTube classes start with captions hidden (off by default). */
+    classCaptionsSettings: ClassCaptionsSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
@@ -170,6 +173,7 @@ fun ProfileTabScreen(
     // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
     val autoPause by autoPauseSettings.enabled.collectAsState()
+    val captionsHidden by classCaptionsSettings.hidden.collectAsState()
     var showOverlayInfo by remember { mutableStateOf(false) }
     val sharing = consent == Consent.Granted
     val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
@@ -235,6 +239,17 @@ fun ProfileTabScreen(
                     value = ProfileTabLabels.musicApp(musicApp?.label),
                     onClick = { pickingMusicApp = true },
                 )
+                OrSettingsDivider()
+                OrSettingsRow(
+                    title = "Hide class captions",
+                    value = ProfileTabLabels.classCaptions(captionsHidden),
+                ) {
+                    OrSwitch(
+                        checked = captionsHidden,
+                        onCheckedChange = classCaptionsSettings::set,
+                        contentDescription = "Start classes with captions hidden",
+                    )
+                }
             }
         }
 

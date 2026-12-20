@@ -31,7 +31,9 @@ import dev.digitalducktape.openride.core.camera.HeadTracker
 import dev.digitalducktape.openride.core.camera.HeadTrackerState
 import dev.digitalducktape.openride.core.camera.UnavailableReason
 import dev.digitalducktape.openride.core.content.ChannelHandleResolver
+import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
 import dev.digitalducktape.openride.core.content.ContentSourceRepository
+import dev.digitalducktape.openride.core.content.SharedPrefsClassCaptionsSettings
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.MIGRATION_1_2
 import dev.digitalducktape.openride.core.data.MIGRATION_2_3
@@ -256,6 +258,9 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
+
+    /** Whether YouTube classes start with captions hidden: off (YouTube decides) unless the rider turns it on. */
+    val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }
 
     /**
      * Starts [RideOverlayService] whenever an app ride starts recording ([RideOverlayPolicy.serviceWanted]),

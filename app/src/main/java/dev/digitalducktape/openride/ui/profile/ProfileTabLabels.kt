@@ -26,6 +26,10 @@ object ProfileTabLabels {
     fun autoPause(on: Boolean): String =
         if (on) "On. Stop pedaling and the ride pauses" else "Off. The ride and class keep going"
 
+    /** The Hide class captions row's value. */
+    fun classCaptions(hidden: Boolean): String =
+        if (hidden) "On. Classes start without captions" else "Off. YouTube decides"
+
     /** The Set music app row's value: the chosen app, or that none is yet. */
     fun musicApp(label: String?): String = label ?: "Not chosen yet"
 
