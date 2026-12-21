@@ -178,6 +178,7 @@ class AffernetBikeDataSource(
     private val adoptJobs = mutableListOf<Job>()
     private var pollJob: Job? = null
     private var silenceJob: Job? = null
+    private var directStartJob: Job? = null
 
     /** Paths whose failure this race round has logged already, and whether all-failed has been. */
     private val failuresLogged = mutableSetOf<String>()
@@ -229,24 +230,40 @@ class AffernetBikeDataSource(
         pollJob = null
         // A path the board has no use for would only go on retrying; the refused one stays bound.
         affernetPaths.forEach { (_, source) -> if (!source.accessDenied) source.stop() }
-        jobs += scope.launch {
-            // Binding has just made Affernet probe the board; let it finish.
-            delay(AFFERNET_PROBE_MS)
-            // An installed AfferFree reads the same board, so let it answer before competing.
+        scheduleDirectStart(waitForAffernetProbe = true)
+    }
+
+    /**
+     * Gives any installed AfferFree provider (standalone `org.afferfree` or Grupetto's exported
+     * `AfferFreeProviderService`) a clean [AFFERFREE_HEAD_START_MS] window before starting
+     * [DirectBikeDataSource], so OpenRide never collides with an active AfferFree USB owner.
+     */
+    private fun scheduleDirectStart(waitForAffernetProbe: Boolean) {
+        directStartJob?.cancel()
+        directStartJob = scope.launch {
+            if (waitForAffernetProbe) {
+                // Binding has just made Affernet probe the board; let it finish.
+                delay(AFFERNET_PROBE_MS)
+            }
+            // An installed AfferFree provider reads the same USB board, so let it answer before competing.
             if (afferFree != null && afferFree.bindFailure == null) delay(AFFERFREE_HEAD_START_MS)
             if (activePath != null || direct == null) return@launch
             direct.start()
-            delay(READER_TRIAL_MS)
-            if (direct.framesReceived == 0L && activePath == null) {
-                Log.w(TAG, "no reading next to Affernet; closing the bindings and asking it to stop")
-                affernetPaths.forEach { (_, source) -> source.stop() }
-                stopAffernet()
+            if (waitForAffernetProbe) {
+                delay(READER_TRIAL_MS)
+                if (direct.framesReceived == 0L && activePath == null) {
+                    Log.w(TAG, "no reading next to Affernet; closing the bindings and asking it to stop")
+                    affernetPaths.forEach { (_, source) -> source.stop() }
+                    stopAffernet()
+                }
             }
         }
     }
 
     /** Unbinds all interfaces and stops all polling and observation. Safe before [start]. */
     fun stop() {
+        directStartJob?.cancel()
+        directStartJob = null
         jobs.forEach { it.cancel() }
         jobs.clear()
         adoptJobs.forEach { it.cancel() }
@@ -287,6 +304,8 @@ class AffernetBikeDataSource(
         losers: List<Pair<String, BoundBikeDataSource>>,
     ) {
         activePath = path
+        directStartJob?.cancel()
+        directStartJob = null
         silenceJob?.cancel()
         silenceJob = null
         // A board that only answers polls wins the race on the bike interface too: say which fed it.
@@ -351,7 +370,17 @@ class AffernetBikeDataSource(
                 "${SensorOfflineAfter.inWholeSeconds} s; reopening the race on all interfaces",
         )
         activePath = null
-        losers.forEach { (_, source) -> source.start() }
+        if (tookOver) {
+            // Avoid 2-way/3-way USB contention: release the direct USB reader first, re-probe
+            // installed AfferFree providers (standalone or Grupetto) cleanly from highest priority
+            // during AFFERFREE_HEAD_START_MS, and only fall back to direct USB if none answers.
+            direct?.stop()
+            afferFree?.stop()
+            afferFree?.start()
+            scheduleDirectStart(waitForAffernetProbe = false)
+        } else {
+            losers.forEach { (_, source) -> source.start() }
+        }
         openRace()
     }
 

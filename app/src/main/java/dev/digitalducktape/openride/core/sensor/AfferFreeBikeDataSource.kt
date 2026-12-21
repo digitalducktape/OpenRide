@@ -17,16 +17,20 @@ import org.afferfree.client.IMetricsListener
 import kotlin.math.roundToInt
 
 /**
- * [BoundBikeDataSource] for the open-source **AfferFree** service (`org.afferfree`, v0.3.0+).
+ * [BoundBikeDataSource] for an **AfferFree** `IAfferFree` provider (`org.afferfree.client.EQUIPMENT`,
+ * v0.3.0+), served either by the standalone AfferFree app (`org.afferfree`) or by an app that
+ * embeds AfferFree's provider service (such as Grupetto `com.spop.poverlay` / `.beta`).
  *
  * AfferFree reads Peloton Bike (built-in serial via SensorData or FTDI USB) and Bike+ (Titan USB)
  * hardware directly and shares live metrics over Binder via [IAfferFree]. Adding it as a candidate
  * path in [AffernetBikeDataSource] lets OpenRide keep streaming live metrics on firmware where
- * `com.onepeloton.affernetservice` rejects third-party callers with `SecurityException`.
+ * `com.onepeloton.affernetservice` rejects third-party callers with `SecurityException`, and lets
+ * OpenRide share the single hardware owner alongside Grupetto without fighting over the USB port.
  *
  * ## Protocol (AfferFree 0.3.0 `IAfferFree`)
  *
- * - **Bind**: `Intent("org.afferfree.client.EQUIPMENT").setPackage("org.afferfree")`
+ * - **Bind**: `Intent("org.afferfree.client.EQUIPMENT").setPackage(pkg)` tried in priority order
+ *   across [CANDIDATE_PACKAGES] (`org.afferfree` → `com.spop.poverlay` → `com.spop.poverlay.beta`).
  * - **Permission**: normal permission `org.afferfree.permission.BIKE` (declared in the manifest).
  * - **Model**: callback / push via [IAfferFree.subscribe] with an [IMetricsListener], plus an
  *   initial snapshot read via [IAfferFree.getLatest] if a fresh bike reading is already available.
@@ -39,11 +43,12 @@ import kotlin.math.roundToInt
  *
  * Matches [PelotonBikeDataSource] and [PelotonBikeInterfaceDataSource]: [ConnectionState.Connected]
  * is reported only once a fresh bike sample is decoded (non-bike machines such as Tread and stale
- * snapshots are ignored). On devices without AfferFree installed, [start] degrades cleanly to
- * [ConnectionState.Unavailable] and never throws.
+ * snapshots are ignored). On devices without any AfferFree provider installed, [start] degrades
+ * cleanly to [ConnectionState.Unavailable] and never throws.
  */
 class AfferFreeBikeDataSource(
     private val context: Context,
+    private val candidatePackages: List<String> = CANDIDATE_PACKAGES,
     private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime,
 ) : BoundBikeDataSource {
 
@@ -54,6 +59,12 @@ class AfferFreeBikeDataSource(
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
     private var service: IAfferFree? = null
+    private var candidateIndex: Int = 0
+
+    /** Package currently bound (or being bound), if any. */
+    @Volatile
+    var boundPackage: String? = null
+        private set
 
     /** True once the service is bound and the [IAfferFree] proxy is available. */
     val isServiceBound: Boolean get() = service != null
@@ -114,41 +125,60 @@ class AfferFreeBikeDataSource(
         }
 
         override fun onBindingDied(name: ComponentName?) {
-            failure.record("binding died")
             service = null
+            boundPackage = null
             _connectionState.value = ConnectionState.Unavailable
+            unbindQuietly()
+            if (started && bindNextCandidate()) return
+            failure.record("binding died")
             scheduleRebind()
         }
 
         override fun onNullBinding(name: ComponentName?) {
-            failure.record("service returned a null binding")
+            service = null
+            boundPackage = null
             _connectionState.value = ConnectionState.Unavailable
+            unbindQuietly()
+            if (started && bindNextCandidate()) return
+            failure.record("service returned a null binding")
             scheduleRebind()
         }
     }
 
     override fun start() {
         started = true
+        candidateIndex = 0
+        boundPackage = null
         failure.pending()
-        bind()
+        bindNextCandidate()
     }
 
-    private fun bind(): Boolean {
-        try {
-            val intent = Intent(SERVICE_ACTION).apply { setPackage(SERVICE_PACKAGE) }
-            val bound = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
-            if (!bound) {
-                failure.record("bindService refused (AfferFree not installed?)")
-                _connectionState.value = ConnectionState.Unavailable
+    private fun bindNextCandidate(): Boolean {
+        var lastError: String? = null
+        while (candidateIndex < candidatePackages.size) {
+            val pkg = candidatePackages[candidateIndex++]
+            val intent = Intent(SERVICE_ACTION).apply { setPackage(pkg) }
+            try {
+                val bound = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+                if (bound) {
+                    boundPackage = pkg
+                    Log.d(TAG, "binding $SERVICE_ACTION in $pkg")
+                    return true
+                }
+                unbindQuietly()
+            } catch (e: SecurityException) {
+                lastError = "bind denied ($pkg): $e"
+                Log.w(TAG, lastError, e)
+            } catch (e: Exception) {
+                lastError = "bind failed ($pkg): $e"
+                Log.w(TAG, lastError, e)
             }
-            return bound
-        } catch (e: SecurityException) {
-            failure.record("bind denied: $e", e)
-            _connectionState.value = ConnectionState.Unavailable
-        } catch (e: Exception) {
-            failure.record("bind failed: $e", e)
-            _connectionState.value = ConnectionState.Unavailable
         }
+        boundPackage = null
+        failure.record(
+            lastError ?: "bindService refused (no AfferFree provider installed: ${candidatePackages.joinToString()})",
+        )
+        _connectionState.value = ConnectionState.Unavailable
         return false
     }
 
@@ -161,7 +191,8 @@ class AfferFreeBikeDataSource(
 
     private fun rebind() {
         if (!started) return
-        if (!bind()) scheduleRebind()
+        candidateIndex = 0
+        if (!bindNextCandidate()) scheduleRebind()
     }
 
     private fun unbindQuietly() {
@@ -178,6 +209,8 @@ class AfferFreeBikeDataSource(
         runCatching { service?.unsubscribe(listener) }
         unbindQuietly()
         service = null
+        boundPackage = null
+        candidateIndex = 0
         _connectionState.value = ConnectionState.Unavailable
     }
 
@@ -194,6 +227,17 @@ class AfferFreeBikeDataSource(
         const val TAG = "AfferFreeBikeSource"
         const val SERVICE_PACKAGE = "org.afferfree"
         const val SERVICE_ACTION = "org.afferfree.client.EQUIPMENT"
+
+        /**
+         * Packages checked in priority order for `org.afferfree.client.EQUIPMENT`:
+         * standalone AfferFree first, then Grupetto release and beta (which embed AfferFree's
+         * provider service and yield automatically when standalone `org.afferfree` is running).
+         */
+        val CANDIDATE_PACKAGES: List<String> = listOf(
+            SERVICE_PACKAGE,
+            "com.spop.poverlay",
+            "com.spop.poverlay.beta",
+        )
 
         const val KEY_MACHINE = "machine"
         const val KEY_SOURCE = "source"

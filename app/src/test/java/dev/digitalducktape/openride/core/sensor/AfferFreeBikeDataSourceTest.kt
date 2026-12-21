@@ -153,4 +153,48 @@ class AfferFreeBikeDataSourceTest {
         assertFalse(source.isServiceBound)
         assertEquals(ConnectionState.Unavailable, source.connectionState.value)
     }
+
+    @Test
+    fun `falls back from org_afferfree to Grupetto embedded provider when standalone is absent`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent -> intent.`package` == "com.spop.poverlay" }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+
+        assertEquals(listOf("org.afferfree", "com.spop.poverlay"), bindCtx.boundPackages)
+        assertEquals("com.spop.poverlay", source.boundPackage)
+
+        val svc = FakeAfferFreeService(latestBundle = bikeSample(receivedMs = 10_000L, rpm = 91, resistance = 46, watts = 205.0))
+        bindCtx.connection.onServiceConnected(
+            ComponentName("com.spop.poverlay", "org.afferfree.AfferFreeService"),
+            svc,
+        )
+
+        assertTrue(source.isServiceBound)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertEquals(91, source.metrics.value.cadenceRpm)
+        assertEquals(205, source.metrics.value.powerWatts)
+    }
+
+    @Test
+    fun `falls back immediately to next candidate on onNullBinding`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                intent.`package` == "org.afferfree" || intent.`package` == "com.spop.poverlay.beta"
+            }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+
+        assertEquals("org.afferfree", source.boundPackage)
+        bindCtx.connection.onNullBinding(ComponentName("org.afferfree", "Service"))
+
+        assertEquals(
+            listOf("org.afferfree", "com.spop.poverlay", "com.spop.poverlay.beta"),
+            bindCtx.boundPackages,
+        )
+        assertEquals("com.spop.poverlay.beta", source.boundPackage)
+        assertNull(source.bindFailure)
+    }
 }
