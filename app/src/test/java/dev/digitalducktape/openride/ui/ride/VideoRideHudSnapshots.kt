@@ -218,7 +218,7 @@ class VideoRideHudSnapshots {
                         }
                     }
                     if (shot.hudVisible) {
-                        VideoMetricsDock(
+                        RideMetricsDock(
                             uiState = shot.state,
                             selectedGraphMetric = shot.graphMetric,
                         )

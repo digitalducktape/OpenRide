@@ -42,7 +42,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Which live metric is plotted inside [VideoMetricsDock]'s rolling effort graph.
+ * Which live metric is plotted inside [RideMetricsDock]'s rolling effort graph.
  *
  * Riders tap Cadence, Output, Resistance, or Heart Rate to focus that series, or tap the graph
  * itself to cycle through the available metrics.
@@ -143,7 +143,7 @@ object EffortGraphMath {
     fun peakLabel(values: List<Int>): String =
         values.maxOrNull()?.let { "MAX $it" } ?: "MAX --"
 
-    /** Metric accent color matching [VideoMetricsDock]'s palette. */
+    /** Metric accent color matching [RideMetricsDock]'s palette. */
     fun seriesColor(metric: EffortGraphMetric, currentZone: PowerZone?, riderAccent: Color): Color = when (metric) {
         EffortGraphMetric.OUTPUT -> currentZone?.let { zoneColor(it) } ?: riderAccent
         EffortGraphMetric.CADENCE -> OrColors.Success
@@ -167,7 +167,7 @@ private val GraphPeakStyle = TextStyle(
 )
 
 /**
- * Compact 96 dp rolling effort graph cell for [VideoMetricsDock].
+ * Compact 96 dp rolling effort graph cell for [RideMetricsDock].
  *
  * Plots up to 2.5 minutes (150 s) of the selected [EffortGraphMetric] in pure Compose [Canvas].
  * When [metric] is [EffortGraphMetric.OUTPUT] and the rider has an FTP configured, each segment

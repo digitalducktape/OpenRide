@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -69,7 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * Display state for the permanent Heart Rate slot in [VideoMetricsDock].
+ * Display state for the permanent Heart Rate slot in [RideMetricsDock].
  *
  * Keeping the slot fixed avoids horizontal layout jumps if an Apple Watch / DirCon bridge or
  * BLE strap connects mid-ride.
@@ -88,7 +89,7 @@ sealed interface VideoHrDisplay {
     data object Lost : VideoHrDisplay
 }
 
-/** Centered non-blocking ride status notice rendered inside the dock (never over YouTube). */
+/** Centered non-blocking ride status notice rendered inside [RideMetricsDock] (or the video hidden-HUD footer strip). */
 data class VideoDockNotice(
     val status: String,
     val instruction: String? = null,
@@ -109,7 +110,7 @@ object VideoHudLabels {
         RideGoal.None -> null
     }
 
-    /** Ride-state notice shown in the dock (or hidden-HUD footer strip), clear of YouTube. */
+    /** Ride-state notice shown in [RideMetricsDock] (or the video hidden-HUD footer strip). */
     fun dockNotice(uiState: InRideUiState): VideoDockNotice? = when {
         !uiState.sensorsAvailable -> VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection")
         uiState.autoPaused -> VideoDockNotice("AUTO-PAUSED", "Pedal to resume")
@@ -411,26 +412,7 @@ fun VideoRideControls(
             )
         }
 
-        // End ride is the least-used, highest-consequence action: subtle outline rather than
-        // screaming neon fill, spaced 16 dp away from Pause to prevent accidental mid-ride taps.
-        Surface(
-            onClick = onEndRide,
-            shape = OrShapes.Small,
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, OrColors.Outline),
-            modifier = Modifier
-                .width(RightControlWidth)
-                .height(OrSize.Button),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "End",
-                    style = OrType.Button,
-                    color = OrColors.OnBackground,
-                    maxLines = 1,
-                )
-            }
-        }
+        RideEndButton(onClick = onEndRide)
 
         HudIconButton(
             icon = OrIcons.Fullscreen,
@@ -473,6 +455,97 @@ fun VideoRideControls(
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Shared top-right Pause/Resume + End stack for [InRideScreen] (Just Ride), matching
+ * [VideoRideControls]'s 104 dp right-edge muscle memory (Pause on top, subtle outlined End
+ * 16 dp below) without pulling in video-only Mute / Hide HUD / Music controls or a black rail.
+ */
+@Composable
+internal fun RidePauseEndControls(
+    isPaused: Boolean,
+    onPauseResume: () -> Unit,
+    onEndRide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (isPaused) OrColors.Accent else OrColors.SurfaceRaised
+    val contentColor = if (isPaused) OrColors.OnAccent else OrColors.OnBackground
+    Column(
+        modifier = modifier.width(IntrinsicSize.Max),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Surface(
+            onClick = onPauseResume,
+            shape = OrShapes.Small,
+            color = containerColor,
+            border = if (isPaused) null else BorderStroke(1.dp, OrColors.Outline),
+            modifier = Modifier
+                .widthIn(min = RightControlWidth)
+                .fillMaxWidth()
+                .height(OrSize.Button),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = OrSpacing.sm + OrSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs + 2.dp, Alignment.CenterHorizontally),
+            ) {
+                Icon(
+                    imageVector = if (isPaused) OrIcons.Play else OrIcons.Pause,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = if (isPaused) "Resume" else "Pause",
+                    style = VideoFlankValueStyle,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        RideEndButton(
+            onClick = onEndRide,
+            modifier = Modifier
+                .widthIn(min = RightControlWidth)
+                .fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Shared outlined End button used by both [VideoRideControls] and [RidePauseEndControls].
+ * End ride is the least-used, highest-consequence action: subtle outline rather than screaming
+ * accent fill, spaced 16 dp below Pause to prevent accidental mid-ride taps.
+ */
+@Composable
+private fun RideEndButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = OrShapes.Small,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, OrColors.Outline),
+        modifier = modifier
+            .widthIn(min = RightControlWidth)
+            .height(OrSize.Button),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = OrSpacing.sm),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "End",
+                style = OrType.Button,
+                color = OrColors.OnBackground,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -530,15 +603,18 @@ private fun HudIconButton(
 }
 
 /**
- * Solid 96 dp bottom telemetry dock for [VideoRideScreen].
+ * Solid bottom telemetry dock (at least 96 dp tall, tuned for the 1280x720 dp Bike+ landscape
+ * viewport) shared by [InRideScreen] (Just Ride) and [VideoRideScreen].
  *
- * Sits cleanly beneath the 16:9 class video (0% video obstruction) and consolidates Cadence,
- * Output, a rolling 2.5-minute [EffortGraphDockCell], Resistance, optional Heart Rate, and
- * Speed / Distance / Total Output into a single 96 dp tier. Tapping any primary metric cell
- * focuses that metric on the graph; tapping the graph cycles through the available metrics.
+ * Consolidates Cadence, Output (with optional 7-zone FTP gauge), a rolling 2.5-minute
+ * [EffortGraphDockCell], Resistance, optional Heart Rate, and Speed / Distance / Total Output
+ * into a single tier with inline auto-pause / sensors-offline notices. Tapping any primary
+ * metric cell focuses that metric on the graph; tapping the graph cycles through the available
+ * metrics. [selectedGraphMetric] is optional for callers (such as snapshot tests) that pin a
+ * specific metric externally; otherwise the dock manages selection internally.
  */
 @Composable
-fun VideoMetricsDock(
+fun RideMetricsDock(
     uiState: InRideUiState,
     modifier: Modifier = Modifier,
     selectedGraphMetric: EffortGraphMetric? = null,
@@ -574,7 +650,7 @@ fun VideoMetricsDock(
             .heightIn(min = DockHeight)
             .background(OrColors.Surface)
             .drawBehind {
-                // 1 dp top border drawn inside bounds so it consumes zero extra layout height.
+                // 1 dp top border centered at y = 0.5 dp so the stroke stays strictly inside bounds.
                 drawLine(
                     color = dividerColor,
                     start = Offset(0f, 0.5.dp.toPx()),

@@ -76,7 +76,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock renders live bike metrics, live HR, and trip stats`() {
+    fun `RideMetricsDock renders live bike metrics, live HR, and trip stats`() {
         val state = InRideUiState(
             elapsedSec = 886,
             sessionState = RideSessionState.Active,
@@ -91,7 +91,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -105,7 +105,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock renders four-digit watts and disconnected HR cleanly`() {
+    fun `RideMetricsDock renders four-digit watts and disconnected HR cleanly`() {
         val state = InRideUiState(
             elapsedSec = 5_025,
             sessionState = RideSessionState.Active,
@@ -118,7 +118,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -128,7 +128,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock hides HR slot when no HR monitor is paired or connected`() {
+    fun `RideMetricsDock hides HR slot when no HR monitor is paired or connected`() {
         val state = InRideUiState(
             elapsedSec = 120,
             sessionState = RideSessionState.Active,
@@ -140,7 +140,7 @@ class VideoRideHudTest {
         assertFalse(VideoHudLabels.showHeartRate(state))
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -149,7 +149,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock replaces zeroed cadence and output with auto-pause notice while keeping resistance and HR`() {
+    fun `RideMetricsDock replaces zeroed cadence and output with auto-pause notice while keeping resistance and HR`() {
         val state = InRideUiState(
             elapsedSec = 886,
             sessionState = RideSessionState.Paused,
@@ -163,7 +163,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -252,7 +252,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock taps switch and cycle the live effort graph metric`() {
+    fun `RideMetricsDock taps switch and cycle the live effort graph metric`() {
         val samples = List(30) { i ->
             RideSample(
                 rideId = 0L,
@@ -277,7 +277,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
