@@ -5,4 +5,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="telemetry.xml" />
     <exclude domain="sharedpref" path="ride_webhook.xml" />
+    <exclude domain="sharedpref" path="ride_lifecycle.xml" />
 </full-backup-content>

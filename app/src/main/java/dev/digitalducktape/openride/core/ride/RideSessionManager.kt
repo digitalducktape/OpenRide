@@ -84,6 +84,7 @@ class RideSessionManager(
     private val rideTracker: RideTelemetryTracker? = null,
     private val onRideSaved: suspend (Ride) -> Unit = {},
     private val maxHeartRateBpm: suspend (profileId: Long, rideStartEpochMs: Long) -> Int? = { _, _ -> null },
+    private val onLifecycleEvent: RideLifecycleSink = RideLifecycleSink { _, _ -> },
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<RideSessionState>(RideSessionState.Idle)
@@ -133,6 +134,7 @@ class RideSessionManager(
     /** Whether the current ride belongs to a Games hub visit (#35), which owns its controls. */
     val isGameRide: Boolean get() = gamePlan != null
     private var rideStartEpochMs: Long = 0
+    private var currentLifecycleRideId: Int = 0
     private var tickerJob: Job? = null
     private var resumeWatcherJob: Job? = null
     // Freewheel tracking for the current Active stretch (reset on every entry into Active).
@@ -169,6 +171,12 @@ class RideSessionManager(
         this.videoId = videoId
         this.gamePlan = gamePlan
         rideStartEpochMs = epochMillisProvider()
+        val candidateRideId = (rideStartEpochMs / 1000L).toInt().takeIf { it != 0 } ?: 1
+        currentLifecycleRideId = if (candidateRideId == currentLifecycleRideId) {
+            (candidateRideId + 1).takeIf { it != 0 } ?: 1
+        } else {
+            candidateRideId
+        }
         sampleBuffer.clear()
         sumCadence = 0
         sumPower = 0
@@ -193,6 +201,7 @@ class RideSessionManager(
             rideTracker?.begin(rideType)
             telemetry.track(RideStart(rideType, entry, route))
         }
+        emitLifecycle(RideLifecycleSignal.ACTIVE)
         return true
     }
 
@@ -252,6 +261,7 @@ class RideSessionManager(
             resumeWatcherJob?.cancel()
             resumeWatcherJob = null
             _autoPaused.value = false
+            emitLifecycle(RideLifecycleSignal.PAUSED)
             return
         }
         if (_state.value != RideSessionState.Active) return
@@ -261,6 +271,7 @@ class RideSessionManager(
         _autoPaused.value = false
         _state.value = RideSessionState.Paused
         _isRideActive.value = false
+        emitLifecycle(RideLifecycleSignal.PAUSED)
     }
 
     /**
@@ -271,6 +282,7 @@ class RideSessionManager(
     fun resume() {
         if (_state.value != RideSessionState.Paused) return
 
+        val wasAutoPaused = _autoPaused.value
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
         _autoPaused.value = false
@@ -278,6 +290,9 @@ class RideSessionManager(
         _state.value = RideSessionState.Active
         _isRideActive.value = true
         startTicker()
+        if (!wasAutoPaused) {
+            emitLifecycle(RideLifecycleSignal.ACTIVE)
+        }
     }
 
     /**
@@ -341,6 +356,7 @@ class RideSessionManager(
             }
         }
         _state.value = RideSessionState.Finished(savedRide)
+        emitLifecycle(RideLifecycleSignal.FINISHED)
         reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
         return savedRide
     }
@@ -369,6 +385,7 @@ class RideSessionManager(
         sampleBuffer.clear()
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
+        emitLifecycle(RideLifecycleSignal.DISCARDED)
         reportEnd(RideOutcome.DISCARDED, reason, activeSec)
     }
 
@@ -503,6 +520,17 @@ class RideSessionManager(
                     return@launch
                 }
             }
+        }
+    }
+
+    private fun emitLifecycle(signal: RideLifecycleSignal) {
+        val rideId = currentLifecycleRideId
+        try {
+            onLifecycleEvent.onLifecycle(signal, rideId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort companion broadcast must never disrupt ride state or persistence.
         }
     }
 
