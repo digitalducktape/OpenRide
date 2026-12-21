@@ -309,6 +309,8 @@ private fun HeartRateSecondaryMetric(
             Box(modifier = gaugeModifier) {
                 HrZoneGauge(
                     zone = zone,
+                    bpm = uiState.heartRateBpm?.takeIf { uiState.heartRateConnected },
+                    maxHeartRateBpm = uiState.maxHeartRateBpm,
                     modifier = Modifier.width(104.dp),
                     segmentHeight = 4.dp,
                 )

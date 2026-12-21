@@ -61,6 +61,21 @@ enum class HeartRateZone(
             } ?: PEAK
         }
 
+        /**
+         * Normalised `0f..1f` position across the 5-zone gauge (`50%..100%` of [maxHeartRateBpm],
+         * where each 10% band maps to one fifth of the track). Values below 50% clamp to `0f` and
+         * values at or above 100% clamp to `1f`. Returns `null` when either input is missing.
+         */
+        fun positionInGauge(bpm: Int?, maxHeartRateBpm: Int?): Float? {
+            if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return null
+            val pct = bpm.toFloat() / maxHeartRateBpm.toFloat()
+            return ((pct - 0.50f) / 0.50f).coerceIn(0f, 1f)
+        }
+
+        /** True when live [bpm] has reached or exceeded 100% of [maxHeartRateBpm] (pegged at max). */
+        fun isPeggedAtMax(bpm: Int?, maxHeartRateBpm: Int?): Boolean =
+            bpm != null && maxHeartRateBpm != null && maxHeartRateBpm > 0 && bpm >= maxHeartRateBpm
+
         private fun ceilPercent(maxHeartRateBpm: Int, percent: Int): Int =
             ((maxHeartRateBpm.toLong() * percent + 99L) / 100L).toInt()
     }

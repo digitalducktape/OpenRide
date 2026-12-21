@@ -492,6 +492,8 @@ private fun DetailsGrid(items: List<Pair<String, String>>, ride: InRideUiState) 
                         if (isHr && !LocalSeeThrough.current) {
                             HrZoneGauge(
                                 zone = ride.currentHrZone,
+                                bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
+                                maxHeartRateBpm = ride.maxHeartRateBpm,
                                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
                                 segmentHeight = 4.dp,
                                 gap = 2.dp,

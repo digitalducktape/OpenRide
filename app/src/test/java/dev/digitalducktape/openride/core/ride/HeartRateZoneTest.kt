@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -193,5 +194,22 @@ class HeartRateZoneTest {
         advanceTimeBy(500L)
         runCurrent()
         assertEquals(HeartRateZone.RECOVERY, emitted.last())
+    }
+
+    @Test
+    fun `positionInGauge maps 50 to 100 percent linearly and detects pegged max HR`() {
+        assertNull(HeartRateZone.positionInGauge(null, 200))
+        assertNull(HeartRateZone.positionInGauge(150, null))
+        assertEquals(0f, HeartRateZone.positionInGauge(90, 200)!!, 0.001f)
+        assertEquals(0f, HeartRateZone.positionInGauge(100, 200)!!, 0.001f)
+        assertEquals(0.5f, HeartRateZone.positionInGauge(150, 200)!!, 0.001f)
+        assertEquals(0.9f, HeartRateZone.positionInGauge(190, 200)!!, 0.001f)
+        assertEquals(1f, HeartRateZone.positionInGauge(200, 200)!!, 0.001f)
+        assertEquals(1f, HeartRateZone.positionInGauge(212, 200)!!, 0.001f)
+
+        assertFalse(HeartRateZone.isPeggedAtMax(199, 200))
+        assertTrue(HeartRateZone.isPeggedAtMax(200, 200))
+        assertTrue(HeartRateZone.isPeggedAtMax(208, 200))
+        assertFalse(HeartRateZone.isPeggedAtMax(null, 200))
     }
 }
