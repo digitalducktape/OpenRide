@@ -30,5 +30,35 @@ enum class PowerZone(val number: Int, val label: String, val maxFraction: Double
             val fraction = powerWatts.toDouble() / ftpWatts
             return entries.firstOrNull { zone -> zone.maxFraction == null || fraction < zone.maxFraction }
         }
+
+        /** Upper %FTP ceiling for mapping the open-ended Z7 segment on the 7-zone gauge. */
+        const val Z7_GAUGE_CEILING_FRACTION = 2.0
+
+        /**
+         * Normalised `0f..1f` position across 7 equal-width power-zone segments using Coggan's
+         * exact %FTP boundaries (`Z1` `0..55%`, `Z2` `55..75%`, `Z3` `75..90%`, `Z4` `90..105%`,
+         * `Z5` `105..120%`, `Z6` `120..150%`, `Z7` `150..200%`). Clamps at `1f` above 200% FTP.
+         * Returns `null` when [powerWatts] is missing/negative or [ftpWatts] is unset.
+         */
+        fun positionInGauge(powerWatts: Int?, ftpWatts: Int?): Float? {
+            if (powerWatts == null || powerWatts < 0 || ftpWatts == null || ftpWatts <= 0) return null
+            val frac = powerWatts.toDouble() / ftpWatts.toDouble()
+            val count = entries.size
+            var lower = 0.0
+            for (i in entries.indices) {
+                val upper = entries[i].maxFraction ?: Z7_GAUGE_CEILING_FRACTION
+                if (frac < upper || i == count - 1) {
+                    val local = ((frac - lower) / (upper - lower)).coerceIn(0.0, 1.0)
+                    return ((i + local) / count).toFloat().coerceIn(0f, 1f)
+                }
+                lower = upper
+            }
+            return 1f
+        }
+
+        /** True when live power has reached or exceeded 200% of FTP (pegged at the top of Z7). */
+        fun isPeggedInZ7(powerWatts: Int?, ftpWatts: Int?): Boolean =
+            powerWatts != null && ftpWatts != null && ftpWatts > 0 &&
+                powerWatts.toDouble() >= ftpWatts.toDouble() * Z7_GAUGE_CEILING_FRACTION
     }
 }

@@ -79,13 +79,33 @@ class LiveEffortGraphTest {
     }
 
     @Test
-    fun `headerLabel shows live zone for FTP output and 2_5M window otherwise`() {
+    fun `headerLabel shows live zone suffix when active and clean metric label otherwise`() {
         assertEquals("OUTPUT · Z5", EffortGraphMath.headerLabel(EffortGraphMetric.OUTPUT, PowerZone.VO2_MAX))
-        assertEquals("OUTPUT · 2.5M", EffortGraphMath.headerLabel(EffortGraphMetric.OUTPUT, null))
-        assertEquals("CADENCE · 2.5M", EffortGraphMath.headerLabel(EffortGraphMetric.CADENCE, PowerZone.VO2_MAX))
-        assertEquals("HR · 2.5M", EffortGraphMath.headerLabel(EffortGraphMetric.HEART_RATE, null))
+        assertEquals("OUTPUT", EffortGraphMath.headerLabel(EffortGraphMetric.OUTPUT, null))
+        assertEquals("CADENCE", EffortGraphMath.headerLabel(EffortGraphMetric.CADENCE, PowerZone.VO2_MAX))
+        assertEquals("RESISTANCE", EffortGraphMath.headerLabel(EffortGraphMetric.RESISTANCE, null))
+        assertEquals("HR", EffortGraphMath.headerLabel(EffortGraphMetric.HEART_RATE, null))
+        assertEquals("HR · Z2", EffortGraphMath.headerLabel(EffortGraphMetric.HEART_RATE, null, zoneSuffix = "Z2"))
         assertEquals("MAX --", EffortGraphMath.peakLabel(emptyList()))
         assertEquals("MAX 245", EffortGraphMath.peakLabel(listOf(120, 245, 190)))
+    }
+
+    @Test
+    fun `PowerZone positionInGauge maps Coggan boundaries across 7 segments and detects Z7 peg`() {
+        val ftp = 200
+        assertNull(PowerZone.positionInGauge(null, ftp))
+        assertNull(PowerZone.positionInGauge(150, null))
+        assertEquals(0f, PowerZone.positionInGauge(0, ftp)!!, 0.001f)
+        assertEquals(1f / 7f, PowerZone.positionInGauge(110, ftp)!!, 0.002f)  // 55% -> Z2 start
+        assertEquals(2f / 7f, PowerZone.positionInGauge(150, ftp)!!, 0.002f)  // 75% -> Z3 start
+        assertEquals(3f / 7f, PowerZone.positionInGauge(180, ftp)!!, 0.002f)  // 90% -> Z4 start
+        assertEquals(4f / 7f, PowerZone.positionInGauge(210, ftp)!!, 0.002f)  // 105% -> Z5 start
+        assertEquals(5f / 7f, PowerZone.positionInGauge(240, ftp)!!, 0.002f)  // 120% -> Z6 start
+        assertEquals(6f / 7f, PowerZone.positionInGauge(300, ftp)!!, 0.002f)  // 150% -> Z7 start
+        assertEquals(1f, PowerZone.positionInGauge(400, ftp)!!, 0.001f)       // 200% -> pegged
+        assertEquals(1f, PowerZone.positionInGauge(520, ftp)!!, 0.001f)       // >200% -> clamped
+        assertTrue(!PowerZone.isPeggedInZ7(399, ftp))
+        assertTrue(PowerZone.isPeggedInZ7(400, ftp))
     }
 
     @Test

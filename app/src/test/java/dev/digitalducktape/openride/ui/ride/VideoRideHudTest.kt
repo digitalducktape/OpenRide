@@ -287,16 +287,16 @@ class VideoRideHudTest {
 
         // Tap Cadence cell -> graph switches to Cadence.
         compose.onNodeWithText("CADENCE · RPM").performClick()
-        compose.onNodeWithText("CADENCE · 2.5M").assertIsDisplayed()
+        compose.onNodeWithText("CADENCE").assertIsDisplayed()
         compose.onNodeWithText("MAX 89").assertIsDisplayed()
 
         // Tap graph itself -> cycles to Resistance.
         compose.onNodeWithContentDescription("Effort graph showing Cadence, tap to switch metric").performClick()
-        compose.onNodeWithText("RESISTANCE · 2.5M").assertIsDisplayed()
+        compose.onNodeWithText("RESISTANCE").assertIsDisplayed()
 
         // Tap HR cell -> switches directly to Heart Rate.
         compose.onNodeWithText("HR · BPM").performClick()
-        compose.onNodeWithText("HR · 2.5M").assertIsDisplayed()
+        compose.onNodeWithText("HR").assertIsDisplayed()
         compose.onNodeWithText("MAX 149").assertIsDisplayed()
 
         // Tap graph again -> wraps back to Output.

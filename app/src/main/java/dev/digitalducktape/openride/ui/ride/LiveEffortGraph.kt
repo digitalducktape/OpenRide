@@ -129,12 +129,15 @@ object EffortGraphMath {
      */
     fun xSpan(sampleCount: Int): Int = max(sampleCount - 1, MIN_X_SPAN_SAMPLES)
 
-    fun headerLabel(metric: EffortGraphMetric, currentZone: PowerZone?): String =
-        if (metric == EffortGraphMetric.OUTPUT && currentZone != null) {
-            "OUTPUT · Z${currentZone.number}"
-        } else {
-            "${metric.label} · 2.5M"
-        }
+    fun headerLabel(
+        metric: EffortGraphMetric,
+        currentZone: PowerZone?,
+        zoneSuffix: String? = null,
+    ): String = when {
+        metric == EffortGraphMetric.OUTPUT && currentZone != null -> "OUTPUT · Z${currentZone.number}"
+        zoneSuffix != null -> "${metric.label} · $zoneSuffix"
+        else -> metric.label
+    }
 
     fun peakLabel(values: List<Int>): String =
         values.maxOrNull()?.let { "MAX $it" } ?: "MAX --"
@@ -179,18 +182,24 @@ fun EffortGraphDockCell(
     showRightDivider: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    zoneSuffix: String? = null,
+    zoneAccentColor: Color? = null,
 ) {
     val riderAccent = OrColors.Accent
     val values = samples.mapNotNull { metric.extract(it) }
     val smooth = EffortGraphMath.smoothSeries(values)
     val (minVal, maxVal) = EffortGraphMath.yBounds(metric, values, ftp)
     val usePowerZones = metric == EffortGraphMetric.OUTPUT && ftp != null && ftp > 0
-    val activeColor = EffortGraphMath.seriesColor(
+    val activeColor = zoneAccentColor ?: EffortGraphMath.seriesColor(
         metric = metric,
         currentZone = if (usePowerZones) currentZone else null,
         riderAccent = riderAccent,
     )
-    val headerText = EffortGraphMath.headerLabel(metric, if (usePowerZones) currentZone else null)
+    val headerText = EffortGraphMath.headerLabel(
+        metric = metric,
+        currentZone = if (usePowerZones) currentZone else null,
+        zoneSuffix = zoneSuffix,
+    )
     val peakText = EffortGraphMath.peakLabel(values)
     val labelMuted = OrColors.OnSurfaceMuted
     val coreDotColor = OrColors.OnBackground

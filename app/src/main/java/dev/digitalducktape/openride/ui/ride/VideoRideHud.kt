@@ -670,6 +670,22 @@ fun VideoMetricsDock(
                             compact = showHr,
                             selectedIndicatorColor = if (activeMetric == EffortGraphMetric.OUTPUT) outputIndicatorColor else null,
                             onClick = { selectMetric(EffortGraphMetric.OUTPUT) },
+                            footer = if (uiState.ftp != null && uiState.ftp > 0) {
+                                {
+                                    PowerZoneGauge(
+                                        zone = if (live) uiState.currentZone else null,
+                                        powerWatts = if (live) uiState.metrics.powerWatts else null,
+                                        ftpWatts = uiState.ftp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        segmentHeight = 6.dp,
+                                        gap = 3.dp,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.weight(if (showHr) 244f else 276f),
                         )
                         EffortGraphDockCell(
@@ -730,6 +746,7 @@ private fun PrimaryDockCell(
     compact: Boolean = false,
     selectedIndicatorColor: Color? = null,
     onClick: (() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val clickMod = if (onClick != null) {
         Modifier.clickable(role = Role.Button, onClick = onClick)
@@ -742,9 +759,12 @@ private fun PrimaryDockCell(
             .dockCellDivider(showRightDivider)
             .dockSelectionBar(selectedIndicatorColor)
             .then(clickMod)
-            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = OrSpacing.sm),
+            .padding(
+                horizontal = if (compact) 8.dp else 12.dp,
+                vertical = if (footer != null) 6.dp else OrSpacing.sm,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (footer != null) 2.dp else OrSpacing.xs, Alignment.CenterVertically),
     ) {
         Text(
             text = header,
@@ -776,6 +796,7 @@ private fun PrimaryDockCell(
                 }
             }
         }
+        footer?.invoke()
     }
 }
 
