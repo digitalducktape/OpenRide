@@ -26,7 +26,7 @@ enum class PowerZone(val number: Int, val label: String, val maxFraction: Double
          * only shows a live zone when FTP is known).
          */
         fun forPower(powerWatts: Int, ftpWatts: Int?): PowerZone? {
-            if (ftpWatts == null || ftpWatts <= 0) return null
+            if (powerWatts < 0 || ftpWatts == null || ftpWatts <= 0) return null
             val fraction = powerWatts.toDouble() / ftpWatts
             return entries.firstOrNull { zone -> zone.maxFraction == null || fraction < zone.maxFraction }
         }

@@ -213,9 +213,9 @@ private fun OutputHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
                 powerWatts = if (uiState.sensorsAvailable) uiState.metrics.powerWatts else null,
                 ftpWatts = uiState.ftp,
                 modifier = Modifier
-                    .padding(top = OrSpacing.sm + OrSpacing.xs)
+                    .padding(top = OrSpacing.sm)
                     .width(280.dp),
-                segmentHeight = 8.dp,
+                segmentHeight = 6.dp,
                 gap = 4.dp,
             )
         }

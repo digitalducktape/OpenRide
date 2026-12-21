@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -152,15 +153,15 @@ object EffortGraphMath {
 }
 
 private val GraphHeaderStyle = TextStyle(
-    fontSize = 12.sp,
-    lineHeight = 16.sp,
+    fontSize = 14.sp,
+    lineHeight = 18.sp,
     fontWeight = FontWeight.Bold,
     letterSpacing = 1.0.sp,
 )
 
 private val GraphPeakStyle = TextStyle(
-    fontSize = 12.sp,
-    lineHeight = 16.sp,
+    fontSize = 14.sp,
+    lineHeight = 18.sp,
     fontWeight = FontWeight.SemiBold,
     fontFeatureSettings = "tnum",
 )
@@ -186,9 +187,9 @@ fun EffortGraphDockCell(
     zoneAccentColor: Color? = null,
 ) {
     val riderAccent = OrColors.Accent
-    val values = samples.mapNotNull { metric.extract(it) }
-    val smooth = EffortGraphMath.smoothSeries(values)
-    val (minVal, maxVal) = EffortGraphMath.yBounds(metric, values, ftp)
+    val values = remember(samples, metric) { samples.mapNotNull { metric.extract(it) } }
+    val smooth = remember(values) { EffortGraphMath.smoothSeries(values) }
+    val (minVal, maxVal) = remember(metric, values, ftp) { EffortGraphMath.yBounds(metric, values, ftp) }
     val usePowerZones = metric == EffortGraphMetric.OUTPUT && ftp != null && ftp > 0
     val activeColor = zoneAccentColor ?: EffortGraphMath.seriesColor(
         metric = metric,
@@ -200,9 +201,17 @@ fun EffortGraphDockCell(
         currentZone = if (usePowerZones) currentZone else null,
         zoneSuffix = zoneSuffix,
     )
-    val peakText = EffortGraphMath.peakLabel(values)
+    val peakText = remember(values) { EffortGraphMath.peakLabel(values) }
     val labelMuted = OrColors.OnSurfaceMuted
     val coreDotColor = OrColors.OnBackground
+    val fillPath = remember { Path() }
+    val linePath = remember { Path() }
+    val ftpLabelPaint = remember {
+        android.graphics.Paint().apply {
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
 
     Column(
         modifier = modifier
@@ -212,8 +221,8 @@ fun EffortGraphDockCell(
             .semantics {
                 contentDescription = "Effort graph showing ${metric.accessibleName}, tap to switch metric"
             }
-            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -278,14 +287,10 @@ fun EffortGraphDockCell(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
                 )
                 if (ftpValue != null) {
-                    val paint = android.graphics.Paint().apply {
-                        color = coreDotColor.copy(alpha = 0.55f).toArgb()
-                        textSize = 9.sp.toPx()
-                        isFakeBoldText = true
-                        isAntiAlias = true
-                    }
-                    val textY = (refY - 2.dp.toPx()).coerceAtLeast(paint.textSize)
-                    drawContext.canvas.nativeCanvas.drawText("FTP", 2.dp.toPx(), textY, paint)
+                    ftpLabelPaint.color = coreDotColor.copy(alpha = 0.50f).toArgb()
+                    ftpLabelPaint.textSize = 14.sp.toPx()
+                    val textY = (refY - 2.dp.toPx()).coerceAtLeast(ftpLabelPaint.textSize)
+                    drawContext.canvas.nativeCanvas.drawText("FTP", 2.dp.toPx(), textY, ftpLabelPaint)
                 }
             }
 
@@ -304,14 +309,13 @@ fun EffortGraphDockCell(
 
             if (usePowerZones) {
                 val zoneFtp = ftp!!
-                val fillPath = Path().apply {
-                    moveTo(xFor(0), baseY)
-                    for (i in smooth.indices) {
-                        lineTo(xFor(i), yFor(smooth[i]))
-                    }
-                    lineTo(xFor(smooth.lastIndex), baseY)
-                    close()
+                fillPath.rewind()
+                fillPath.moveTo(xFor(0), baseY)
+                for (i in smooth.indices) {
+                    fillPath.lineTo(xFor(i), yFor(smooth[i]))
                 }
+                fillPath.lineTo(xFor(smooth.lastIndex), baseY)
+                fillPath.close()
                 val colorStops = Array(smooth.size) { i ->
                     val frac = (i.toFloat() / smooth.lastIndex.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val zColor = zoneColor(PowerZone.forPower(smooth[i].roundToInt(), zoneFtp))
@@ -346,14 +350,13 @@ fun EffortGraphDockCell(
                     )
                 }
             } else {
-                val fillPath = Path().apply {
-                    moveTo(xFor(0), baseY)
-                    for (i in smooth.indices) {
-                        lineTo(xFor(i), yFor(smooth[i]))
-                    }
-                    lineTo(xFor(smooth.lastIndex), baseY)
-                    close()
+                fillPath.rewind()
+                fillPath.moveTo(xFor(0), baseY)
+                for (i in smooth.indices) {
+                    fillPath.lineTo(xFor(i), yFor(smooth[i]))
                 }
+                fillPath.lineTo(xFor(smooth.lastIndex), baseY)
+                fillPath.close()
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
@@ -363,11 +366,10 @@ fun EffortGraphDockCell(
                     ),
                 )
 
-                val linePath = Path().apply {
-                    moveTo(xFor(0), yFor(smooth[0]))
-                    for (i in 1 until smooth.size) {
-                        lineTo(xFor(i), yFor(smooth[i]))
-                    }
+                linePath.rewind()
+                linePath.moveTo(xFor(0), yFor(smooth[0]))
+                for (i in 1 until smooth.size) {
+                    linePath.lineTo(xFor(i), yFor(smooth[i]))
                 }
                 drawPath(
                     path = linePath,

@@ -25,7 +25,6 @@ import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrZoneColors
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 private val PowerPeakHotAccent = Color(0xFFFFE29A)
 
@@ -34,8 +33,9 @@ private val PowerPeakHotAccent = Color(0xFFFFE29A)
  * - Seven equal-width segments in [OrZoneColors] at 32% alpha; the active zone pops to 100%.
  * - A crisp 3 dp white vertical marker (1 dp dark outline) interpolates continuously across the
  *   active zone's exact %FTP boundaries (with Z7 mapped 150%..200% FTP).
- * - In Z7, segment 7 grows taller toward 200% FTP and pulses with flat-Canvas sparks when pegged.
- *   No animation loop runs during normal riding (docs/MAIN_UI_REFRESH.md §0 rule 4).
+ * - In Z7, segment 7 grows taller toward 200% FTP and fires a short bounded burst of pulses
+ *   with flat-Canvas sparks before settling at a steady hot highlight so the PowerVR GX6250 never
+ *   runs an unbounded redraw loop (docs/MAIN_UI_REFRESH.md §0 rule 4).
  */
 @Composable
 fun PowerZoneGauge(
@@ -63,11 +63,12 @@ fun PowerZoneGauge(
             peggedPulse.snapTo(0f)
             return@LaunchedEffect
         }
-        while (isActive) {
+        repeat(POWER_PEGGED_BURST_PULSES) {
             peggedPulse.animateTo(1f, animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
-            peggedPulse.animateTo(0f, animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            peggedPulse.animateTo(0.35f, animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
             delay(90L)
         }
+        peggedPulse.animateTo(0.65f, animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
     }
 
     val description = when {
@@ -76,6 +77,7 @@ fun PowerZoneGauge(
         else -> "Power zones"
     }
     val canvasHeight = segmentHeight + 8.dp
+    val showSparks = pegged && segmentHeight >= 6.dp
 
     Canvas(
         modifier = modifier
@@ -84,8 +86,10 @@ fun PowerZoneGauge(
     ) {
         val count = PowerZone.entries.size
         val gapPx = gap.toPx()
+        val sparkReservePx = if (showSparks) 7.dp.toPx() else 0f
+        val trackWidth = (size.width - sparkReservePx).coerceAtLeast(1f)
         val totalGap = gapPx * (count - 1)
-        val segWidth = ((size.width - totalGap) / count).coerceAtLeast(1f)
+        val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
         val cornerPx = 2.dp.toPx()
         val pulse = peggedPulse.value
@@ -95,7 +99,7 @@ fun PowerZoneGauge(
 
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
-            val isActive = i == activeIndex
+            val isActiveSeg = i == activeIndex
             val isZ7Seg = i == count - 1
             val isPeggedSeg = pegged && isZ7Seg
             val segHeight = when {
@@ -107,9 +111,9 @@ fun PowerZoneGauge(
             val baseColor = OrZoneColors[i]
             val segColor = when {
                 isPeggedSeg -> lerp(baseColor, PowerPeakHotAccent, 0.38f * pulse)
-                isZ7Seg && isActive && z7Ramp > 0f -> lerp(baseColor, PowerPeakHotAccent, 0.14f * z7Ramp)
+                isZ7Seg && isActiveSeg && z7Ramp > 0f -> lerp(baseColor, PowerPeakHotAccent, 0.14f * z7Ramp)
                 !hasLiveSignal && activeIndex == null -> inactiveColor
-                isActive -> baseColor
+                isActiveSeg -> baseColor
                 else -> baseColor.copy(alpha = 0.32f)
             }
             drawRoundRect(
@@ -124,15 +128,16 @@ fun PowerZoneGauge(
             val scaled = (animatedPos * count).coerceIn(0f, count.toFloat())
             val segIdx = if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
+            val outlinePx = 1.dp.toPx()
             val markerW = if (pegged) (3.5.dp + 0.8.dp * pulse).toPx() else 3.dp.toPx()
+            val maxMarkerH = (size.height - outlinePx * 2f).coerceAtLeast(baseBarHeight)
             val markerH = (
                 baseBarHeight + 4.dp.toPx() +
                     (2.dp.toPx() * z7Ramp) +
                     if (pegged) 1.5.dp.toPx() * pulse else 0f
-                ).coerceAtMost(size.height)
-            val outlinePx = 1.dp.toPx()
+                ).coerceAtMost(maxMarkerH)
             val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val centerX = rawX.coerceIn(markerW / 2f + outlinePx, size.width - markerW / 2f - outlinePx)
+            val centerX = rawX.coerceIn(markerW / 2f + outlinePx, trackWidth - markerW / 2f - outlinePx)
             val markerTop = (size.height - markerH) / 2f
 
             drawRoundRect(
@@ -148,31 +153,31 @@ fun PowerZoneGauge(
                 cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
             )
 
-            if (pegged) {
-                val originX = size.width + 1.dp.toPx()
+            if (showSparks) {
+                val originX = trackWidth + 1.dp.toPx()
                 val centerY = size.height / 2f
-                val kick = 1.8.dp.toPx() * pulse
+                val kick = 1.2.dp.toPx() * pulse
                 val strokePx = 1.8.dp.toPx()
                 val peakRed = OrZoneColors.last()
                 val alpha = 0.65f + 0.35f * pulse
                 drawLine(
                     color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.4f, centerY - 2.5.dp.toPx()),
-                    end = Offset(originX + 3.5.dp.toPx() + kick, centerY - 5.5.dp.toPx() - kick * 0.5f),
+                    start = Offset(originX + kick * 0.3f, centerY - 2.dp.toPx()),
+                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY - 5.dp.toPx()),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
                     color = PowerPeakHotAccent.copy(alpha = alpha),
-                    start = Offset(originX + 0.5.dp.toPx() + kick * 0.5f, centerY),
-                    end = Offset(originX + 5.5.dp.toPx() + kick * 1.2f, centerY),
+                    start = Offset(originX + 0.4.dp.toPx() + kick * 0.4f, centerY),
+                    end = Offset(originX + 4.8.dp.toPx() + kick, centerY),
                     strokeWidth = strokePx * 1.1f,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
                     color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.4f, centerY + 2.5.dp.toPx()),
-                    end = Offset(originX + 3.5.dp.toPx() + kick, centerY + 5.5.dp.toPx() + kick * 0.5f),
+                    start = Offset(originX + kick * 0.3f, centerY + 2.dp.toPx()),
+                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY + 5.dp.toPx()),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round,
                 )
@@ -180,3 +185,5 @@ fun PowerZoneGauge(
         }
     }
 }
+
+private const val POWER_PEGGED_BURST_PULSES = 6

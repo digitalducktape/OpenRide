@@ -779,7 +779,7 @@ private fun PrimaryDockCell(
         ) {
             Text(
                 text = value,
-                style = if (compact) VideoMetricValueCompactStyle else VideoMetricValueStyle,
+                style = if (compact || footer != null) VideoMetricValueCompactStyle else VideoMetricValueStyle,
                 color = valueColor,
                 textAlign = TextAlign.End,
                 maxLines = 1,
