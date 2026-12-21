@@ -136,12 +136,15 @@ class YouTubeEmbedTest {
     }
 
     @Test
-    fun `hiding captions unloads YouTube's captions module once playback has started`() {
+    fun `hiding captions clears the active track, unloads captions, and sweeps late-loading ASR tracks`() {
         val html = YouTubeEmbed.html("dQw4w9WgXcQ", hideCaptions = true)
         assertTrue(html.contains("var hideCaptions = true;"))
+        assertTrue(html.contains("setOption('captions', 'track', {})"))
         assertTrue(html.contains("unloadModule('captions')"))
         assertTrue(html.contains("onApiChange"))
-        assertTrue(html.contains("if (hasPlayed) { captionsDropped = true; }"))
+        assertTrue(html.contains("scheduleCaptionSweeps(e.target)"))
+        assertTrue(html.contains("if (finishWindow) { captionsDropped = true; }"))
+        assertTrue(html.contains("clearCaptionTimers()"))
         assertTrue(html.contains("hasPlayed = true;"))
     }
 }
