@@ -1,6 +1,5 @@
 package dev.digitalducktape.openride.ui.ride
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -17,7 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,34 +28,118 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrHeartRateZoneColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
-/** Warm pale-hot highlight accent used for Z5 Peak / Max-HR overdrive sizzle sparks. */
+/** Warm pale-gold accent used for high-intensity meniscus and redline highlights. */
 internal val PeakHotAccent = Color(0xFFFFE29A)
 
+private val ThermoGlassShell = Color(0xFFD8E2EE)
+private val ThermoGlassInterior = Color(0xFF222831)
+private val ThermoTickColor = Color(0xDCA7B0BC)
+private val ThermoRedlineBody = Color(0xFFF2442B)
+private val ThermoHotBody = Color(0xFFEE472D)
+private val ThermoHotMercury = Color(0xFFFF4A2E)
+private val ThermoWarmMeniscus = Color(0xFFFF9E7A)
+private val ThermoHeatShimmer = Color(0xE1FF9A66)
+
+private const val HR_DEMOTE_HOLD_MS = 2_000L
+private const val HR_HYSTERESIS_BPM = 3
+private const val HR_SHIMMER_FRAME_MS = 100L
+
 /**
- * Compact 5-zone heart-rate spectrum gauge with a live white position marker:
- * - All five segments are painted in their zone colours at 32% alpha so the full effort scale
- *   stays calm and visible; the active zone pops to 100% alpha.
- * - When [bpm] and [maxHeartRateBpm] are provided, a crisp 3 dp white vertical marker (with a
- *   1 dp dark outline) slides continuously inside the active zone (Z1 starts visually at 35% max HR).
- * - In Zone 5 (90% to 100% of [maxHeartRateBpm]), segment 5 smoothly grows taller and warms up
- *   as HR approaches max; once pegged at or above 100%, it fires a short bounded burst of pulses
- *   and then settles into a steady hot overdrive state so the PowerVR GX6250 never runs an
- *   unbounded redraw loop (docs/MAIN_UI_REFRESH.md §0 rule 4).
+ * Three-tier Zone 5 heart-rate thermometer escalation inside 90%..100%+ of max HR:
+ * - [Normal]: below 90% max HR (standard crisp white vertical marker).
+ * - [Warm]: 90%..<95% max HR -- glass thermometer column emerges upward with red mercury halfway.
+ * - [Hot]: 95%..<98% max HR -- thermometer rises taller with mercury near the top.
+ * - [Redline]: >=98% max HR (and beyond 100%) -- brimming red-hot mercury + subtle heat shimmer.
+ */
+internal enum class HrThermometerStage {
+    Normal,
+    Warm,
+    Hot,
+    Redline,
+    ;
+
+    companion object {
+        /** Raw promotion stage using exact integer percentage math (`bpm * 100 >= max * pct`). */
+        fun rawStage(bpm: Int?, maxHeartRateBpm: Int?): HrThermometerStage {
+            if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return Normal
+            val scaled = bpm.toLong() * 100L
+            val max = maxHeartRateBpm.toLong()
+            return when {
+                scaled >= max * 98L -> Redline
+                scaled >= max * 95L -> Hot
+                scaled >= max * 90L -> Warm
+                else -> Normal
+            }
+        }
+
+        /**
+         * Target stage after applying a [HR_HYSTERESIS_BPM]-bpm demotion buffer so 1-2 bpm sensor
+         * wobble near a boundary never flickers the thermometer state.
+         */
+        fun bufferedStage(
+            current: HrThermometerStage,
+            bpm: Int?,
+            maxHeartRateBpm: Int?,
+        ): HrThermometerStage {
+            if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return Normal
+            val raw = rawStage(bpm, maxHeartRateBpm)
+            if (raw.ordinal >= current.ordinal) return raw
+            val redlineHold = ceilBpm(maxHeartRateBpm, 98L) - HR_HYSTERESIS_BPM
+            val hotHold = ceilBpm(maxHeartRateBpm, 95L) - HR_HYSTERESIS_BPM
+            val warmHold = ceilBpm(maxHeartRateBpm, 90L) - HR_HYSTERESIS_BPM
+            return when (current) {
+                Normal -> Normal
+                Warm -> if (bpm >= warmHold) Warm else Normal
+                Hot -> when {
+                    bpm >= hotHold -> Hot
+                    bpm >= warmHold -> Warm
+                    else -> Normal
+                }
+                Redline -> when {
+                    bpm >= redlineHold -> Redline
+                    bpm >= hotHold -> Hot
+                    bpm >= warmHold -> Warm
+                    else -> Normal
+                }
+            }
+        }
+
+        private fun ceilBpm(maxHeartRateBpm: Int, percent: Long): Int =
+            ((maxHeartRateBpm.toLong() * percent + 99L) / 100L).toInt()
+    }
+}
+
+/**
+ * Compact 5-zone heart-rate spectrum gauge with a live white position marker that evolves into a
+ * rising glass thermometer inside Zone 5:
+ * - All five segments sit bottom-anchored on a fixed baseline at full track width (zero horizontal
+ *   layout jump when entering Z5 or hitting max HR).
+ * - In Z5 (90%..100%+ of [maxHeartRateBpm]), segment 5 grows upward and the white marker becomes a
+ *   vertical thermometer (`Warm` at 90%, `Hot` at 95%, brimming `Redline` + subtle heat shimmer at
+ *   >=98% and above 100%).
+ * - Compact slots (`segmentHeight < 6.dp`, e.g. floating metrics card) gracefully fall back to the
+ *   bottom-anchored raised Z5 bar with a crimson-tipped marker.
  */
 @Composable
 fun HrZoneGauge(
@@ -63,10 +150,10 @@ fun HrZoneGauge(
     segmentHeight: Dp = 6.dp,
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
+    animate: Boolean = true,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = HeartRateZone.positionInGauge(bpm, maxHeartRateBpm)
-    val pegged = HeartRateZone.isPeggedAtMax(bpm, maxHeartRateBpm)
     val hasLiveSignal = rawPos != null
     val animatedPos by animateFloatAsState(
         targetValue = rawPos ?: 0f,
@@ -74,63 +161,71 @@ fun HrZoneGauge(
         label = "hrZoneGaugePos",
     )
 
-    val peggedPulse = remember { Animatable(0f) }
-    LaunchedEffect(pegged) {
-        if (!pegged) {
-            peggedPulse.snapTo(0f)
+    val effectiveStage = rememberHrThermometerStage(bpm = bpm, maxHeartRateBpm = maxHeartRateBpm)
+
+    val showThermometer = segmentHeight >= 6.dp && effectiveStage != HrThermometerStage.Normal
+    val shouldShimmer = animate && showThermometer && effectiveStage == HrThermometerStage.Redline
+    val shimmerPhaseState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(shouldShimmer) {
+        if (!shouldShimmer) {
+            shimmerPhaseState.floatValue = 0f
             return@LaunchedEffect
         }
-        repeat(PEGGED_BURST_PULSES) {
-            peggedPulse.animateTo(1f, animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
-            peggedPulse.animateTo(0.35f, animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
-            delay(90L)
+        var tick = 0
+        while (isActive) {
+            delay(HR_SHIMMER_FRAME_MS)
+            tick = (tick + 1) % 24
+            shimmerPhaseState.floatValue = tick / 24f
         }
-        // Settle at a steady hot highlight rather than looping indefinitely on PowerVR GX6250.
-        peggedPulse.animateTo(0.65f, animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
     }
 
+    val shimmerPath = remember { Path() }
     val description = when {
-        pegged -> "Heart rate at maximum, zone 5 peak"
+        effectiveStage == HrThermometerStage.Redline -> "Heart rate at redline, zone 5 peak"
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
         else -> "No heart rate reading"
     }
     val canvasHeight = segmentHeight + 8.dp
-    val showSparks = pegged && segmentHeight >= 6.dp
 
     Canvas(
         modifier = modifier
             .height(canvasHeight)
+            .zIndex(if (showThermometer) 1f else 0f)
             .semantics { contentDescription = description },
     ) {
         val count = HeartRateZone.entries.size
         val gapPx = gap.toPx()
-        val sparkReservePx = if (showSparks) 7.dp.toPx() else 0f
-        val trackWidth = (size.width - sparkReservePx).coerceAtLeast(1f)
+        val trackWidth = size.width.coerceAtLeast(1f)
         val totalGap = gapPx * (count - 1)
         val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
+        val baselineY = size.height - 2.dp.toPx()
         val cornerPx = 2.dp.toPx()
-        val pulse = peggedPulse.value
         val z5Ramp = if (hasLiveSignal) ((animatedPos - 0.8f) / 0.2f).coerceIn(0f, 1f) else 0f
-        val maxGrowPx = baseBarHeight * 0.65f
+
+        val z5Height = when (effectiveStage) {
+            HrThermometerStage.Normal -> if (z5Ramp > 0f) baseBarHeight + 1.5.dp.toPx() * z5Ramp else baseBarHeight
+            HrThermometerStage.Warm -> baseBarHeight + (1.5.dp + 1.0.dp * z5Ramp).toPx()
+            HrThermometerStage.Hot -> baseBarHeight + 3.0.dp.toPx()
+            HrThermometerStage.Redline -> baseBarHeight + 4.5.dp.toPx()
+        }
 
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
             val isZ5Seg = i == count - 1
-            val isPeggedSeg = pegged && isZ5Seg
-            val segHeight = when {
-                isPeggedSeg -> baseBarHeight + maxGrowPx + 1.5.dp.toPx() * pulse
-                isZ5Seg && z5Ramp > 0f -> baseBarHeight + maxGrowPx * z5Ramp
-                else -> baseBarHeight
+            val segHeight = if (isZ5Seg && (effectiveStage != HrThermometerStage.Normal || z5Ramp > 0f)) {
+                z5Height
+            } else {
+                baseBarHeight
             }
-            val segTop = (size.height - segHeight) / 2f
+            val segTop = baselineY - segHeight
             val baseColor = OrHeartRateZoneColors[i]
             val segColor = when {
-                isPeggedSeg -> lerp(baseColor, PeakHotAccent, 0.38f * pulse)
-                isZ5Seg && isActiveSeg && z5Ramp > 0f -> lerp(baseColor, PeakHotAccent, 0.14f * z5Ramp)
+                isZ5Seg && effectiveStage == HrThermometerStage.Redline -> ThermoRedlineBody
+                isZ5Seg && effectiveStage == HrThermometerStage.Hot -> ThermoHotBody
                 !hasLiveSignal && activeIndex == null -> inactiveColor
-                isActiveSeg -> baseColor
+                isActiveSeg || (isZ5Seg && effectiveStage != HrThermometerStage.Normal) -> baseColor
                 else -> baseColor.copy(alpha = 0.32f)
             }
             drawRoundRect(
@@ -146,66 +241,228 @@ fun HrZoneGauge(
             val segIdx = if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
             val outlinePx = 1.dp.toPx()
-            val markerW = if (pegged) (3.5.dp + 0.8.dp * pulse).toPx() else 3.dp.toPx()
-            val maxMarkerH = (size.height - outlinePx * 2f).coerceAtLeast(baseBarHeight)
-            val markerH = (
-                baseBarHeight + 4.dp.toPx() +
-                    (2.dp.toPx() * z5Ramp) +
-                    if (pegged) 1.5.dp.toPx() * pulse else 0f
-                ).coerceAtMost(maxMarkerH)
+            val markerW = 3.dp.toPx()
             val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val centerX = rawX.coerceIn(markerW / 2f + outlinePx, trackWidth - markerW / 2f - outlinePx)
-            val markerTop = (size.height - markerH) / 2f
+            val minX = if (showThermometer) {
+                (count - 1) * (segWidth + gapPx) + 4.dp.toPx()
+            } else {
+                markerW / 2f + outlinePx
+            }
+            val rightInset = if (showThermometer) 4.dp.toPx() else (markerW / 2f + outlinePx)
+            val maxX = (trackWidth - rightInset).coerceAtLeast(minX)
+            val centerX = rawX.coerceIn(minX, maxX)
 
-            // 1 dp dark casing so the white marker pops cleanly over bright yellow/green/red bars.
-            drawRoundRect(
-                color = OrColors.Background,
-                topLeft = Offset(centerX - markerW / 2f - outlinePx, markerTop - outlinePx),
-                size = Size(markerW + outlinePx * 2f, markerH + outlinePx * 2f),
-                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-            )
-            drawRoundRect(
-                color = if (pegged) lerp(Color.White, PeakHotAccent, 0.55f * pulse) else Color.White,
-                topLeft = Offset(centerX - markerW / 2f, markerTop),
-                size = Size(markerW, markerH),
-                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-            )
-
-            // Overdrive sizzle sparks contained cleanly inside the reserved right track edge.
-            if (showSparks) {
-                val originX = trackWidth + 1.dp.toPx()
-                val centerY = size.height / 2f
-                val kick = 1.2.dp.toPx() * pulse
-                val strokePx = 1.8.dp.toPx()
-                val peakRed = OrHeartRateZoneColors.last()
-                val alpha = 0.65f + 0.35f * pulse
-                drawLine(
-                    color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.3f, centerY - 2.dp.toPx()),
-                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY - 5.dp.toPx()),
-                    strokeWidth = strokePx,
-                    cap = StrokeCap.Round,
+            if (showThermometer) {
+                drawRisingThermometer(
+                    cx = centerX,
+                    baselineY = baselineY,
+                    barHeight = z5Height,
+                    stage = effectiveStage,
+                    z5Ramp = z5Ramp,
+                    shimmerPhase = shimmerPhaseState.floatValue,
+                    shimmerPath = shimmerPath,
                 )
-                drawLine(
-                    color = PeakHotAccent.copy(alpha = alpha),
-                    start = Offset(originX + 0.4.dp.toPx() + kick * 0.4f, centerY),
-                    end = Offset(originX + 4.8.dp.toPx() + kick, centerY),
-                    strokeWidth = strokePx * 1.1f,
-                    cap = StrokeCap.Round,
+            } else {
+                val activeBarHeight = if (segIdx == count - 1 && effectiveStage != HrThermometerStage.Normal) {
+                    z5Height
+                } else {
+                    baseBarHeight
+                }
+                val markerTop = baselineY - activeBarHeight - 2.dp.toPx()
+                val markerBottom = baselineY + 1.5.dp.toPx()
+                val markerH = (markerBottom - markerTop).coerceAtLeast(baseBarHeight)
+                drawRoundRect(
+                    color = OrColors.Background,
+                    topLeft = Offset(centerX - markerW / 2f - outlinePx, markerTop - outlinePx),
+                    size = Size(markerW + outlinePx * 2f, markerH + outlinePx * 2f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
                 )
-                drawLine(
-                    color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.3f, centerY + 2.dp.toPx()),
-                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY + 5.dp.toPx()),
-                    strokeWidth = strokePx,
-                    cap = StrokeCap.Round,
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(centerX - markerW / 2f, markerTop),
+                    size = Size(markerW, markerH),
+                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
                 )
+                if (effectiveStage != HrThermometerStage.Normal) {
+                    val tipColor = if (effectiveStage == HrThermometerStage.Redline) PeakHotAccent else ThermoHotMercury
+                    drawRoundRect(
+                        color = tipColor,
+                        topLeft = Offset(centerX - markerW / 2f, markerTop),
+                        size = Size(markerW, (markerH * 0.42f).coerceAtLeast(2.dp.toPx())),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                    )
+                }
             }
         }
     }
 }
 
-private const val PEGGED_BURST_PULSES = 6
+@Composable
+internal fun rememberHrThermometerStage(
+    bpm: Int?,
+    maxHeartRateBpm: Int?,
+    demoteHoldMs: Long = HR_DEMOTE_HOLD_MS,
+): HrThermometerStage {
+    val hasLiveSignal = bpm != null && bpm > 0 && maxHeartRateBpm != null && maxHeartRateBpm > 0
+    val rawStage = HrThermometerStage.rawStage(bpm, maxHeartRateBpm)
+    var heldStage by remember { mutableStateOf(rawStage) }
+    val effectiveStage = when {
+        !hasLiveSignal -> HrThermometerStage.Normal
+        rawStage.ordinal > heldStage.ordinal -> rawStage
+        else -> heldStage
+    }
+    val bufferedTarget = HrThermometerStage.bufferedStage(effectiveStage, bpm, maxHeartRateBpm)
+    val latestTarget by rememberUpdatedState(bufferedTarget)
+    val demotionPending = hasLiveSignal && bufferedTarget.ordinal < effectiveStage.ordinal
+
+    LaunchedEffect(effectiveStage, demotionPending, hasLiveSignal) {
+        if (!hasLiveSignal) {
+            heldStage = HrThermometerStage.Normal
+            return@LaunchedEffect
+        }
+        if (effectiveStage != heldStage) {
+            heldStage = effectiveStage
+        }
+        if (demotionPending) {
+            delay(demoteHoldMs)
+            heldStage = latestTarget
+        }
+    }
+    return effectiveStage
+}
+
+private fun DrawScope.drawRisingThermometer(
+    cx: Float,
+    baselineY: Float,
+    barHeight: Float,
+    stage: HrThermometerStage,
+    z5Ramp: Float,
+    shimmerPhase: Float,
+    shimmerPath: Path,
+) {
+    val outlinePx = 1.dp.toPx()
+    val tubeW = 5.2.dp.toPx()
+    val innerW = 2.8.dp.toPx()
+    val bulbR = 3.6.dp.toPx()
+    val bulbCy = baselineY - 2.2.dp.toPx()
+
+    val tubeRiseDp = when (stage) {
+        HrThermometerStage.Warm -> 9.5f + 3.0f * z5Ramp
+        HrThermometerStage.Hot -> 14.5f
+        HrThermometerStage.Redline -> 17.0f
+        HrThermometerStage.Normal -> 0f
+    }
+    val tubeTop = baselineY - barHeight - tubeRiseDp.dp.toPx()
+
+    // Soft thermal halo around top of brimming redline thermometer (flat alpha circle, zero blur).
+    if (stage == HrThermometerStage.Redline) {
+        val pulseAlpha = 0.15f + 0.05f * sin(shimmerPhase * 2.0 * PI).toFloat()
+        drawCircle(
+            color = ThermoRedlineBody.copy(alpha = pulseAlpha),
+            radius = 9.5.dp.toPx(),
+            center = Offset(cx, tubeTop + 2.dp.toPx()),
+        )
+    }
+
+    // Dark casing so the glass thermometer silhouette pops cleanly over both the red bar and dark HUD.
+    drawRoundRect(
+        color = OrColors.Background,
+        topLeft = Offset(cx - tubeW / 2f - outlinePx, tubeTop - outlinePx),
+        size = Size(tubeW + outlinePx * 2f, (bulbCy - tubeTop) + outlinePx * 2f),
+        cornerRadius = CornerRadius(tubeW / 2f + outlinePx, tubeW / 2f + outlinePx),
+    )
+    drawCircle(
+        color = OrColors.Background,
+        radius = bulbR + outlinePx,
+        center = Offset(cx, bulbCy),
+    )
+
+    // Off-white glass shell + dark hollow inner channel.
+    drawRoundRect(
+        color = ThermoGlassShell,
+        topLeft = Offset(cx - tubeW / 2f, tubeTop),
+        size = Size(tubeW, bulbCy - tubeTop),
+        cornerRadius = CornerRadius(tubeW / 2f, tubeW / 2f),
+    )
+    val innerTop = tubeTop + 1.2.dp.toPx()
+    drawRoundRect(
+        color = ThermoGlassInterior,
+        topLeft = Offset(cx - innerW / 2f, innerTop),
+        size = Size(innerW, (bulbCy - innerTop).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(innerW / 2f, innerW / 2f),
+    )
+
+    // Red mercury bulb + rising mercury column.
+    val fillFrac = when (stage) {
+        HrThermometerStage.Warm -> (0.42f + 0.20f * z5Ramp).coerceIn(0.42f, 0.65f)
+        HrThermometerStage.Hot -> 0.80f
+        HrThermometerStage.Redline -> 1.0f
+        HrThermometerStage.Normal -> 0f
+    }
+    val mercuryTop = bulbCy - (bulbCy - innerTop) * fillFrac
+    val mercuryColor = if (stage == HrThermometerStage.Redline) ThermoHotMercury else OrHeartRateZoneColors.last()
+    drawCircle(
+        color = mercuryColor,
+        radius = bulbR,
+        center = Offset(cx, bulbCy),
+    )
+    drawRoundRect(
+        color = mercuryColor,
+        topLeft = Offset(cx - innerW / 2f, mercuryTop),
+        size = Size(innerW, (bulbCy - mercuryTop).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(innerW / 2f, innerW / 2f),
+    )
+
+    // Bright meniscus highlight at the top of the mercury in Hot/Redline.
+    if (stage == HrThermometerStage.Hot || stage == HrThermometerStage.Redline) {
+        drawCircle(
+            color = if (stage == HrThermometerStage.Redline) PeakHotAccent else ThermoWarmMeniscus,
+            radius = 1.2.dp.toPx(),
+            center = Offset(cx, mercuryTop + 1.0.dp.toPx()),
+        )
+    }
+
+    // Two small glass graduation ticks on the right side for instant thermometer readability.
+    val tickStroke = 1.1.dp.toPx()
+    val tubeSpan = (bulbCy - tubeTop).coerceAtLeast(1f)
+    val tickStartX = cx + tubeW / 2f + 0.6.dp.toPx()
+    val tickEndX = tickStartX + 1.8.dp.toPx()
+    for (frac in floatArrayOf(0.28f, 0.54f)) {
+        val ty = tubeTop + tubeSpan * frac
+        drawLine(
+            color = ThermoTickColor,
+            start = Offset(tickStartX, ty),
+            end = Offset(tickEndX, ty),
+            strokeWidth = tickStroke,
+            cap = StrokeCap.Round,
+        )
+    }
+
+    // Subtle animated heat-shimmer wisps rising above the glass top at Redline (>=98% max HR).
+    if (stage == HrThermometerStage.Redline) {
+        val shimmerStroke = 1.3.dp.toPx()
+        val shimmerHeight = 6.dp.toPx()
+        val phaseRad = shimmerPhase * 2.0 * PI
+        val waveAmp = 1.0.dp.toPx()
+        for (idx in 0..1) {
+            val dx = if (idx == 0) -2.4.dp.toPx() else 2.4.dp.toPx()
+            val offsetRad = if (idx == 0) 0.0 else PI * 0.75
+            shimmerPath.reset()
+            val baseShimmerY = tubeTop - 2.dp.toPx()
+            for (step in 0..8) {
+                val t = step / 8f
+                val sx = cx + dx + (sin(t * PI * 2.0 - phaseRad + offsetRad) * waveAmp).toFloat()
+                val sy = baseShimmerY - t * shimmerHeight
+                if (step == 0) shimmerPath.moveTo(sx, sy) else shimmerPath.lineTo(sx, sy)
+            }
+            drawPath(
+                path = shimmerPath,
+                color = ThermoHeatShimmer,
+                style = Stroke(width = shimmerStroke, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
 
 /**
  * Compact neutral-text HR zone pill (`Z3` with a coloured swatch dot on a solid dark surface)
