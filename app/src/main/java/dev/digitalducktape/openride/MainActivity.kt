@@ -40,9 +40,9 @@ class MainActivity : ComponentActivity() {
         // play (media playback tickles the system UI without any window-focus change, so
         // onWindowFocusChanged never fires) — leaving the nav bar parked over the metrics
         // bar. Watching the insets catches every "bars became visible" path and re-hides.
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
             if (insets.isVisible(WindowInsetsCompat.Type.systemBars())) hideSystemBars()
-            insets
+            ViewCompat.onApplyWindowInsets(view, insets)
         }
 
         // PRD P0-10: keep the screen on for the duration of an active ride, and let normal

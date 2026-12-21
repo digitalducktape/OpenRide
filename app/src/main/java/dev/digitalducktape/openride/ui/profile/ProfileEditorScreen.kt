@@ -5,21 +5,21 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -171,7 +174,6 @@ fun ProfileEditorRoute(
  * The page previews the rider's own colour: the accent (Save, the focused field) follows the
  * avatar colour being picked, as it will across the app once this rider is active.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfileEditorScreen(
     uiState: ProfileEditorUiState,
@@ -190,9 +192,28 @@ fun ProfileEditorScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-    val weightFtpRequester = remember { BringIntoViewRequester() }
-    val hrRequester = remember { BringIntoViewRequester() }
+    val scrollState = rememberScrollState()
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    // -1 = no field focused; 0 = Name, 1 = Weight/FTP, 2 = Birth year/Max HR.
+    var focusedRow by remember { mutableIntStateOf(-1) }
+    val imeBottomDp = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    // Peloton tablets on Android 10 (API 29) run fullscreen immersive sticky, so Android omits
+    // IME content insets even with adjustResize. Reserve keyboard clearance whenever an input
+    // has focus so the Rider panel can always scroll cleanly above the ~290 dp on-screen keyboard.
+    val keyboardClearance = if (imeBottomDp > 0.dp) {
+        imeBottomDp
+    } else if (focusedRow >= 0) {
+        PelotonKeyboardClearance
+    } else {
+        0.dp
+    }
+
+    LaunchedEffect(focusedRow, scrollState.maxValue) {
+        if (focusedRow < 0 || scrollState.maxValue <= 0) return@LaunchedEffect
+        val target = if (focusedRow >= 2) scrollState.maxValue else 0
+        scrollState.animateScrollTo(target)
+    }
 
     CompositionLocalProvider(LocalOrAccent provides riderAccent(uiState.avatarColor)) {
         Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
@@ -227,8 +248,7 @@ fun ProfileEditorScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .imePadding()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(scrollState),
                     ) {
                         Row(
                             modifier = Modifier
@@ -251,13 +271,14 @@ fun ProfileEditorScreen(
                             label = "Name",
                             error = uiState.nameError,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) focusedRow = 0 },
                         )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = OrSpacing.xs)
-                                .bringIntoViewRequester(weightFtpRequester),
+                                .padding(top = OrSpacing.xs),
                             horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
                         ) {
                             OrTextField(
@@ -270,7 +291,7 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { weightFtpRequester.bringIntoView() } },
+                                    .onFocusChanged { if (it.isFocused) focusedRow = 1 },
                             )
                             OrTextField(
                                 value = uiState.ftpInput,
@@ -282,14 +303,13 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { weightFtpRequester.bringIntoView() } },
+                                    .onFocusChanged { if (it.isFocused) focusedRow = 1 },
                             )
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = OrSpacing.xs)
-                                .bringIntoViewRequester(hrRequester),
+                                .padding(top = OrSpacing.xs),
                             horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
                         ) {
                             OrTextField(
@@ -302,7 +322,7 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { hrRequester.bringIntoView() } },
+                                    .onFocusChanged { if (it.isFocused) focusedRow = 2 },
                             )
                             OrTextField(
                                 value = uiState.maxHrInput,
@@ -312,9 +332,13 @@ fun ProfileEditorScreen(
                                 supportingText = "Sets heart rate zones.",
                                 error = uiState.maxHrError,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = {
+                                    focusedRow = -1
+                                    focusManager.clearFocus()
+                                }),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { hrRequester.bringIntoView() } },
+                                    .onFocusChanged { if (it.isFocused) focusedRow = 2 },
                             )
                         }
                         Text(
@@ -331,6 +355,9 @@ fun ProfileEditorScreen(
                                 .fillMaxWidth()
                                 .padding(top = OrSpacing.sm),
                         )
+                        if (keyboardClearance > 0.dp) {
+                            Spacer(Modifier.height(keyboardClearance))
+                        }
                     }
                 }
             }
@@ -478,6 +505,9 @@ private fun AvatarTile(
         }
     }
 }
+
+/** Bottom scroll clearance for the Peloton tablet's ~290 dp soft keyboard on API 29. */
+private val PelotonKeyboardClearance = 310.dp
 
 @BikePreview
 @Composable
