@@ -55,6 +55,7 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.heartrate.AndroidBleScanner
 import dev.digitalducktape.openride.core.heartrate.BleHeartRateDataSource
 import dev.digitalducktape.openride.core.heartrate.BleScanner
+import dev.digitalducktape.openride.core.heartrate.DirConHeartRateDataSource
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.heartrate.strapWanted
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
@@ -404,6 +405,7 @@ class AppContainer(private val applicationContext: Context) {
                 // bpm, so touching it while building this one loops forever (a crash on launch).
                 rideActive = flow { emitAll(rideSessionManager.isRideActive) },
             ),
+            fallbackSourceFactory = { DirConHeartRateDataSource(scope = containerScope) },
         )
     }
 

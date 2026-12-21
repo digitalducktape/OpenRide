@@ -49,6 +49,7 @@ class HeartRateManager(
     private val connectionFactory: (address: String) -> ManagedHeartRateDataSource,
     private val scope: CoroutineScope,
     wanted: Flow<Boolean> = flowOf(true),
+    private val fallbackSourceFactory: (() -> ManagedHeartRateDataSource)? = null,
 ) : HeartRateDataSource {
     private val _bpm = MutableStateFlow<Int?>(null)
     override val bpm: StateFlow<Int?> = _bpm.asStateFlow()
@@ -57,6 +58,7 @@ class HeartRateManager(
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
     private var currentSource: ManagedHeartRateDataSource? = null
+    private var fallbackSource: ManagedHeartRateDataSource? = null
     private var forwardingJob: Job? = null
 
     private val _connectedAddress = MutableStateFlow<String?>(null)
@@ -83,37 +85,85 @@ class HeartRateManager(
             profileRepository.observeProfiles().onStart { emit(emptyList()) },
             wanted,
         ) { id, profiles, isWanted ->
-            profiles.firstOrNull { it.id == id }?.pairedHrDeviceAddress to isWanted
+            Triple(id, profiles.firstOrNull { it.id == id }?.pairedHrDeviceAddress, isWanted)
         }
             // Before reconnect() resets the connection state, so a release reads as on purpose.
-            .onEach { (saved, isWanted) ->
+            .onEach { (_, saved, isWanted) ->
                 _strapSaved.value = saved != null
                 _strapWanted.value = isWanted
             }
-            .map { (saved, isWanted) -> saved?.takeIf { isWanted } }
+            .map { (id, saved, isWanted) ->
+                ReconnectTarget(
+                    address = saved?.takeIf { isWanted },
+                    useFallback = isWanted && id != null && fallbackSourceFactory != null,
+                )
+            }
             .distinctUntilChanged()
-            .onEach { address -> reconnect(address) }
+            .onEach { target -> reconnect(target) }
             .launchIn(scope)
     }
 
-    private fun reconnect(address: String?) {
+    private fun reconnect(target: ReconnectTarget) {
         forwardingJob?.cancel()
         currentSource?.stop()
         currentSource = null
+        fallbackSource?.stop()
+        fallbackSource = null
         _connectedAddress.value = null
         _bpm.value = null
         _connectionState.value = ConnectionState.Unavailable
 
-        if (address == null) return
+        val primary = target.address?.let { address ->
+            _connectedAddress.value = address
+            connectionFactory(address).also {
+                currentSource = it
+                it.start()
+            }
+        }
 
-        val source = connectionFactory(address)
-        currentSource = source
-        _connectedAddress.value = address
-        source.start()
+        val fallback = if (target.useFallback) {
+            fallbackSourceFactory?.invoke()?.also {
+                fallbackSource = it
+                it.start()
+            }
+        } else {
+            null
+        }
+
+        if (primary == null && fallback == null) return
 
         forwardingJob = scope.launch {
-            launch { source.bpm.onEach { _bpm.value = it }.launchIn(this) }
-            launch { source.connectionState.onEach { _connectionState.value = it }.launchIn(this) }
+            when {
+                primary != null && fallback != null -> {
+                    // Paired BLE strap takes precedence when connected; otherwise a live local
+                    // DirCon HR bridge (e.g. Apple Watch via Grupetto) supplies BPM seamlessly.
+                    combine(
+                        primary.bpm,
+                        primary.connectionState,
+                        fallback.bpm,
+                        fallback.connectionState,
+                    ) { pBpm, pState, fBpm, fState ->
+                        if (pState == ConnectionState.Connected) {
+                            pBpm to pState
+                        } else if (fState == ConnectionState.Connected && fBpm != null) {
+                            fBpm to fState
+                        } else {
+                            pBpm to pState
+                        }
+                    }.onEach { (bpm, state) ->
+                        _bpm.value = bpm
+                        _connectionState.value = state
+                    }.launchIn(this)
+                }
+                primary != null -> {
+                    launch { primary.bpm.onEach { _bpm.value = it }.launchIn(this) }
+                    launch { primary.connectionState.onEach { _connectionState.value = it }.launchIn(this) }
+                }
+                fallback != null -> {
+                    launch { fallback.bpm.onEach { _bpm.value = it }.launchIn(this) }
+                    launch { fallback.connectionState.onEach { _connectionState.value = it }.launchIn(this) }
+                }
+            }
         }
     }
 
@@ -122,8 +172,15 @@ class HeartRateManager(
         forwardingJob?.cancel()
         currentSource?.stop()
         currentSource = null
+        fallbackSource?.stop()
+        fallbackSource = null
         _connectedAddress.value = null
     }
+
+    private data class ReconnectTarget(
+        val address: String?,
+        val useFallback: Boolean,
+    )
 }
 
 /**

@@ -34,6 +34,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.digitalducktape.openride.ui.navigation.ReportScreenViews
 import dev.digitalducktape.openride.AppContainer
 import dev.digitalducktape.openride.viewModelFactory
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.classes.ClassesRoute
 import dev.digitalducktape.openride.core.music.MusicApps
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
@@ -190,7 +191,8 @@ fun MainScaffold(
                     MiniPlayer()
                     SensorStatus(offline = sensorsOffline)
                     HeartRateStatus(
-                        paired = activeProfile?.pairedHrDeviceAddress != null,
+                        paired = activeProfile?.pairedHrDeviceAddress != null ||
+                            heartRateState == ConnectionState.Connected,
                         state = heartRateState,
                         bpm = heartRateBpm,
                     )
