@@ -33,7 +33,7 @@ fun zoneColor(zone: PowerZone?): Color =
  * or bars only (never small body text); every pair is verified in [OrColorPairs].
  */
 val OrHeartRateZoneColors: List<Color> = listOf(
-    Color(0xFF6E7B8B), // Z1 Recovery
+    Color(0xFF8290A1), // Z1 Recovery (5.25:1 on Surface for clear legibility on icons & numerals)
     Color(0xFF3D7BD9), // Z2 Easy
     Color(0xFF35C46A), // Z3 Aerobic
     Color(0xFFF2B22B), // Z4 Hard
