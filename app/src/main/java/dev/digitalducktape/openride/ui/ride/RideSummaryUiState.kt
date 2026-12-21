@@ -2,6 +2,8 @@ package dev.digitalducktape.openride.ui.ride
 
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
+import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
@@ -19,6 +21,8 @@ data class RideSummaryUiState(
     /** Suggested FTP in watts, or `null` for a ride under 20 minutes. */
     val suggestedFtp: Int? = null,
     val ftpApplied: Boolean = false,
+    /** Time-in-zone breakdown from the ride's snapshotted max HR, or `null` when unavailable. */
+    val hrZoneSummary: HeartRateZoneSummary? = HeartRateZones.summarize(samples, ride?.maxHeartRateBpm),
 ) {
     /** The tabs to offer: heart rate only when the ride recorded any. */
     val metrics: List<RideMetric> get() = RideMetric.available(samples)

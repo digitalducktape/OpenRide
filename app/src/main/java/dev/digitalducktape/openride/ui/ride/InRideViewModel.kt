@@ -5,11 +5,17 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
+import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.HrZoneInput
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.debounceHrZone
+import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
+import java.time.Year
 import dev.digitalducktape.openride.core.route.Route
 import dev.digitalducktape.openride.core.route.RouteHolder
 import dev.digitalducktape.openride.core.route.RoutePosition
@@ -51,9 +57,20 @@ data class InRideUiState(
     val distanceMiles: Double = 0.0,
     val goal: RideGoal = RideGoal.None,
     val ftp: Int? = null,
+    val maxHeartRateBpm: Int? = null,
     val heartRateBpm: Int? = null,
     val heartRatePaired: Boolean = false,
     val heartRateConnectionState: ConnectionState = ConnectionState.Unavailable,
+    /**
+     * Live debounced heart-rate zone (5 zones from [maxHeartRateBpm]), or `null` when max HR is
+     * unset, HR is disconnected, or BPM is below zone 1. Defaults to the immediate zone for direct
+     * snapshot construction in previews and tests; [LiveRideFeed] applies the 2 s debounce.
+     */
+    val currentHrZone: HeartRateZone? = if (heartRateConnectionState == ConnectionState.Connected) {
+        HeartRateZone.forBpm(heartRateBpm, maxHeartRateBpm)
+    } else {
+        null
+    },
     val autoPaused: Boolean = false,
     val route: Route? = null,
     val routePosition: RoutePosition? = null,
@@ -66,6 +83,9 @@ data class InRideUiState(
     /** Whether the BPM tile should be shown on shared layouts (Just Ride, floating card): true
      *  once a BLE strap is paired OR a local DirCon HR bridge is actively streaming BPM. */
     val heartRateTileVisible: Boolean get() = heartRatePaired || heartRateConnected
+
+    /** Whether the active profile has a usable positive max HR configured for HR zones. */
+    val hasHeartRateZones: Boolean get() = maxHeartRateBpm != null && maxHeartRateBpm > 0
 
     /** Whether the paired strap is actually live right now (vs. paired but not yet connected). */
     val heartRateConnected: Boolean get() = heartRateConnectionState == ConnectionState.Connected
@@ -110,10 +130,12 @@ class InRideViewModel(
     /** The app's one "sensors offline" rule ([dev.digitalducktape.openride.AppContainer.sensorsOffline]); `null` = not known yet. */
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
     units: Flow<UnitSystem> = flowOf(UnitSystem.Imperial),
+    currentYear: () -> Int = { Year.now().value },
+    hrZoneDebounceMs: Long = HR_ZONE_DEBOUNCE_MS,
 ) : ViewModel() {
     private val feed = LiveRideFeed(
         rideSessionManager, bikeDataSource, profileRepository, activeProfileHolder, heartRateManager, routeHolder, sensorsOffline,
-        units,
+        units, currentYear, hrZoneDebounceMs,
     )
 
     val uiState: Flow<InRideUiState> = feed.uiState
@@ -148,16 +170,26 @@ class LiveRideFeed(
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
     /** The rider's units (#103), from [dev.digitalducktape.openride.core.units.UnitsSettings]. */
     units: Flow<UnitSystem> = flowOf(UnitSystem.Imperial),
+    /** Calendar year for birth-year max HR estimation; injectable for tests. */
+    private val currentYear: () -> Int = { Year.now().value },
+    /** Live HR zone transition debounce window; injectable for tests. */
+    private val hrZoneDebounceMs: Long = HR_ZONE_DEBOUNCE_MS,
 ) {
     // profileRepository.observeProfiles() is backed by a Room @Query Flow, which (unlike the
     // rest of this view model's plain in-memory StateFlows) doesn't necessarily emit its first
     // value synchronously on collection. onStart seeds an empty list immediately so the
-    // combine below still emits right away (ftp = null until the real query result lands),
+    // combine below still emits right away (ftp/maxHr = null until the real query result lands),
     // matching every other input to this screen's uiState combine.
-    private val ftpFlow: Flow<Int?> = combine(
+    private val profileTargetsFlow: Flow<ProfileTargets> = combine(
         activeProfileHolder.activeProfileId,
         profileRepository.observeProfiles().onStart { emit(emptyList()) },
-    ) { id, profiles -> profiles.firstOrNull { it.id == id }?.ftp }
+    ) { id, profiles ->
+        val profile = profiles.firstOrNull { it.id == id }
+        ProfileTargets(
+            ftp = profile?.ftp,
+            maxHeartRateBpm = profile?.effectiveMaxHeartRateBpm(currentYear()),
+        )
+    }
 
     private val coreFlow: Flow<CoreRideFlow> = combine(
         rideSessionManager.elapsedSec,
@@ -188,24 +220,33 @@ class LiveRideFeed(
 
     private val routeFlow: Flow<Route?> = routeHolder?.activeRoute ?: flowOf(null)
 
-    // Heart rate + auto-pause + active route folded into one flow so the outer combine stays
-    // within combine()'s 5-arg typed limit.
+    private val hrZoneFlow: Flow<HeartRateZone?> = combine(heartRateFlow, profileTargetsFlow) { hr, targets ->
+        HrZoneInput(
+            bpm = hr.bpm,
+            connected = hr.state == ConnectionState.Connected,
+            maxHeartRateBpm = targets.maxHeartRateBpm,
+        )
+    }.debounceHrZone(hrZoneDebounceMs)
+
+    // Heart rate + debounced HR zone + auto-pause + active route folded into one flow so the
+    // outer combine stays within combine()'s 5-arg typed limit.
     private val secondaryFlow: Flow<SecondaryFlow> = combine(
         heartRateFlow,
+        hrZoneFlow,
         rideSessionManager.autoPaused,
         routeFlow,
         rideSessionManager.distanceMiles,
-    ) { hr, autoPaused, route, distanceMiles ->
-        SecondaryFlow(hr, autoPaused, route, distanceMiles)
+    ) { hr, hrZone, autoPaused, route, distanceMiles ->
+        SecondaryFlow(hr, hrZone, autoPaused, route, distanceMiles)
     }
 
     val uiState: Flow<InRideUiState> = combine(
         coreFlow,
         rideSessionManager.goal,
-        ftpFlow,
+        profileTargetsFlow,
         secondaryFlow,
         units,
-    ) { core, goal, ftp, secondary, units ->
+    ) { core, goal, targets, secondary, units ->
         InRideUiState(
             elapsedSec = core.elapsedSec,
             sessionState = core.sessionState,
@@ -213,10 +254,12 @@ class LiveRideFeed(
             aggregates = core.aggregates,
             sensorsOffline = core.sensorsOffline,
             goal = goal,
-            ftp = ftp,
+            ftp = targets.ftp,
+            maxHeartRateBpm = targets.maxHeartRateBpm,
             heartRateBpm = secondary.hr.bpm,
             heartRatePaired = secondary.hr.paired,
             heartRateConnectionState = secondary.hr.state,
+            currentHrZone = secondary.hrZone,
             autoPaused = secondary.autoPaused,
             route = secondary.route,
             distanceMiles = secondary.distanceMiles,
@@ -234,6 +277,11 @@ class LiveRideFeed(
     /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
     suspend fun endRide(): Ride? = rideSessionManager.stop()
 
+    private data class ProfileTargets(
+        val ftp: Int?,
+        val maxHeartRateBpm: Int?,
+    )
+
     private data class CoreRideFlow(
         val elapsedSec: Int,
         val sessionState: RideSessionState,
@@ -250,6 +298,7 @@ class LiveRideFeed(
 
     private data class SecondaryFlow(
         val hr: HeartRateSnapshot,
+        val hrZone: HeartRateZone?,
         val autoPaused: Boolean,
         val route: Route?,
         val distanceMiles: Double,

@@ -86,4 +86,50 @@ class BackupSnapshotTest {
 
         assertEquals(true, encoded.contains("\"version\":${BackupSnapshot.CURRENT_VERSION}"))
     }
+
+    @Test
+    fun `Profile and Ride HR zone fields round-trip and older JSON without them still parses`() {
+        val profile = Profile(
+            id = 9L,
+            name = "Sam",
+            avatarEmoji = "🚴",
+            avatarColor = 0xFF00AAFF.toInt(),
+            weightKg = 75.0,
+            ftp = 210,
+            birthYear = 1986,
+            maxHeartRateBpm = 192,
+        )
+        assertEquals(profile, profile.toBackup().toEntity())
+
+        val ride = Ride(
+            id = 4L,
+            profileId = 9L,
+            startEpochMs = 1_700_000_000_000L,
+            durationSec = 1800,
+            avgCadence = 85,
+            maxCadence = 100,
+            avgPower = 150,
+            maxPower = 300,
+            avgResistance = 45,
+            outputKj = 270.0,
+            calories = 260,
+            maxHeartRateBpm = 192,
+        )
+        assertEquals(ride, ride.toBackup().toEntity())
+
+        // Older backup JSON written before v10 has neither birthYear nor maxHeartRateBpm.
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAtEpochMs": 123,
+              "profiles": [{"id":1,"name":"Ed","avatarEmoji":"🚴","avatarColor":0,"weightKg":null,"ftp":200}],
+              "rides": [{"id":1,"profileId":1,"startEpochMs":0,"durationSec":60,"avgCadence":80,"maxCadence":90,"avgPower":150,"maxPower":200,"avgResistance":40,"outputKj":9.0,"calories":9}],
+              "samples": []
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(BackupSnapshot.serializer(), legacyJson)
+        assertEquals(null, parsed.profiles.single().toEntity().birthYear)
+        assertEquals(null, parsed.profiles.single().toEntity().maxHeartRateBpm)
+        assertEquals(null, parsed.rides.single().toEntity().maxHeartRateBpm)
+    }
 }

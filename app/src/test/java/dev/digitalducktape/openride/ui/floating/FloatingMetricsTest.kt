@@ -22,6 +22,7 @@ class FloatingMetricsTest {
         paused: Boolean = false,
         autoPaused: Boolean = false,
         ftp: Int? = null,
+        maxHr: Int? = null,
         strap: Boolean = false,
         bpm: Int? = null,
         units: UnitSystem = UnitSystem.Imperial,
@@ -33,6 +34,7 @@ class FloatingMetricsTest {
         sensorsOffline = offline,
         distanceMiles = 1.234,
         ftp = ftp,
+        maxHeartRateBpm = maxHr,
         heartRateBpm = bpm,
         heartRatePaired = strap,
         heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Unavailable,
@@ -112,6 +114,13 @@ class FloatingMetricsTest {
     fun `the zone shows only with an FTP`() {
         assertNull(FloatingMetricsLabels.zone(ride()))
         assertEquals("Z3 Tempo", FloatingMetricsLabels.zone(ride(watts = 180, ftp = 210)))
+    }
+
+    @Test
+    fun `the HR zone shows only with a max HR and live BPM in zone`() {
+        assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 150)))
+        assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 90, maxHr = 200)))
+        assertEquals("Z3", FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 150, maxHr = 200)))
     }
 
     @Test

@@ -1,5 +1,8 @@
 package dev.digitalducktape.openride.ui.profile
 
+import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
+import dev.digitalducktape.openride.core.units.UnitSystem
+
 /** The profile editor's derived text, kept out of the composable so it can be unit-tested. */
 object ProfileEditorLabels {
     /** The photo button: "Take photo", or "Retake photo" once the rider has one. */
@@ -10,4 +13,29 @@ object ProfileEditorLabels {
 
     /** An icon swatch's spoken name. */
     fun emojiDescription(emoji: String): String = "Avatar icon $emoji"
+
+    /** Placeholder for weight in the active unit system. */
+    fun weightPlaceholder(units: UnitSystem): String = when (units) {
+        UnitSystem.Imperial -> "e.g. 165"
+        UnitSystem.Metric -> "e.g. 75"
+    }
+
+    /** Placeholder for Max HR: "Auto" while a birth-year estimate applies, otherwise an example. */
+    fun maxHrPlaceholder(estimatedMaxHr: Int?): String = if (estimatedMaxHr != null) "Auto" else "e.g. 180"
+
+    /** Dynamic helper line directly above the HR zone preview tiles. */
+    fun hrZoneHelper(estimatedMaxHr: Int?, customMaxHr: Int?): String = when {
+        customMaxHr != null -> "Zones based on your max HR of $customMaxHr bpm."
+        estimatedMaxHr != null -> "Using an estimated max HR of $estimatedMaxHr bpm. Enter yours if you know it."
+        else -> "Add a birth year or max HR to see your heart rate zones."
+    }
+
+    /** Compact BPM range label inside one zone preview tile ("87–104" or "157+"). */
+    fun zoneRangeText(range: HeartRateZoneRange): String =
+        if (range.maxBpm != null) "${range.minBpm}–${range.maxBpm}" else "${range.minBpm}+"
+
+    /** Spoken description for one zone preview tile. */
+    fun zoneRangeDescription(range: HeartRateZoneRange): String =
+        if (range.maxBpm != null) "Zone ${range.zone.number}, ${range.minBpm} to ${range.maxBpm} bpm"
+        else "Zone ${range.zone.number}, ${range.minBpm} bpm and up"
 }

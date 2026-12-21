@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.designsystem
 
 import androidx.compose.ui.graphics.Color
+import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.PowerZone
 
 /**
@@ -25,3 +26,20 @@ val OrZoneColors: List<Color> = listOf(
 /** [zone]'s colour, or muted text when there is no zone (no FTP set). */
 fun zoneColor(zone: PowerZone?): Color =
     zone?.number?.let { OrZoneColors.getOrNull(it - 1) } ?: OrColors.OnSurfaceMuted
+
+/**
+ * Five-zone heart-rate ramp (zones 1 to 5), reusing Night Road's zone tokens without coupling
+ * [HeartRateZone] to 7-zone [PowerZone]. Same contrast rule: large numerals and non-text swatches
+ * or bars only (never small body text); every pair is verified in [OrColorPairs].
+ */
+val OrHeartRateZoneColors: List<Color> = listOf(
+    Color(0xFF6E7B8B), // Z1 Recovery
+    Color(0xFF3D7BD9), // Z2 Easy
+    Color(0xFF35C46A), // Z3 Aerobic
+    Color(0xFFF2B22B), // Z4 Hard
+    Color(0xFFE8442D), // Z5 Peak
+)
+
+/** [zone]'s colour, or primary text when no HR zone applies (below Z1 or max HR unset). */
+fun hrZoneColor(zone: HeartRateZone?): Color =
+    zone?.number?.let { OrHeartRateZoneColors.getOrNull(it - 1) } ?: OrColors.OnBackground

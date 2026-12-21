@@ -2,10 +2,13 @@ package dev.digitalducktape.openride.ui.ride
 
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,5 +59,21 @@ class RideSummaryUiStateTest {
         assertEquals(500, niceCeiling(437))
         assertEquals(1000, niceCeiling(1000))
         assertEquals(1200, niceCeiling(1001))
+    }
+
+    @Test
+    fun `HR zone summary appears only when the ride snapshotted a max HR`() {
+        val samples = listOf(
+            RideSample(1, 0, 80, 40, 150, heartRateBpm = 130),
+            RideSample(1, 1, 80, 40, 150, heartRateBpm = 150),
+        )
+        // Older pre-v10 ride with HR samples but no maxHeartRateBpm snapshot stays null.
+        assertNull(RideSummaryUiState(ride = ride, samples = samples).hrZoneSummary)
+
+        val zonedRide = ride.copy(maxHeartRateBpm = 200)
+        val summary = RideSummaryUiState(ride = zonedRide, samples = samples).hrZoneSummary
+        assertNotNull(summary)
+        assertEquals(1, summary!!.secondsIn(HeartRateZone.EASY))
+        assertEquals(1, summary.secondsIn(HeartRateZone.AEROBIC))
     }
 }

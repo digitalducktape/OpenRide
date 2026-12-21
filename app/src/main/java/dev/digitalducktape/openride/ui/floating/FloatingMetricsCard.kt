@@ -73,7 +73,10 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
+import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
+import dev.digitalducktape.openride.ui.ride.HrZoneGauge
+import dev.digitalducktape.openride.ui.ride.HrZonePill
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
@@ -277,7 +280,17 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
             labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else OrColors.OnSurfaceMuted,
         )
         FloatingMetricsLabels.compact(ride, row).forEach { metric ->
-            Stat(metric.value, metric.unit, metric.label, RowValue, valueColor = metricColor(metric.id, ride))
+            val showHrZones = metric.id == FloatingMetricId.HeartRate && ride.hasHeartRateZones
+            val hrZone = ride.currentHrZone
+            if (showHrZones) {
+                CompactHeartRateStat(
+                    metric = metric,
+                    zone = hrZone,
+                    valueColor = metricColor(metric.id, ride),
+                )
+            } else {
+                Stat(metric.value, metric.unit, metric.label, RowValue, valueColor = metricColor(metric.id, ride))
+            }
         }
         Controls {
             PauseResumeIcon(ride, actions.onPauseResume)
@@ -367,7 +380,7 @@ private fun Expanded(
                 )
             }
             AnimatedVisibility(visible = details, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                DetailsGrid(FloatingMetricsLabels.details(ride))
+                DetailsGrid(FloatingMetricsLabels.details(ride), ride)
             }
 
             Spacer(Modifier.height(if (details) OrSpacing.md else OrSpacing.sm))
@@ -456,16 +469,34 @@ private fun SettingsHeading(text: String) {
     Text(text, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
 }
 
-/** "More stats": two columns of label and value. */
+/** "More stats": two columns of label and value, with the HR zone gauge on the Heart rate cell. */
 @Composable
-private fun DetailsGrid(items: List<Pair<String, String>>) {
+private fun DetailsGrid(items: List<Pair<String, String>>, ride: InRideUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(OrSpacing.xs)) {
         items.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
                 pair.forEach { (label, value) ->
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, style = Label.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
-                        Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
+                    val isHr = label == FloatingMetricId.HeartRate.label && ride.hasHeartRateZones
+                    Column(Modifier.weight(1f)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, style = Label.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
+                            if (isHr && ride.currentHrZone != null) {
+                                HrZonePill(
+                                    zone = ride.currentHrZone,
+                                    containerColor = if (LocalSeeThrough.current) CardColor.copy(alpha = ScrimAlpha) else OrColors.SurfaceRaised,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
+                            }
+                            Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
+                        }
+                        if (isHr && !LocalSeeThrough.current) {
+                            HrZoneGauge(
+                                zone = ride.currentHrZone,
+                                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                                segmentHeight = 4.dp,
+                                gap = 2.dp,
+                            )
+                        }
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -503,6 +534,52 @@ private fun Stat(
                 Spacer(Modifier.width(6.dp))
             }
             Text(label, style = Label.onCard(), color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * Compact-row heart rate stat with the 5-segment gauge tucked inline inside the label row so the
+ * BPM numeral stays aligned on the exact same vertical baseline as Output, Cadence and Resistance.
+ * On see-through cards, keeps the numeral white and adds a solid-backed zone pill beside the unit.
+ */
+@Composable
+private fun CompactHeartRateStat(
+    metric: FloatingMetric,
+    zone: dev.digitalducktape.openride.core.ride.HeartRateZone?,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(metric.value, style = RowValue.onCard(), color = valueColor, maxLines = 1)
+            Spacer(Modifier.width(3.dp))
+            Text(metric.unit, style = Unit_.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.padding(bottom = 4.dp))
+            if (LocalSeeThrough.current && zone != null) {
+                Spacer(Modifier.width(6.dp))
+                HrZonePill(
+                    zone = zone,
+                    containerColor = CardColor.copy(alpha = ScrimAlpha),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!LocalSeeThrough.current) {
+                HrZoneGauge(
+                    zone = zone,
+                    modifier = Modifier.width(48.dp),
+                    segmentHeight = 4.dp,
+                    gap = 2.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                if (LocalSeeThrough.current) metric.label else "HR",
+                style = Label.onCard(),
+                color = OrColors.OnSurfaceMuted,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -571,10 +648,19 @@ private fun Modifier.buttonScrim(): Modifier =
 
 private const val ScrimAlpha = 0.7f
 
-/** Output in its zone's colour, plain text without an FTP; the other numbers plain. */
+/** Output and heart rate in their zone colours on solid cards; other numbers plain. */
 @Composable
-private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color =
-    if (id == FloatingMetricId.Output) outputColor(ride) else OrColors.OnBackground
+private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color = when (id) {
+    FloatingMetricId.Output -> outputColor(ride)
+    FloatingMetricId.HeartRate -> heartRateColor(ride)
+    else -> OrColors.OnBackground
+}
+
+/** Heart rate in its zone's colour, plain text without a max HR (white on a see-through card). */
+@Composable
+private fun heartRateColor(ride: InRideUiState): Color =
+    if (LocalSeeThrough.current) OrColors.OnBackground
+    else ride.currentHrZone?.let { hrZoneColor(it) } ?: OrColors.OnBackground
 
 /** Output in its zone's colour, plain text without an FTP (white on a see-through card). */
 @Composable

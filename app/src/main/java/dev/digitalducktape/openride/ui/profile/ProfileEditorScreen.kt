@@ -5,15 +5,23 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,8 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -35,10 +48,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.files.OpenRideFileProvider
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
+import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
 import dev.digitalducktape.openride.ui.common.ProfileAvatar
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.LocalOrAccent
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
@@ -48,6 +64,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSwatch
 import dev.digitalducktape.openride.ui.designsystem.component.OrTextField
 import dev.digitalducktape.openride.ui.designsystem.component.OrTile
 import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
+import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.riderAccent
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
@@ -124,6 +141,8 @@ fun ProfileEditorRoute(
         onNameChange = viewModel::onNameChange,
         onWeightChange = viewModel::onWeightChange,
         onFtpChange = viewModel::onFtpChange,
+        onBirthYearChange = viewModel::onBirthYearChange,
+        onMaxHrChange = viewModel::onMaxHrChange,
         onTakePhoto = {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
@@ -139,16 +158,20 @@ fun ProfileEditorRoute(
 }
 
 /**
- * The profile form (PRD P0-3), stateless: one page that never scrolls, for the bike's 1280 × 672
- * dp window. The avatar (photo, colour, icon) in a tile on the left, name, weight and FTP in a
+ * The profile form (PRD P0-3), stateless: fits without scrolling on the bike's 1280 × 672 dp
+ * window while the keyboard is closed. The avatar (photo, colour, icon) sits in a tile on the
+ * left; name, paired weight/FTP, paired birth year/max HR, and the 5-zone HR preview sit in a
  * tile on the right.
  *
  * Save and Cancel live in the top bar, not under the fields: the tablet's on-screen keyboard
  * covers the lower half of the screen, so actions below the inputs would be hidden while typing.
+ * The Rider tile scrolls only when the IME opens (`imePadding` + `BringIntoViewRequester`) so the
+ * lower rows stay reachable while typing.
  *
  * The page previews the rider's own colour: the accent (Save, the focused field) follows the
  * avatar colour being picked, as it will across the app once this rider is active.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfileEditorScreen(
     uiState: ProfileEditorUiState,
@@ -157,6 +180,8 @@ fun ProfileEditorScreen(
     onNameChange: (String) -> Unit,
     onWeightChange: (String) -> Unit,
     onFtpChange: (String) -> Unit,
+    onBirthYearChange: (String) -> Unit,
+    onMaxHrChange: (String) -> Unit,
     onTakePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onColorSelected: (Int) -> Unit,
@@ -165,6 +190,10 @@ fun ProfileEditorScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val weightFtpRequester = remember { BringIntoViewRequester() }
+    val hrRequester = remember { BringIntoViewRequester() }
+
     CompositionLocalProvider(LocalOrAccent provides riderAccent(uiState.avatarColor)) {
         Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
             OrTopBar(
@@ -189,37 +218,184 @@ fun ProfileEditorScreen(
                     onEmojiSelected = onEmojiSelected,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
-                OrTile(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    OrEyebrow(text = "Rider", modifier = Modifier.padding(bottom = OrSpacing.md))
-                    OrTextField(
-                        value = uiState.name,
-                        onValueChange = onNameChange,
-                        label = "Name",
-                        error = uiState.nameError,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OrTextField(
-                        value = uiState.weightInput,
-                        onValueChange = onWeightChange,
-                        label = "Weight (${uiState.units.weightUnit}) — optional",
-                        error = uiState.weightError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.sm),
-                    )
-                    OrTextField(
-                        value = uiState.ftpInput,
-                        onValueChange = onFtpChange,
-                        label = "FTP (watts) — optional",
-                        error = uiState.ftpError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.sm),
+                OrTile(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(OrSpacing.lg),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .imePadding()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = OrSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            OrEyebrow(text = "Rider")
+                            Text(
+                                text = "Only name is required.",
+                                style = OrType.Caption,
+                                color = OrColors.OnSurfaceMuted,
+                                maxLines = 1,
+                            )
+                        }
+                        OrTextField(
+                            value = uiState.name,
+                            onValueChange = onNameChange,
+                            label = "Name",
+                            error = uiState.nameError,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = OrSpacing.xs)
+                                .bringIntoViewRequester(weightFtpRequester),
+                            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+                        ) {
+                            OrTextField(
+                                value = uiState.weightInput,
+                                onValueChange = onWeightChange,
+                                label = "Weight (${uiState.units.weightUnit})",
+                                placeholder = ProfileEditorLabels.weightPlaceholder(uiState.units),
+                                supportingText = "Improves calorie estimates.",
+                                error = uiState.weightError,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { weightFtpRequester.bringIntoView() } },
+                            )
+                            OrTextField(
+                                value = uiState.ftpInput,
+                                onValueChange = onFtpChange,
+                                label = "FTP (watts)",
+                                placeholder = "e.g. 200",
+                                supportingText = "Sets your power zones.",
+                                error = uiState.ftpError,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { weightFtpRequester.bringIntoView() } },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = OrSpacing.xs)
+                                .bringIntoViewRequester(hrRequester),
+                            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+                        ) {
+                            OrTextField(
+                                value = uiState.birthYearInput,
+                                onValueChange = onBirthYearChange,
+                                label = "Birth year",
+                                placeholder = "e.g. 1985",
+                                supportingText = "Only used for max HR.",
+                                error = uiState.birthYearError,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { hrRequester.bringIntoView() } },
+                            )
+                            OrTextField(
+                                value = uiState.maxHrInput,
+                                onValueChange = onMaxHrChange,
+                                label = "Max HR (bpm)",
+                                placeholder = ProfileEditorLabels.maxHrPlaceholder(uiState.estimatedMaxHr),
+                                supportingText = "Sets heart rate zones.",
+                                error = uiState.maxHrError,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { hrRequester.bringIntoView() } },
+                            )
+                        }
+                        Text(
+                            text = ProfileEditorLabels.hrZoneHelper(uiState.estimatedMaxHr, uiState.customMaxHr),
+                            style = OrType.Caption,
+                            color = OrColors.OnSurfaceMuted,
+                            minLines = 2,
+                            maxLines = 2,
+                            modifier = Modifier.padding(top = OrSpacing.xs),
+                        )
+                        HrZonePreviewStrip(
+                            ranges = uiState.hrZoneRanges,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = OrSpacing.sm),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Five equal-width preview tiles (Z1..Z5) showing the rider's exact BPM ranges as they type a
+ * birth year or max HR. Always rendered (with muted dashes when unset) so the layout never jumps
+ * when the first number is entered.
+ *
+ * The zone colour sits in a 4 dp top bar; text stays white on [OrColors.SurfaceRaised] to satisfy
+ * WCAG AA (>= 4.5 : 1) for every zone.
+ */
+@Composable
+private fun HrZonePreviewStrip(
+    ranges: List<HeartRateZoneRange>,
+    modifier: Modifier = Modifier,
+) {
+    val byZone = ranges.associateBy { it.zone }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        HeartRateZone.entries.forEach { zone ->
+            val range = byZone[zone]
+            val rangeText = range?.let(ProfileEditorLabels::zoneRangeText) ?: "–"
+            val description = range?.let(ProfileEditorLabels::zoneRangeDescription)
+                ?: "Zone ${zone.number}, not set"
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(OrShapes.Small)
+                    .background(OrColors.SurfaceRaised)
+                    .clearAndSetSemantics { contentDescription = description },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(if (range != null) hrZoneColor(zone) else OrColors.Outline),
+                )
+                Column(
+                    modifier = Modifier.padding(horizontal = OrSpacing.xs, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Z${zone.number}",
+                        style = OrType.Badge,
+                        color = if (range != null) OrColors.OnBackground else OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     Text(
-                        text = "Weight sharpens calorie estimates; FTP sets your power zones.",
-                        style = OrType.Caption,
-                        color = OrColors.OnSurfaceMuted,
-                        modifier = Modifier.padding(top = OrSpacing.sm),
+                        text = rangeText,
+                        style = OrType.Caption.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (range != null) OrColors.OnBackground else OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -312,14 +488,17 @@ private fun ProfileEditorScreenPreview() {
                 name = "Sam",
                 avatarColor = AvatarOptions.colors[1],
                 weightInput = "185",
-                ftpInput = "0",
-                ftpError = "Enter an FTP in watts greater than 0",
+                ftpInput = "210",
+                birthYearInput = "1986",
+                currentYear = 2026,
             ),
             title = "Edit profile",
             cameraError = null,
             onNameChange = {},
             onWeightChange = {},
             onFtpChange = {},
+            onBirthYearChange = {},
+            onMaxHrChange = {},
             onTakePhoto = {},
             onRemovePhoto = {},
             onColorSelected = {},

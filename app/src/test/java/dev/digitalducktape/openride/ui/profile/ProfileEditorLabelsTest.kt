@@ -1,5 +1,8 @@
 package dev.digitalducktape.openride.ui.profile
 
+import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
+import dev.digitalducktape.openride.core.units.UnitSystem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,5 +23,36 @@ class ProfileEditorLabelsTest {
     @Test
     fun `icon swatches are named by their emoji`() {
         assertEquals("Avatar icon 🚴", ProfileEditorLabels.emojiDescription("🚴"))
+    }
+
+    @Test
+    fun `placeholders and HR helper copy follow estimate vs custom override`() {
+        assertEquals("e.g. 165", ProfileEditorLabels.weightPlaceholder(UnitSystem.Imperial))
+        assertEquals("e.g. 75", ProfileEditorLabels.weightPlaceholder(UnitSystem.Metric))
+        assertEquals("e.g. 180", ProfileEditorLabels.maxHrPlaceholder(null))
+        assertEquals("Auto", ProfileEditorLabels.maxHrPlaceholder(174))
+
+        assertEquals(
+            "Add a birth year or max HR to see your heart rate zones.",
+            ProfileEditorLabels.hrZoneHelper(estimatedMaxHr = null, customMaxHr = null),
+        )
+        assertEquals(
+            "Using an estimated max HR of 174 bpm. Enter yours if you know it.",
+            ProfileEditorLabels.hrZoneHelper(estimatedMaxHr = 174, customMaxHr = null),
+        )
+        assertEquals(
+            "Zones based on your max HR of 182 bpm.",
+            ProfileEditorLabels.hrZoneHelper(estimatedMaxHr = 174, customMaxHr = 182),
+        )
+    }
+
+    @Test
+    fun `zone range labels and spoken descriptions format bounded and open-ended zones`() {
+        val z2 = HeartRateZoneRange(HeartRateZone.EASY, minBpm = 105, maxBpm = 121)
+        val z5 = HeartRateZoneRange(HeartRateZone.PEAK, minBpm = 157, maxBpm = null)
+        assertEquals("105–121", ProfileEditorLabels.zoneRangeText(z2))
+        assertEquals("157+", ProfileEditorLabels.zoneRangeText(z5))
+        assertEquals("Zone 2, 105 to 121 bpm", ProfileEditorLabels.zoneRangeDescription(z2))
+        assertEquals("Zone 5, 157 bpm and up", ProfileEditorLabels.zoneRangeDescription(z5))
     }
 }

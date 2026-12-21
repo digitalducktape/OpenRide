@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -154,5 +154,18 @@ val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
             }
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_${table}_uuid` ON `$table` (`uuid`)")
         }
+    }
+}
+
+/**
+ * Heart-rate zones: adds optional [Profile.birthYear] and [Profile.maxHeartRateBpm] plus a
+ * ride-time [Ride.maxHeartRateBpm] snapshot so historical rides keep the max HR they were ridden
+ * with. Additive nullable columns only: pre-existing rows read back `null`.
+ */
+val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE profiles ADD COLUMN birthYear INTEGER")
+        db.execSQL("ALTER TABLE profiles ADD COLUMN maxHeartRateBpm INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN maxHeartRateBpm INTEGER")
     }
 }

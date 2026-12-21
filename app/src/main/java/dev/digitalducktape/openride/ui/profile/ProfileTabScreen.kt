@@ -195,7 +195,7 @@ fun ProfileTabScreen(
             OrSettingsGroup(title = "Rider") {
                 OrSettingsRow(
                     title = "Edit profile",
-                    value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) } ?: "Name, weight, FTP, avatar",
+                    value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) } ?: "Name, weight, FTP, max HR, avatar",
                     onClick = onEditProfile,
                 )
                 OrSettingsDivider()
