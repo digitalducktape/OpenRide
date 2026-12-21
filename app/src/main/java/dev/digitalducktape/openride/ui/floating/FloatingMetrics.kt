@@ -188,7 +188,7 @@ object FloatingMetricsLabels {
     /** "Z3 Tempo", or null without an FTP (or with the sensors down). */
     fun zone(ride: InRideUiState): String? = ride.currentZone?.let { "Z${it.number} ${it.label}" }
 
-    /** "Z3", or null without a max HR (or while HR is disconnected / below Z1). */
+    /** "Z3", or null without a max HR (or while HR is disconnected / non-positive). */
     fun hrZone(ride: InRideUiState): String? = ride.currentHrZone?.let { "Z${it.number}" }
 
     private inline fun live(ride: InRideUiState, value: (InRideUiState) -> String): String =

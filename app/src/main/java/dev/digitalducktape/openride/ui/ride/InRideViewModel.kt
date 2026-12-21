@@ -63,7 +63,7 @@ data class InRideUiState(
     val heartRateConnectionState: ConnectionState = ConnectionState.Unavailable,
     /**
      * Live debounced heart-rate zone (5 zones from [maxHeartRateBpm]), or `null` when max HR is
-     * unset, HR is disconnected, or BPM is below zone 1. Defaults to the immediate zone for direct
+     * unset, HR is disconnected, or BPM is non-positive. Defaults to the immediate zone for direct
      * snapshot construction in previews and tests; [LiveRideFeed] applies the 2 s debounce.
      */
     val currentHrZone: HeartRateZone? = if (heartRateConnectionState == ConnectionState.Connected) {

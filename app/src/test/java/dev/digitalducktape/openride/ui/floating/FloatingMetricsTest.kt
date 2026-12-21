@@ -117,9 +117,11 @@ class FloatingMetricsTest {
     }
 
     @Test
-    fun `the HR zone shows only with a max HR and live BPM in zone`() {
+    fun `the HR zone shows only with a max HR and positive live BPM`() {
         assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 150)))
-        assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 90, maxHr = 200)))
+        assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = null, maxHr = 200)))
+        assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 0, maxHr = 200)))
+        assertEquals("Z1", FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 90, maxHr = 200)))
         assertEquals("Z3", FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 150, maxHr = 200)))
     }
 
