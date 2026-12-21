@@ -286,6 +286,8 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
                 CompactHeartRateStat(
                     metric = metric,
                     zone = hrZone,
+                    bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
+                    maxHeartRateBpm = ride.maxHeartRateBpm,
                     valueColor = metricColor(metric.id, ride),
                 )
             } else {
@@ -549,6 +551,8 @@ private fun Stat(
 private fun CompactHeartRateStat(
     metric: FloatingMetric,
     zone: dev.digitalducktape.openride.core.ride.HeartRateZone?,
+    bpm: Int?,
+    maxHeartRateBpm: Int?,
     valueColor: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -570,6 +574,8 @@ private fun CompactHeartRateStat(
             if (!LocalSeeThrough.current) {
                 HrZoneGauge(
                     zone = zone,
+                    bpm = bpm,
+                    maxHeartRateBpm = maxHeartRateBpm,
                     modifier = Modifier.width(48.dp),
                     segmentHeight = 4.dp,
                     gap = 2.dp,
