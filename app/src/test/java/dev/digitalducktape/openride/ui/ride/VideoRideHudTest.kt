@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -248,5 +249,58 @@ class VideoRideHudTest {
         assertEquals(1, ended)
         assertEquals(1, hidden)
         assertEquals(1, music)
+    }
+
+    @Test
+    fun `VideoMetricsDock taps switch and cycle the live effort graph metric`() {
+        val samples = List(30) { i ->
+            RideSample(
+                rideId = 0L,
+                tSec = i,
+                cadence = 75 + (i % 15),
+                resistance = 40 + (i % 10),
+                power = 150 + i * 3,
+                heartRateBpm = 135 + (i / 2),
+            )
+        }
+        val state = InRideUiState(
+            elapsedSec = 30,
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 48, powerWatts = 237, speedMph = 19.4),
+            aggregates = LiveAggregates(avgCadence = 82, maxCadence = 89, avgPower = 193, maxPower = 237, avgResistance = 44),
+            distanceMiles = 0.2,
+            ftp = 200,
+            heartRateBpm = 149,
+            heartRateConnectionState = ConnectionState.Connected,
+            recentSamples = samples,
+        )
+
+        compose.setContent {
+            OpenRideTheme {
+                VideoMetricsDock(uiState = state)
+            }
+        }
+
+        // Starts on Output with live Power Zone label (237 W at 200 FTP = Z5).
+        compose.onNodeWithText("OUTPUT · Z5").assertIsDisplayed()
+        compose.onNodeWithText("MAX 237").assertIsDisplayed()
+
+        // Tap Cadence cell -> graph switches to Cadence.
+        compose.onNodeWithText("CADENCE · RPM").performClick()
+        compose.onNodeWithText("CADENCE · 2.5M").assertIsDisplayed()
+        compose.onNodeWithText("MAX 89").assertIsDisplayed()
+
+        // Tap graph itself -> cycles to Resistance.
+        compose.onNodeWithContentDescription("Effort graph showing Cadence, tap to switch metric").performClick()
+        compose.onNodeWithText("RESISTANCE · 2.5M").assertIsDisplayed()
+
+        // Tap HR cell -> switches directly to Heart Rate.
+        compose.onNodeWithText("HR · BPM").performClick()
+        compose.onNodeWithText("HR · 2.5M").assertIsDisplayed()
+        compose.onNodeWithText("MAX 149").assertIsDisplayed()
+
+        // Tap graph again -> wraps back to Output.
+        compose.onNodeWithContentDescription("Effort graph showing Heart Rate, tap to switch metric").performClick()
+        compose.onNodeWithText("OUTPUT · Z5").assertIsDisplayed()
     }
 }

@@ -92,6 +92,13 @@ class RideSessionManager(
     private val _liveAggregates = MutableStateFlow(LiveAggregates())
     val liveAggregates: StateFlow<LiveAggregates> = _liveAggregates.asStateFlow()
 
+    private val _recentSamples = MutableStateFlow<List<RideSample>>(emptyList())
+    /**
+     * Bounded rolling window (up to [RECENT_SAMPLE_WINDOW_SEC] 1 Hz samples) of the active ride's
+     * live metrics, backing the real-time effort graph without copying the full session buffer.
+     */
+    val recentSamples: StateFlow<List<RideSample>> = _recentSamples.asStateFlow()
+
     private val _distanceMiles = MutableStateFlow(0.0)
     /**
      * Distance ridden so far, from the bike's speed, one tick at a time while Active (never while
@@ -175,6 +182,7 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        _recentSamples.value = emptyList()
         autoPauseAllowed = true
         resetFreewheelTracking()
 
@@ -354,6 +362,7 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
@@ -396,6 +405,7 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
@@ -422,6 +432,8 @@ class RideSessionManager(
                         heartRateBpm = heartRateBpm.value,
                     ),
                 )
+                val windowStart = (sampleBuffer.size - RECENT_SAMPLE_WINDOW_SEC).coerceAtLeast(0)
+                _recentSamples.value = sampleBuffer.subList(windowStart, sampleBuffer.size).toList()
 
                 sumCadence += metrics.cadenceRpm
                 sumPower += metrics.powerWatts
@@ -497,6 +509,8 @@ class RideSessionManager(
     companion object {
         private const val TAG = "RideSessionManager"
         private const val TICK_INTERVAL_MS = 1000L
+        /** Rolling window length (seconds at 1 Hz) exposed via [recentSamples] for live charts. */
+        const val RECENT_SAMPLE_WINDOW_SEC = 150
         private const val KCAL_PER_KJ = 0.96
         private const val SECONDS_PER_HOUR = 3600.0
     }

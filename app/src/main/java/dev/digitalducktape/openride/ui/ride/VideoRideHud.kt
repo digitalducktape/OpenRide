@@ -29,7 +29,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,6 +161,12 @@ private val VideoElapsedLabelStyle = TextStyle(
 private val VideoMetricValueStyle = TextStyle(
     fontSize = 48.sp,
     lineHeight = 52.sp,
+    fontWeight = FontWeight.Bold,
+    fontFeatureSettings = "tnum",
+)
+private val VideoMetricValueCompactStyle = TextStyle(
+    fontSize = 44.sp,
+    lineHeight = 48.sp,
     fontWeight = FontWeight.Bold,
     fontFeatureSettings = "tnum",
 )
@@ -522,18 +532,41 @@ private fun HudIconButton(
 /**
  * Solid 96 dp bottom telemetry dock for [VideoRideScreen].
  *
- * Sits cleanly beneath the 16:9 class video (0% video obstruction) and consolidates all four
- * primary readings (Cadence, Output, Resistance, Heart Rate) plus Speed / Distance / Total Output
- * into a single 96 dp tier.
+ * Sits cleanly beneath the 16:9 class video (0% video obstruction) and consolidates Cadence,
+ * Output, a rolling 2.5-minute [EffortGraphDockCell], Resistance, optional Heart Rate, and
+ * Speed / Distance / Total Output into a single 96 dp tier. Tapping any primary metric cell
+ * focuses that metric on the graph; tapping the graph cycles through the available metrics.
  */
 @Composable
 fun VideoMetricsDock(
     uiState: InRideUiState,
     modifier: Modifier = Modifier,
+    selectedGraphMetric: EffortGraphMetric? = null,
+    onSelectGraphMetric: ((EffortGraphMetric) -> Unit)? = null,
 ) {
     val live = uiState.sensorsAvailable
     val dash = VideoHudLabels.DASH
     val dividerColor = OrColors.Outline
+    val showHr = VideoHudLabels.showHeartRate(uiState)
+    val dockNotice = VideoHudLabels.dockNotice(uiState)
+
+    var localMetric by rememberSaveable { mutableStateOf(EffortGraphMetric.OUTPUT) }
+    val rawMetric = selectedGraphMetric ?: localMetric
+    val activeMetric = if (rawMetric == EffortGraphMetric.HEART_RATE && !showHr) {
+        EffortGraphMetric.OUTPUT
+    } else {
+        rawMetric
+    }
+    val selectMetric: (EffortGraphMetric) -> Unit = { metric ->
+        localMetric = metric
+        onSelectGraphMetric?.invoke(metric)
+    }
+    val cycleMetric: () -> Unit = {
+        selectMetric(activeMetric.next(includeHeartRate = showHr))
+    }
+
+    val riderAccent = OrColors.Accent
+    val outputIndicatorColor = uiState.currentZone?.let { zoneColor(it) } ?: riderAccent
 
     Row(
         modifier = modifier
@@ -549,21 +582,18 @@ fun VideoMetricsDock(
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .padding(horizontal = OrSpacing.md),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val showHr = VideoHudLabels.showHeartRate(uiState)
-        val dockNotice = VideoHudLabels.dockNotice(uiState)
-        // Horizontal weights match the 1280 dp Bike+ budget: 5 cells when HR is configured/live,
-        // or 4 wider cells when no HR monitor is paired (matching RideMetricsBar PRD P1-4).
-        // During auto-pause, Cadence and Output (both 0) merge into the centered status notice
-        // while live Resistance, HR, and Trip stay fixed in place. When sensors go offline,
-        // Cadence, Output, and Resistance merge together.
+        // Horizontal weights match the 1256 dp usable Bike+ budget (1280 dp - 24 dp padding):
+        // 6 cells with HR (216 | 244 | 196 | 186 | 162 | 252) or 5 wider cells without HR
+        // (244 | 276 | 256 | 212 | 268). During auto-pause, Cadence + Output merge into the
+        // centered notice while the effort graph, Resistance, HR, and Trip stay fixed in place.
         Crossfade(
             targetState = dockNotice,
             animationSpec = tween(150),
             label = "dockNotice",
-            modifier = Modifier.weight(if (showHr) 768f else 900f),
+            modifier = Modifier.weight(if (showHr) 842f else 988f),
         ) { notice ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -584,55 +614,85 @@ fun VideoMetricsDock(
                     notice != null -> {
                         Box(
                             modifier = Modifier
-                                .weight(if (showHr) 528f else 620f)
+                                .weight(if (showHr) 460f else 520f)
                                 .heightIn(min = DockHeight)
                                 .dockCellDivider(enabled = true),
                             contentAlignment = Alignment.Center,
                         ) {
                             VideoStatusNotice(notice = notice)
                         }
+                        EffortGraphDockCell(
+                            metric = activeMetric,
+                            samples = uiState.recentSamples,
+                            currentZone = uiState.currentZone,
+                            ftp = uiState.ftp,
+                            showRightDivider = true,
+                            onClick = cycleMetric,
+                            modifier = Modifier.weight(if (showHr) 196f else 256f),
+                        )
                         PrimaryDockCell(
                             header = "RESISTANCE · %",
                             value = "${uiState.metrics.resistancePercent}",
-                            valueMinWidth = 82.dp,
+                            valueMinWidth = if (showHr) 72.dp else 82.dp,
                             avg = "${uiState.aggregates.avgResistance}",
                             avgTrend = VideoHudLabels.trend(true, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
                             best = null,
                             showRightDivider = true,
-                            modifier = Modifier.weight(if (showHr) 240f else 280f),
+                            compact = showHr,
+                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.RESISTANCE) OrColors.Warning else null,
+                            onClick = { selectMetric(EffortGraphMetric.RESISTANCE) },
+                            modifier = Modifier.weight(if (showHr) 186f else 212f),
                         )
                     }
                     else -> {
                         PrimaryDockCell(
                             header = "CADENCE · RPM",
                             value = if (live) "${uiState.metrics.cadenceRpm}" else dash,
-                            valueMinWidth = 82.dp,
+                            valueMinWidth = if (showHr) 72.dp else 82.dp,
                             avg = "${uiState.aggregates.avgCadence}",
                             avgTrend = VideoHudLabels.trend(live, uiState.metrics.cadenceRpm, uiState.aggregates.avgCadence),
                             best = "${uiState.aggregates.maxCadence}",
                             showRightDivider = true,
-                            modifier = Modifier.weight(if (showHr) 248f else 290f),
+                            compact = showHr,
+                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.CADENCE) OrColors.Success else null,
+                            onClick = { selectMetric(EffortGraphMetric.CADENCE) },
+                            modifier = Modifier.weight(if (showHr) 216f else 244f),
                         )
                         PrimaryDockCell(
                             header = "OUTPUT · WATTS",
                             value = if (live) "${uiState.metrics.powerWatts}" else dash,
-                            valueMinWidth = 108.dp,
+                            valueMinWidth = if (showHr) 96.dp else 108.dp,
                             valueColor = uiState.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground,
                             avg = "${uiState.aggregates.avgPower}",
                             avgTrend = VideoHudLabels.trend(live, uiState.metrics.powerWatts, uiState.aggregates.avgPower),
                             best = "${uiState.aggregates.maxPower}",
                             showRightDivider = true,
-                            modifier = Modifier.weight(if (showHr) 280f else 330f),
+                            compact = showHr,
+                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.OUTPUT) outputIndicatorColor else null,
+                            onClick = { selectMetric(EffortGraphMetric.OUTPUT) },
+                            modifier = Modifier.weight(if (showHr) 244f else 276f),
+                        )
+                        EffortGraphDockCell(
+                            metric = activeMetric,
+                            samples = uiState.recentSamples,
+                            currentZone = uiState.currentZone,
+                            ftp = uiState.ftp,
+                            showRightDivider = true,
+                            onClick = cycleMetric,
+                            modifier = Modifier.weight(if (showHr) 196f else 256f),
                         )
                         PrimaryDockCell(
                             header = "RESISTANCE · %",
                             value = if (live) "${uiState.metrics.resistancePercent}" else dash,
-                            valueMinWidth = 82.dp,
+                            valueMinWidth = if (showHr) 72.dp else 82.dp,
                             avg = "${uiState.aggregates.avgResistance}",
                             avgTrend = VideoHudLabels.trend(live, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
                             best = null,
                             showRightDivider = true,
-                            modifier = Modifier.weight(if (showHr) 240f else 280f),
+                            compact = showHr,
+                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.RESISTANCE) OrColors.Warning else null,
+                            onClick = { selectMetric(EffortGraphMetric.RESISTANCE) },
+                            modifier = Modifier.weight(if (showHr) 186f else 212f),
                         )
                     }
                 }
@@ -642,12 +702,16 @@ fun VideoMetricsDock(
             HeartRateDockCell(
                 display = VideoHudLabels.heartRate(uiState),
                 showRightDivider = true,
-                modifier = Modifier.weight(200f),
+                compact = true,
+                selectedIndicatorColor = if (activeMetric == EffortGraphMetric.HEART_RATE) LiveHeartColor else null,
+                onClick = { selectMetric(EffortGraphMetric.HEART_RATE) },
+                modifier = Modifier.weight(162f),
             )
         }
         TripDockCell(
             uiState = uiState,
-            modifier = Modifier.weight(if (showHr) 280f else 348f),
+            compact = showHr,
+            modifier = Modifier.weight(if (showHr) 252f else 268f),
         )
     }
 }
@@ -663,28 +727,39 @@ private fun PrimaryDockCell(
     showRightDivider: Boolean,
     modifier: Modifier = Modifier,
     valueColor: Color = OrColors.OnBackground,
+    compact: Boolean = false,
+    selectedIndicatorColor: Color? = null,
+    onClick: (() -> Unit)? = null,
 ) {
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
     Column(
         modifier = modifier
+            .heightIn(min = DockHeight)
             .dockCellDivider(showRightDivider)
-            .padding(horizontal = 12.dp, vertical = OrSpacing.sm),
+            .dockSelectionBar(selectedIndicatorColor)
+            .then(clickMod)
+            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = OrSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs, Alignment.CenterVertically),
     ) {
         Text(
             text = header,
             style = VideoHeaderStyle,
-            color = OrColors.OnSurfaceMuted,
+            color = if (selectedIndicatorColor != null) OrColors.OnBackground else OrColors.OnSurfaceMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else OrSpacing.md),
         ) {
             Text(
                 text = value,
-                style = VideoMetricValueStyle,
+                style = if (compact) VideoMetricValueCompactStyle else VideoMetricValueStyle,
                 color = valueColor,
                 textAlign = TextAlign.End,
                 maxLines = 1,
@@ -743,13 +818,16 @@ private fun AvgBestLine(
 }
 
 /** Bright coral-red heart icon (6.3:1 on Surface #181C22, WCAG AA compliant and distinct from Danger). */
-private val LiveHeartColor = Color(0xFFFF5A6E)
+internal val LiveHeartColor = Color(0xFFFF5A6E)
 
 @Composable
 private fun HeartRateDockCell(
     display: VideoHrDisplay,
     showRightDivider: Boolean,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    selectedIndicatorColor: Color? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val heartIcon = when (display) {
         VideoHrDisplay.Off -> OrIcons.HeartOutline
@@ -795,12 +873,21 @@ private fun HeartRateDockCell(
         else -> OrColors.OnSurfaceMuted
     }
 
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
+
     Column(
         modifier = modifier
+            .heightIn(min = DockHeight)
             .dockCellDivider(showRightDivider)
-            .padding(horizontal = 12.dp, vertical = OrSpacing.sm),
+            .dockSelectionBar(selectedIndicatorColor)
+            .then(clickMod)
+            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = OrSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs, Alignment.CenterVertically),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -821,7 +908,7 @@ private fun HeartRateDockCell(
             Text(
                 text = "HR · BPM",
                 style = VideoHeaderStyle,
-                color = OrColors.OnSurfaceMuted,
+                color = if (selectedIndicatorColor != null) OrColors.OnBackground else OrColors.OnSurfaceMuted,
                 maxLines = 1,
             )
         }
@@ -831,10 +918,10 @@ private fun HeartRateDockCell(
         ) {
             Text(
                 text = mainText,
-                style = if (display == VideoHrDisplay.Off) {
-                    VideoMetricValueStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium)
-                } else {
-                    VideoMetricValueStyle
+                style = when {
+                    display == VideoHrDisplay.Off -> VideoMetricValueStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium)
+                    compact -> VideoMetricValueCompactStyle
+                    else -> VideoMetricValueStyle
                 },
                 color = mainColor,
                 maxLines = 1,
@@ -855,6 +942,7 @@ private fun HeartRateDockCell(
 private fun TripDockCell(
     uiState: InRideUiState,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val live = uiState.sensorsAvailable
     val dash = VideoHudLabels.DASH
@@ -864,7 +952,7 @@ private fun TripDockCell(
 
     Box(
         modifier = modifier
-            .padding(horizontal = 12.dp, vertical = OrSpacing.sm),
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = OrSpacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -916,7 +1004,7 @@ private fun TripRow(
     }
 }
 
-private fun Modifier.dockCellDivider(enabled: Boolean): Modifier =
+internal fun Modifier.dockCellDivider(enabled: Boolean): Modifier =
     if (!enabled) {
         this
     } else {
@@ -927,6 +1015,22 @@ private fun Modifier.dockCellDivider(enabled: Boolean): Modifier =
                 start = Offset(size.width - 0.5.dp.toPx(), inset),
                 end = Offset(size.width - 0.5.dp.toPx(), size.height - inset),
                 strokeWidth = 1.dp.toPx(),
+            )
+        }
+    }
+
+private fun Modifier.dockSelectionBar(color: Color?): Modifier =
+    if (color == null) {
+        this
+    } else {
+        drawBehind {
+            val inset = 14.dp.toPx()
+            val barHeight = 3.dp.toPx()
+            drawLine(
+                color = color,
+                start = Offset(inset, size.height - barHeight / 2f),
+                end = Offset(size.width - inset, size.height - barHeight / 2f),
+                strokeWidth = barHeight,
             )
         }
     }
