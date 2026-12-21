@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -204,6 +205,18 @@ private fun OutputHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
                 text = "Set an FTP in your profile to see power zones",
                 style = OrType.Body,
                 color = OrColors.OnSurfaceMuted,
+            )
+        }
+        if (uiState.ftp != null && uiState.ftp > 0) {
+            PowerZoneGauge(
+                zone = if (uiState.sensorsAvailable) zone else null,
+                powerWatts = if (uiState.sensorsAvailable) uiState.metrics.powerWatts else null,
+                ftpWatts = uiState.ftp,
+                modifier = Modifier
+                    .padding(top = OrSpacing.sm + OrSpacing.xs)
+                    .width(280.dp),
+                segmentHeight = 8.dp,
+                gap = 4.dp,
             )
         }
     }
