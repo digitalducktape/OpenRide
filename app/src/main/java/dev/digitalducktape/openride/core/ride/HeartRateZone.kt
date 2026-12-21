@@ -13,13 +13,11 @@ import kotlinx.coroutines.flow.transformLatest
 
 /**
  * Standard 5-zone heart-rate model expressed as integer percentages of max heart rate:
- * - Z1 Recovery: 50% to <60%
+ * - Z1 Recovery: <60% (rest / warm-up up to Z2, so riders are always in a zone once live HR flows)
  * - Z2 Easy: 60% to <70%
  * - Z3 Aerobic: 70% to <80%
  * - Z4 Hard: 80% to <90%
  * - Z5 Peak: >=90% (values above 100% remain in Z5)
- *
- * Readings below 50% of max HR sit outside all five zones (`null`).
  *
  * Kept decoupled from [PowerZone] so heart-rate and power zone scales evolve independently.
  */
@@ -29,15 +27,15 @@ enum class HeartRateZone(
     val minPercent: Int,
     val maxPercent: Int?,
 ) {
-    RECOVERY(1, "Recovery", 50, 60),
+    RECOVERY(1, "Recovery", 0, 60),
     EASY(2, "Easy", 60, 70),
     AEROBIC(3, "Aerobic", 70, 80),
     HARD(4, "Hard", 80, 90),
     PEAK(5, "Peak", 90, null),
     ;
 
-    /** Lowest whole BPM that falls inside this zone for [maxHeartRateBpm]. */
-    fun minBpm(maxHeartRateBpm: Int): Int = ceilPercent(maxHeartRateBpm, minPercent)
+    /** Lowest whole BPM that falls inside this zone for [maxHeartRateBpm] (`0` for open-bottom [RECOVERY]). */
+    fun minBpm(maxHeartRateBpm: Int): Int = if (minPercent == 0) 0 else ceilPercent(maxHeartRateBpm, minPercent)
 
     /** Highest whole BPM that falls inside this zone for [maxHeartRateBpm], or `null` for [PEAK]. */
     fun maxBpm(maxHeartRateBpm: Int): Int? = upperBoundaryBpm(maxHeartRateBpm)?.minus(1)
@@ -48,28 +46,33 @@ enum class HeartRateZone(
     companion object {
         /**
          * Returns the zone [bpm] falls into for [maxHeartRateBpm], or `null` when either input is
-         * absent/non-positive or [bpm] is below 50% of [maxHeartRateBpm]. Uses integer arithmetic
-         * (`bpm * 100` vs `maxHeartRateBpm * percent`) to avoid floating-point boundary drift.
+         * absent/non-positive. Uses integer arithmetic (`bpm * 100` vs `maxHeartRateBpm * percent`)
+         * to avoid floating-point boundary drift.
          */
         fun forBpm(bpm: Int?, maxHeartRateBpm: Int?): HeartRateZone? {
             if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return null
             val scaledBpm = bpm.toLong() * 100L
             val max = maxHeartRateBpm.toLong()
-            if (scaledBpm < max * RECOVERY.minPercent) return null
             return entries.firstOrNull { zone ->
                 zone.maxPercent == null || scaledBpm < max * zone.maxPercent
             } ?: PEAK
         }
 
         /**
-         * Normalised `0f..1f` position across the 5-zone gauge (`50%..100%` of [maxHeartRateBpm],
-         * where each 10% band maps to one fifth of the track). Values below 50% clamp to `0f` and
-         * values at or above 100% clamp to `1f`. Returns `null` when either input is missing.
+         * Normalised `0f..1f` position across the 5-zone gauge:
+         * - Segment 1 (`0.0..0.2`): `35%..60%` of [maxHeartRateBpm] so warm-up HR glides smoothly
+         *   from resting (~60 bpm) up to Z2 without sitting pinned at zero.
+         * - Segments 2..5 (`0.2..1.0`): `60%..100%` linearly (each 10% band = one fifth of the track).
+         * Values below 35% clamp to `0f` and values at or above 100% clamp to `1f`.
          */
         fun positionInGauge(bpm: Int?, maxHeartRateBpm: Int?): Float? {
             if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return null
             val pct = bpm.toFloat() / maxHeartRateBpm.toFloat()
-            return ((pct - 0.50f) / 0.50f).coerceIn(0f, 1f)
+            return if (pct < 0.60f) {
+                (((pct - 0.35f) / 0.25f).coerceIn(0f, 1f)) * 0.2f
+            } else {
+                0.2f + (((pct - 0.60f) / 0.40f).coerceIn(0f, 1f)) * 0.8f
+            }
         }
 
         /** True when live [bpm] has reached or exceeded 100% of [maxHeartRateBpm] (pegged at max). */

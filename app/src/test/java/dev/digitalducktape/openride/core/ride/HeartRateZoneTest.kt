@@ -28,10 +28,10 @@ class HeartRateZoneTest {
     }
 
     @Test
-    fun `forBpm maps exact integer percentage boundaries including below 50 pct and above 100 pct`() {
+    fun `forBpm maps exact integer percentage boundaries from rest through above 100 pct`() {
         val maxHr = 200
-        assertNull(HeartRateZone.forBpm(99, maxHr))                      // < 50%
-        assertEquals(HeartRateZone.RECOVERY, HeartRateZone.forBpm(100, maxHr)) // 50%
+        assertEquals(HeartRateZone.RECOVERY, HeartRateZone.forBpm(65, maxHr))  // resting / warm-up
+        assertEquals(HeartRateZone.RECOVERY, HeartRateZone.forBpm(99, maxHr))  // < 60%
         assertEquals(HeartRateZone.RECOVERY, HeartRateZone.forBpm(119, maxHr)) // < 60%
         assertEquals(HeartRateZone.EASY, HeartRateZone.forBpm(120, maxHr))     // 60%
         assertEquals(HeartRateZone.EASY, HeartRateZone.forBpm(139, maxHr))     // < 70%
@@ -49,10 +49,13 @@ class HeartRateZoneTest {
         for (maxHr in listOf(155, 174, 180, 185, 193, 200)) {
             val ranges = HeartRateZones.rangesFor(maxHr)
             assertEquals(5, ranges.size)
-            assertNull("just below Z1 for $maxHr", HeartRateZone.forBpm(ranges.first().minBpm - 1, maxHr))
+            assertEquals(0, ranges.first().minBpm)
+            assertEquals(HeartRateZone.RECOVERY, HeartRateZone.forBpm(1, maxHr))
             for (i in ranges.indices) {
                 val range = ranges[i]
-                assertEquals(range.zone, HeartRateZone.forBpm(range.minBpm, maxHr))
+                if (range.minBpm > 0) {
+                    assertEquals(range.zone, HeartRateZone.forBpm(range.minBpm, maxHr))
+                }
                 val hi = range.maxBpm
                 if (hi != null) {
                     assertTrue(hi >= range.minBpm)
@@ -120,8 +123,8 @@ class HeartRateZoneTest {
         val summary = HeartRateZones.summarize(samples, maxHr)!!
         assertEquals(maxHr, summary.maxHeartRateBpm)
         assertEquals(7, summary.totalHrSec)
-        assertEquals(1, summary.belowZone1Sec)
-        assertEquals(1, summary.secondsIn(HeartRateZone.RECOVERY))
+        assertEquals(0, summary.belowZone1Sec)
+        assertEquals(2, summary.secondsIn(HeartRateZone.RECOVERY))
         assertEquals(1, summary.secondsIn(HeartRateZone.EASY))
         assertEquals(2, summary.secondsIn(HeartRateZone.AEROBIC))
         assertEquals(1, summary.secondsIn(HeartRateZone.HARD))
@@ -176,7 +179,7 @@ class HeartRateZoneTest {
         runCurrent()
         assertEquals(HeartRateZone.HARD, emitted.last())
 
-        // Dropping below Z1 while still connected debounces (2s), and re-entering Z1 also debounces.
+        // Dropping into Z1 while still connected debounces (2s), and climbing back also debounces.
         input.value = HrZoneInput(bpm = 85, connected = true, maxHeartRateBpm = 200)
         advanceTimeBy(1_500L)
         runCurrent()
@@ -184,28 +187,30 @@ class HeartRateZoneTest {
 
         advanceTimeBy(500L)
         runCurrent()
-        assertNull(emitted.last())
+        assertEquals(HeartRateZone.RECOVERY, emitted.last())
 
-        input.value = HrZoneInput(bpm = 105, connected = true, maxHeartRateBpm = 200)
+        input.value = HrZoneInput(bpm = 125, connected = true, maxHeartRateBpm = 200)
         advanceTimeBy(1_500L)
         runCurrent()
-        assertNull(emitted.last())
+        assertEquals(HeartRateZone.RECOVERY, emitted.last())
 
         advanceTimeBy(500L)
         runCurrent()
-        assertEquals(HeartRateZone.RECOVERY, emitted.last())
+        assertEquals(HeartRateZone.EASY, emitted.last())
     }
 
     @Test
-    fun `positionInGauge maps 50 to 100 percent linearly and detects pegged max HR`() {
+    fun `positionInGauge maps 35 to 60 pct across Z1, 60 to 100 pct across Z2-Z5, and detects pegged max HR`() {
         assertNull(HeartRateZone.positionInGauge(null, 200))
         assertNull(HeartRateZone.positionInGauge(150, null))
-        assertEquals(0f, HeartRateZone.positionInGauge(90, 200)!!, 0.001f)
-        assertEquals(0f, HeartRateZone.positionInGauge(100, 200)!!, 0.001f)
-        assertEquals(0.5f, HeartRateZone.positionInGauge(150, 200)!!, 0.001f)
-        assertEquals(0.9f, HeartRateZone.positionInGauge(190, 200)!!, 0.001f)
-        assertEquals(1f, HeartRateZone.positionInGauge(200, 200)!!, 0.001f)
-        assertEquals(1f, HeartRateZone.positionInGauge(212, 200)!!, 0.001f)
+        assertEquals(0f, HeartRateZone.positionInGauge(60, 200)!!, 0.001f)    // < 35% clamps to 0
+        assertEquals(0f, HeartRateZone.positionInGauge(70, 200)!!, 0.001f)    // 35% -> left edge of Z1
+        assertEquals(0.1f, HeartRateZone.positionInGauge(95, 200)!!, 0.001f)  // 47.5% -> mid Z1
+        assertEquals(0.2f, HeartRateZone.positionInGauge(120, 200)!!, 0.001f) // 60% -> Z2 start
+        assertEquals(0.5f, HeartRateZone.positionInGauge(150, 200)!!, 0.001f) // 75% -> mid Z3
+        assertEquals(0.8f, HeartRateZone.positionInGauge(180, 200)!!, 0.001f) // 90% -> Z5 start
+        assertEquals(1f, HeartRateZone.positionInGauge(200, 200)!!, 0.001f)   // 100% -> pegged
+        assertEquals(1f, HeartRateZone.positionInGauge(212, 200)!!, 0.001f)   // >100% -> pegged
 
         assertFalse(HeartRateZone.isPeggedAtMax(199, 200))
         assertTrue(HeartRateZone.isPeggedAtMax(200, 200))

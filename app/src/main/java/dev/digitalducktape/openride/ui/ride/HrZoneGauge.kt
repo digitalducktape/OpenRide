@@ -51,8 +51,9 @@ internal val PeakHotAccent = Color(0xFFFFE29A)
  * - When [bpm] and [maxHeartRateBpm] are provided, a crisp 3 dp white vertical marker (with a
  *   1 dp dark outline) slides continuously inside the active zone to show exact in-zone position
  *   (or parks at the far left below Z1).
- * - When HR is pegged at or above 100% of [maxHeartRateBpm], segment 5 thickens and pulses with
- *   flat-Canvas overdrive sparks at the right end. No animation loop runs during normal riding
+ * - In Zone 5 (90% to 100% of [maxHeartRateBpm]), segment 5 smoothly grows taller and warms up
+ *   as HR approaches max; once pegged at or above 100%, it pulses at full height with flat-Canvas
+ *   overdrive sparks at the right end. No animation loop runs during normal riding
  *   (docs/MAIN_UI_REFRESH.md §0 rule 4).
  */
 @Composable
@@ -93,7 +94,7 @@ fun HrZoneGauge(
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
         else -> "Heart rate below zone 1"
     }
-    val canvasHeight = segmentHeight + 6.dp
+    val canvasHeight = segmentHeight + 8.dp
 
     Canvas(
         modifier = modifier
@@ -105,23 +106,26 @@ fun HrZoneGauge(
         val totalGap = gapPx * (count - 1)
         val segWidth = ((size.width - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
-        val baseTop = (size.height - baseBarHeight) / 2f
         val cornerPx = 2.dp.toPx()
         val pulse = peggedPulse.value
+        val z5Ramp = if (hasLiveSignal) ((animatedPos - 0.8f) / 0.2f).coerceIn(0f, 1f) else 0f
+        val maxGrowPx = baseBarHeight * 0.65f
 
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
             val isActive = i == activeIndex
-            val isPeggedSeg = pegged && i == count - 1
-            val segHeight = if (isPeggedSeg) {
-                baseBarHeight + 3.dp.toPx() * (0.65f + 0.35f * pulse)
-            } else {
-                baseBarHeight
+            val isZ5Seg = i == count - 1
+            val isPeggedSeg = pegged && isZ5Seg
+            val segHeight = when {
+                isPeggedSeg -> baseBarHeight + maxGrowPx + 1.5.dp.toPx() * pulse
+                isZ5Seg && z5Ramp > 0f -> baseBarHeight + maxGrowPx * z5Ramp
+                else -> baseBarHeight
             }
             val segTop = (size.height - segHeight) / 2f
             val baseColor = OrHeartRateZoneColors[i]
             val segColor = when {
-                isPeggedSeg -> lerp(baseColor, PeakHotAccent, 0.32f * pulse)
+                isPeggedSeg -> lerp(baseColor, PeakHotAccent, 0.38f * pulse)
+                isZ5Seg && isActive && z5Ramp > 0f -> lerp(baseColor, PeakHotAccent, 0.14f * z5Ramp)
                 !hasLiveSignal && activeIndex == null -> inactiveColor
                 isActive -> baseColor
                 else -> baseColor.copy(alpha = 0.32f)
@@ -139,11 +143,11 @@ fun HrZoneGauge(
             val segIdx = if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
             val markerW = if (pegged) (3.5.dp + 0.8.dp * pulse).toPx() else 3.dp.toPx()
-            val markerH = if (pegged) {
-                (baseBarHeight + 5.dp.toPx() + 1.5.dp.toPx() * pulse).coerceAtMost(size.height)
-            } else {
-                (baseBarHeight + 4.dp.toPx()).coerceAtMost(size.height)
-            }
+            val markerH = (
+                baseBarHeight + 4.dp.toPx() +
+                    (2.dp.toPx() * z5Ramp) +
+                    if (pegged) 1.5.dp.toPx() * pulse else 0f
+                ).coerceAtMost(size.height)
             val outlinePx = 1.dp.toPx()
             val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
             val centerX = rawX.coerceIn(markerW / 2f + outlinePx, size.width - markerW / 2f - outlinePx)

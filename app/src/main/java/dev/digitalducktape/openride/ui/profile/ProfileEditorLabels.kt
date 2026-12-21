@@ -30,12 +30,17 @@ object ProfileEditorLabels {
         else -> "Add a birth year or max HR to see your heart rate zones."
     }
 
-    /** Compact BPM range label inside one zone preview tile ("87–104" or "157+"). */
-    fun zoneRangeText(range: HeartRateZoneRange): String =
-        if (range.maxBpm != null) "${range.minBpm}–${range.maxBpm}" else "${range.minBpm}+"
+    /** Compact BPM range label inside one zone preview tile ("<105", "105–121", or "157+"). */
+    fun zoneRangeText(range: HeartRateZoneRange): String = when {
+        range.maxBpm == null -> "${range.minBpm}+"
+        range.minBpm <= 0 -> "<${range.maxBpm + 1}"
+        else -> "${range.minBpm}–${range.maxBpm}"
+    }
 
     /** Spoken description for one zone preview tile. */
-    fun zoneRangeDescription(range: HeartRateZoneRange): String =
-        if (range.maxBpm != null) "Zone ${range.zone.number}, ${range.minBpm} to ${range.maxBpm} bpm"
-        else "Zone ${range.zone.number}, ${range.minBpm} bpm and up"
+    fun zoneRangeDescription(range: HeartRateZoneRange): String = when {
+        range.maxBpm == null -> "Zone ${range.zone.number}, ${range.minBpm} bpm and up"
+        range.minBpm <= 0 -> "Zone ${range.zone.number}, up to ${range.maxBpm} bpm"
+        else -> "Zone ${range.zone.number}, ${range.minBpm} to ${range.maxBpm} bpm"
+    }
 }

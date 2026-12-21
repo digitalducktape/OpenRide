@@ -47,11 +47,14 @@ class ProfileEditorLabelsTest {
     }
 
     @Test
-    fun `zone range labels and spoken descriptions format bounded and open-ended zones`() {
+    fun `zone range labels and spoken descriptions format open-bottom, bounded, and open-ended zones`() {
+        val z1 = HeartRateZoneRange(HeartRateZone.RECOVERY, minBpm = 0, maxBpm = 104)
         val z2 = HeartRateZoneRange(HeartRateZone.EASY, minBpm = 105, maxBpm = 121)
         val z5 = HeartRateZoneRange(HeartRateZone.PEAK, minBpm = 157, maxBpm = null)
+        assertEquals("<105", ProfileEditorLabels.zoneRangeText(z1))
         assertEquals("105–121", ProfileEditorLabels.zoneRangeText(z2))
         assertEquals("157+", ProfileEditorLabels.zoneRangeText(z5))
+        assertEquals("Zone 1, up to 104 bpm", ProfileEditorLabels.zoneRangeDescription(z1))
         assertEquals("Zone 2, 105 to 121 bpm", ProfileEditorLabels.zoneRangeDescription(z2))
         assertEquals("Zone 5, 157 bpm and up", ProfileEditorLabels.zoneRangeDescription(z5))
     }
