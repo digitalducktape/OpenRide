@@ -53,9 +53,9 @@ enum class HeartRateZone(
             if (bpm == null || bpm <= 0 || maxHeartRateBpm == null || maxHeartRateBpm <= 0) return null
             val scaledBpm = bpm.toLong() * 100L
             val max = maxHeartRateBpm.toLong()
-            return entries.firstOrNull { zone ->
+            return entries.first { zone ->
                 zone.maxPercent == null || scaledBpm < max * zone.maxPercent
-            } ?: PEAK
+            }
         }
 
         /**
@@ -95,7 +95,6 @@ data class HeartRateZoneRange(
 data class HeartRateZoneSummary(
     val maxHeartRateBpm: Int,
     val secondsByZone: Map<HeartRateZone, Int>,
-    val belowZone1Sec: Int,
     val totalHrSec: Int,
 ) {
     fun secondsIn(zone: HeartRateZone): Int = secondsByZone[zone] ?: 0
@@ -164,25 +163,19 @@ object HeartRateZones {
     fun summarize(samples: List<RideSample>, maxHeartRateBpm: Int?): HeartRateZoneSummary? {
         if (maxHeartRateBpm == null || maxHeartRateBpm <= 0) return null
         val counts = HeartRateZone.entries.associateWith { 0 }.toMutableMap()
-        var belowZone1 = 0
         var total = 0
         val seenTimestamps = HashSet<Int>(samples.size)
         for (sample in samples) {
             val bpm = sample.heartRateBpm ?: continue
             if (bpm <= 0 || !seenTimestamps.add(sample.tSec)) continue
             total++
-            val zone = HeartRateZone.forBpm(bpm, maxHeartRateBpm)
-            if (zone != null) {
-                counts[zone] = (counts[zone] ?: 0) + 1
-            } else {
-                belowZone1++
-            }
+            val zone = HeartRateZone.forBpm(bpm, maxHeartRateBpm) ?: continue
+            counts[zone] = (counts[zone] ?: 0) + 1
         }
         if (total == 0) return null
         return HeartRateZoneSummary(
             maxHeartRateBpm = maxHeartRateBpm,
             secondsByZone = counts,
-            belowZone1Sec = belowZone1,
             totalHrSec = total,
         )
     }

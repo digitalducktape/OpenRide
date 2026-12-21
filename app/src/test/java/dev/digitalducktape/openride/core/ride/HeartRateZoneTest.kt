@@ -123,7 +123,6 @@ class HeartRateZoneTest {
         val summary = HeartRateZones.summarize(samples, maxHr)!!
         assertEquals(maxHr, summary.maxHeartRateBpm)
         assertEquals(7, summary.totalHrSec)
-        assertEquals(0, summary.belowZone1Sec)
         assertEquals(2, summary.secondsIn(HeartRateZone.RECOVERY))
         assertEquals(1, summary.secondsIn(HeartRateZone.EASY))
         assertEquals(2, summary.secondsIn(HeartRateZone.AEROBIC))

@@ -241,13 +241,7 @@ private fun HrTimeInZoneStrip(
     summary: HeartRateZoneSummary,
     modifier: Modifier = Modifier,
 ) {
-    val belowColor = OrColors.Outline
-    val subtitle = buildString {
-        append("Max HR ${summary.maxHeartRateBpm} bpm")
-        if (summary.belowZone1Sec > 0) {
-            append(" · ${TimeFormat.elapsed(summary.belowZone1Sec)} below Z1")
-        }
-    }
+    val subtitle = "Max HR ${summary.maxHeartRateBpm} bpm"
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
         Row(
@@ -272,11 +266,6 @@ private fun HrTimeInZoneStrip(
         ) {
             val total = summary.totalHrSec.coerceAtLeast(1).toFloat()
             var x = 0f
-            if (summary.belowZone1Sec > 0) {
-                val w = size.width * (summary.belowZone1Sec / total)
-                drawRect(belowColor, topLeft = Offset(x, 0f), size = Size(w, size.height))
-                x += w
-            }
             HeartRateZone.entries.forEach { zone ->
                 val sec = summary.secondsIn(zone)
                 if (sec > 0) {

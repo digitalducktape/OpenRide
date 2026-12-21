@@ -168,8 +168,8 @@ fun ProfileEditorRoute(
  *
  * Save and Cancel live in the top bar, not under the fields: the tablet's on-screen keyboard
  * covers the lower half of the screen, so actions below the inputs would be hidden while typing.
- * The Rider tile scrolls only when the IME opens (`imePadding` + `BringIntoViewRequester`) so the
- * lower rows stay reachable while typing.
+ * On Android 10 fullscreen immersive tablets where IME content insets are omitted, the Rider tile
+ * reserves focus-driven bottom clearance and scrolls the active row cleanly above the keyboard.
  *
  * The page previews the rider's own colour: the accent (Save, the focused field) follows the
  * avatar colour being picked, as it will across the app once this rider is active.
@@ -195,15 +195,20 @@ fun ProfileEditorScreen(
     val scrollState = rememberScrollState()
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
-    // -1 = no field focused; 0 = Name, 1 = Weight/FTP, 2 = Birth year/Max HR.
-    var focusedRow by remember { mutableIntStateOf(-1) }
+    // -1 = no field focused; 0 = Name, 1 = Weight, 2 = FTP, 3 = Birth year, 4 = Max HR.
+    var focusedField by remember { mutableIntStateOf(-1) }
+    val focusedRow = when (focusedField) {
+        0 -> 0
+        1, 2 -> 1
+        3, 4 -> 2
+        else -> -1
+    }
     val imeBottomDp = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     // Peloton tablets on Android 10 (API 29) run fullscreen immersive sticky, so Android omits
-    // IME content insets even with adjustResize. Reserve keyboard clearance whenever an input
-    // has focus so the Rider panel can always scroll cleanly above the ~290 dp on-screen keyboard.
-    val keyboardClearance = if (imeBottomDp > 0.dp) {
-        imeBottomDp
-    } else if (focusedRow >= 0) {
+    // IME content insets even with adjustResize. When the platform already reports IME insets
+    // (window resized by adjustResize), add nothing extra; only reserve fallback clearance when
+    // insets are zero and a field has focus so the Rider panel scrolls above the ~290 dp keyboard.
+    val keyboardClearance = if (imeBottomDp == 0.dp && focusedRow >= 0) {
         PelotonKeyboardClearance
     } else {
         0.dp
@@ -213,6 +218,14 @@ fun ProfileEditorScreen(
         if (focusedRow < 0 || scrollState.maxValue <= 0) return@LaunchedEffect
         val target = if (focusedRow >= 2) scrollState.maxValue else 0
         scrollState.animateScrollTo(target)
+    }
+
+    fun Modifier.trackFieldFocus(fieldId: Int): Modifier = onFocusChanged { state ->
+        if (state.isFocused) {
+            focusedField = fieldId
+        } else if (focusedField == fieldId) {
+            focusedField = -1
+        }
     }
 
     CompositionLocalProvider(LocalOrAccent provides riderAccent(uiState.avatarColor)) {
@@ -273,7 +286,7 @@ fun ProfileEditorScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onFocusChanged { if (it.isFocused) focusedRow = 0 },
+                                .trackFieldFocus(0),
                         )
                         Row(
                             modifier = Modifier
@@ -291,7 +304,7 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusChanged { if (it.isFocused) focusedRow = 1 },
+                                    .trackFieldFocus(1),
                             )
                             OrTextField(
                                 value = uiState.ftpInput,
@@ -303,7 +316,7 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusChanged { if (it.isFocused) focusedRow = 1 },
+                                    .trackFieldFocus(2),
                             )
                         }
                         Row(
@@ -322,7 +335,7 @@ fun ProfileEditorScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusChanged { if (it.isFocused) focusedRow = 2 },
+                                    .trackFieldFocus(3),
                             )
                             OrTextField(
                                 value = uiState.maxHrInput,
@@ -333,12 +346,12 @@ fun ProfileEditorScreen(
                                 error = uiState.maxHrError,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = {
-                                    focusedRow = -1
+                                    focusedField = -1
                                     focusManager.clearFocus()
                                 }),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusChanged { if (it.isFocused) focusedRow = 2 },
+                                    .trackFieldFocus(4),
                             )
                         }
                         Text(

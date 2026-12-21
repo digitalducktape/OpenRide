@@ -39,7 +39,6 @@ import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 /** Warm pale-hot highlight accent used for Z5 Peak / Max-HR overdrive sizzle sparks. */
 internal val PeakHotAccent = Color(0xFFFFE29A)
@@ -49,12 +48,11 @@ internal val PeakHotAccent = Color(0xFFFFE29A)
  * - All five segments are painted in their zone colours at 32% alpha so the full effort scale
  *   stays calm and visible; the active zone pops to 100% alpha.
  * - When [bpm] and [maxHeartRateBpm] are provided, a crisp 3 dp white vertical marker (with a
- *   1 dp dark outline) slides continuously inside the active zone to show exact in-zone position
- *   (or parks at the far left below Z1).
+ *   1 dp dark outline) slides continuously inside the active zone (Z1 starts visually at 35% max HR).
  * - In Zone 5 (90% to 100% of [maxHeartRateBpm]), segment 5 smoothly grows taller and warms up
- *   as HR approaches max; once pegged at or above 100%, it pulses at full height with flat-Canvas
- *   overdrive sparks at the right end. No animation loop runs during normal riding
- *   (docs/MAIN_UI_REFRESH.md §0 rule 4).
+ *   as HR approaches max; once pegged at or above 100%, it fires a short bounded burst of pulses
+ *   and then settles into a steady hot overdrive state so the PowerVR GX6250 never runs an
+ *   unbounded redraw loop (docs/MAIN_UI_REFRESH.md §0 rule 4).
  */
 @Composable
 fun HrZoneGauge(
@@ -82,19 +80,22 @@ fun HrZoneGauge(
             peggedPulse.snapTo(0f)
             return@LaunchedEffect
         }
-        while (isActive) {
+        repeat(PEGGED_BURST_PULSES) {
             peggedPulse.animateTo(1f, animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
-            peggedPulse.animateTo(0f, animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            peggedPulse.animateTo(0.35f, animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
             delay(90L)
         }
+        // Settle at a steady hot highlight rather than looping indefinitely on PowerVR GX6250.
+        peggedPulse.animateTo(0.65f, animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
     }
 
     val description = when {
         pegged -> "Heart rate at maximum, zone 5 peak"
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
-        else -> "Heart rate below zone 1"
+        else -> "No heart rate reading"
     }
     val canvasHeight = segmentHeight + 8.dp
+    val showSparks = pegged && segmentHeight >= 6.dp
 
     Canvas(
         modifier = modifier
@@ -103,8 +104,10 @@ fun HrZoneGauge(
     ) {
         val count = HeartRateZone.entries.size
         val gapPx = gap.toPx()
+        val sparkReservePx = if (showSparks) 7.dp.toPx() else 0f
+        val trackWidth = (size.width - sparkReservePx).coerceAtLeast(1f)
         val totalGap = gapPx * (count - 1)
-        val segWidth = ((size.width - totalGap) / count).coerceAtLeast(1f)
+        val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
         val cornerPx = 2.dp.toPx()
         val pulse = peggedPulse.value
@@ -113,7 +116,7 @@ fun HrZoneGauge(
 
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
-            val isActive = i == activeIndex
+            val isActiveSeg = i == activeIndex
             val isZ5Seg = i == count - 1
             val isPeggedSeg = pegged && isZ5Seg
             val segHeight = when {
@@ -125,9 +128,9 @@ fun HrZoneGauge(
             val baseColor = OrHeartRateZoneColors[i]
             val segColor = when {
                 isPeggedSeg -> lerp(baseColor, PeakHotAccent, 0.38f * pulse)
-                isZ5Seg && isActive && z5Ramp > 0f -> lerp(baseColor, PeakHotAccent, 0.14f * z5Ramp)
+                isZ5Seg && isActiveSeg && z5Ramp > 0f -> lerp(baseColor, PeakHotAccent, 0.14f * z5Ramp)
                 !hasLiveSignal && activeIndex == null -> inactiveColor
-                isActive -> baseColor
+                isActiveSeg -> baseColor
                 else -> baseColor.copy(alpha = 0.32f)
             }
             drawRoundRect(
@@ -142,15 +145,16 @@ fun HrZoneGauge(
             val scaled = (animatedPos * count).coerceIn(0f, count.toFloat())
             val segIdx = if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
+            val outlinePx = 1.dp.toPx()
             val markerW = if (pegged) (3.5.dp + 0.8.dp * pulse).toPx() else 3.dp.toPx()
+            val maxMarkerH = (size.height - outlinePx * 2f).coerceAtLeast(baseBarHeight)
             val markerH = (
                 baseBarHeight + 4.dp.toPx() +
                     (2.dp.toPx() * z5Ramp) +
                     if (pegged) 1.5.dp.toPx() * pulse else 0f
-                ).coerceAtMost(size.height)
-            val outlinePx = 1.dp.toPx()
+                ).coerceAtMost(maxMarkerH)
             val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val centerX = rawX.coerceIn(markerW / 2f + outlinePx, size.width - markerW / 2f - outlinePx)
+            val centerX = rawX.coerceIn(markerW / 2f + outlinePx, trackWidth - markerW / 2f - outlinePx)
             val markerTop = (size.height - markerH) / 2f
 
             // 1 dp dark casing so the white marker pops cleanly over bright yellow/green/red bars.
@@ -167,35 +171,32 @@ fun HrZoneGauge(
                 cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
             )
 
-            // Overdrive sizzle sparks snapping off the far-right tip when pegged at max HR.
-            if (pegged) {
-                val originX = size.width + 1.dp.toPx()
+            // Overdrive sizzle sparks contained cleanly inside the reserved right track edge.
+            if (showSparks) {
+                val originX = trackWidth + 1.dp.toPx()
                 val centerY = size.height / 2f
-                val kick = 1.8.dp.toPx() * pulse
+                val kick = 1.2.dp.toPx() * pulse
                 val strokePx = 1.8.dp.toPx()
                 val peakRed = OrHeartRateZoneColors.last()
                 val alpha = 0.65f + 0.35f * pulse
-                // Upper angled spark
                 drawLine(
                     color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.4f, centerY - 2.5.dp.toPx()),
-                    end = Offset(originX + 3.5.dp.toPx() + kick, centerY - 5.5.dp.toPx() - kick * 0.5f),
+                    start = Offset(originX + kick * 0.3f, centerY - 2.dp.toPx()),
+                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY - 5.dp.toPx()),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round,
                 )
-                // Center pale-hot spike
                 drawLine(
                     color = PeakHotAccent.copy(alpha = alpha),
-                    start = Offset(originX + 0.5.dp.toPx() + kick * 0.5f, centerY),
-                    end = Offset(originX + 5.5.dp.toPx() + kick * 1.2f, centerY),
+                    start = Offset(originX + 0.4.dp.toPx() + kick * 0.4f, centerY),
+                    end = Offset(originX + 4.8.dp.toPx() + kick, centerY),
                     strokeWidth = strokePx * 1.1f,
                     cap = StrokeCap.Round,
                 )
-                // Lower angled spark
                 drawLine(
                     color = peakRed.copy(alpha = alpha),
-                    start = Offset(originX + kick * 0.4f, centerY + 2.5.dp.toPx()),
-                    end = Offset(originX + 3.5.dp.toPx() + kick, centerY + 5.5.dp.toPx() + kick * 0.5f),
+                    start = Offset(originX + kick * 0.3f, centerY + 2.dp.toPx()),
+                    end = Offset(originX + 3.2.dp.toPx() + kick, centerY + 5.dp.toPx()),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round,
                 )
@@ -203,6 +204,8 @@ fun HrZoneGauge(
         }
     }
 }
+
+private const val PEGGED_BURST_PULSES = 6
 
 /**
  * Compact neutral-text HR zone pill (`Z3` with a coloured swatch dot on a solid dark surface)

@@ -303,7 +303,7 @@ class RideSessionManager(
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
         // human mechanical efficiency without needing rider weight for this formula).
         val calories = (outputKj * KCAL_PER_KJ).roundToInt()
-        val rideMaxHr = maxHeartRateBpm(profileId, rideStartEpochMs)
+        val rideMaxHr = runCatching { maxHeartRateBpm(profileId, rideStartEpochMs) }.getOrNull()
 
         val ride = Ride(
             profileId = profileId,
