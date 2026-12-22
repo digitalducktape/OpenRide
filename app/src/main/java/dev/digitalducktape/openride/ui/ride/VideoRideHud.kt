@@ -108,9 +108,14 @@ object VideoHudLabels {
     /** True once the clock crosses 1 hour (`H:MM:SS`) so the pillarbox timer scales to fit. */
     fun isLongElapsed(elapsedSec: Int): Boolean = elapsedSec >= 3_600
 
+    /** The player reports its position every 2 s while it plays; twice that is a video standing still. */
+    private const val MAX_POSITION_AGE_SEC = 4
+
     /**
      * Remaining seconds in the class video, anchored at the player's last reported position so
      * manual timeline scrubs stay accurate between periodic position updates from the player.
+     * Without an update for [MAX_POSITION_AGE_SEC] the video isn't playing (the rider is in another
+     * app, or it's buffering), so the countdown waits for it while the ride's clock goes on.
      * Returns `null` for live streams or before the player reports a positive duration.
      */
     fun remainingSec(
@@ -120,7 +125,7 @@ object VideoHudLabels {
         currentElapsedSec: Int,
     ): Int? {
         if (durationSec == null || durationSec <= 0) return null
-        val estimatedPos = (anchorVideoSec + (currentElapsedSec - anchorElapsedSec).coerceAtLeast(0))
+        val estimatedPos = (anchorVideoSec + (currentElapsedSec - anchorElapsedSec).coerceIn(0, MAX_POSITION_AGE_SEC))
             .coerceIn(0, durationSec)
         return (durationSec - estimatedPos).coerceAtLeast(0)
     }
@@ -693,25 +698,6 @@ fun FullscreenControlRail(
             expandedMusicContent()
         }
     }
-}
-
-/** Single 48×48 right-edge button tucked below YouTube's top-right CC/Share row in fullscreen. */
-@Composable
-fun RestoreHudButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    HudIconButton(
-        icon = OrIcons.FullscreenExit,
-        contentDescription = "Show ride HUD",
-        containerColor = OrColors.SurfaceRaised,
-        contentColor = OrColors.OnBackground,
-        borderColor = OrColors.Outline,
-        onClick = onClick,
-        modifier = modifier
-            .padding(top = 72.dp, end = 12.dp)
-            .size(OrSize.Button),
-    )
 }
 
 @Composable

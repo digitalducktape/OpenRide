@@ -316,14 +316,23 @@ class VideoRideHudTest {
     fun `remainingSec tracks duration minus anchored playback position and clamps at zero`() {
         assertNull(VideoHudLabels.remainingSec(null, 0, 0, 100))
         assertNull(VideoHudLabels.remainingSec(0, 0, 0, 100))
-        // 30-min video, started at 0, 2 min elapsed -> 28:00 remaining
-        assertEquals(1_680, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 0, anchorElapsedSec = 0, currentElapsedSec = 120))
-        // Rider scrubbed to 10:00 at elapsed 120s, then rode 30s -> position 630s -> 1170s remaining
-        assertEquals(1_170, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 150))
+        // 30-min video, last reported at 2:00, one second ago -> 27:59 remaining
+        assertEquals(1_679, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 120, anchorElapsedSec = 120, currentElapsedSec = 121))
+        // Rider scrubbed to 10:00 at elapsed 120s, then rode 2s -> position 602s -> 1198s remaining
+        assertEquals(1_198, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 122))
         // Never negative (including anchor past duration or backwards elapsed delta)
-        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_790, anchorElapsedSec = 100, currentElapsedSec = 150))
+        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_798, anchorElapsedSec = 100, currentElapsedSec = 103))
         assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_900, anchorElapsedSec = 100, currentElapsedSec = 100))
         assertEquals(1_200, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 100))
+    }
+
+    /** The ride goes on while the rider is in another app or the class buffers, but the video doesn't. */
+    @Test
+    fun `remainingSec stops counting when the player stops reporting its position`() {
+        fun after(sec: Int) = VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 120 + sec)
+
+        assertEquals(after(10), after(60))
+        assertTrue("within a few seconds of the video", 1_200 - after(60)!! <= 4)
     }
 
     @Test
