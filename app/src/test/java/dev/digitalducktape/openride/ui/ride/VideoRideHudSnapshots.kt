@@ -33,6 +33,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.designsystem.BikeWindow
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.music.FullscreenRailTransportColumn
 import dev.digitalducktape.openride.ui.music.GutterMiniPlayerCard
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
@@ -135,6 +136,13 @@ class VideoRideHudSnapshots {
                 ),
             ),
             Shot("video-hud-hidden", liveHr, hudVisible = false),
+            Shot(
+                "video-hud-hidden-music",
+                liveHr,
+                hudVisible = false,
+                classMuted = true,
+                nowPlaying = NowPlaying("com.example.music", "Title", "Artist", null, null, isPlaying = true, canPrevious = true, canNext = true),
+            ),
             Shot("video-hud-hr-z3", withZones(138)),
             Shot("video-hud-hr-z5-warm", withZones(168)),
             Shot("video-hud-hr-z5-redline", withZones(184)),
@@ -156,7 +164,10 @@ class VideoRideHudSnapshots {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .fillMaxHeight()
+                                .then(
+                                    if (shot.hudVisible) Modifier.fillMaxHeight()
+                                    else Modifier.padding(horizontal = FullscreenRailWidth).fillMaxWidth(),
+                                )
                                 .aspectRatio(16f / 9f)
                                 .background(
                                     Brush.verticalGradient(
@@ -199,7 +210,16 @@ class VideoRideHudSnapshots {
                                 }
                             }
                         } else {
-                            RestoreHudButton(onClick = {}, modifier = Modifier.align(Alignment.TopEnd))
+                            FullscreenControlRail(
+                                showMusicToggle = shot.classMuted && shot.nowPlaying != null,
+                                musicExpanded = true,
+                                onRestoreHud = {},
+                                onToggleMusic = {},
+                                modifier = Modifier.align(Alignment.TopEnd),
+                                expandedMusicContent = {
+                                    shot.nowPlaying?.let { FullscreenRailTransportColumn(it, {}, {}, {}, {}) }
+                                },
+                            )
                         }
                     }
                     if (shot.hudVisible) {

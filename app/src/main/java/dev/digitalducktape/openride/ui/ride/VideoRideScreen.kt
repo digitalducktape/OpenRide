@@ -18,14 +18,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,9 +62,13 @@ import dev.digitalducktape.openride.ui.classes.YouTubeEmbed
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
+import dev.digitalducktape.openride.ui.music.FullscreenRailMusicControls
 import dev.digitalducktape.openride.ui.music.GutterMiniPlayer
+import dev.digitalducktape.openride.ui.music.GutterMusicSetupCard
 import dev.digitalducktape.openride.ui.music.LocalNowPlaying
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
+import dev.digitalducktape.openride.ui.music.openMusicAccessSettings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -70,7 +79,7 @@ import kotlinx.coroutines.launch
  *
  * YouTube's native player surface is directly reachable at all times (no permanent full-screen
  * click interceptor), and the Hide HUD control collapses the dock and controls to expand the
- * player full-bleed without recreating the WebView. [RestoreHudButton] brings the HUD back.
+ * player without recreating the WebView. [FullscreenControlRail] brings the HUD back.
  *
  * Ride state comes from the same [InRideViewModel] as the plain in-ride screen, and the
  * video tracks it: pausing the ride (Pause button or freewheel auto-pause) pauses the video
@@ -103,21 +112,90 @@ fun VideoRideScreen(
     val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
     val scope = rememberCoroutineScope()
     var overlayVisible by remember { mutableStateOf(true) }
+    var timersCollapsed by rememberSaveable { mutableStateOf(false) }
     var showEndConfirmation by remember { mutableStateOf(false) }
     // A class started over the rider's own music starts muted: they chose the music first
     // (rider, 2026-11-12). Asked once, as the screen opens, before the class makes any sound.
     val context = LocalContext.current
     var classMuted by rememberSaveable { mutableStateOf(riderMusicPlaying(context)) }
     var musicPanelOpen by rememberSaveable { mutableStateOf(classMuted) }
+    var musicSetupOpen by remember { mutableStateOf(false) }
+    var pendingMusicControl by rememberSaveable { mutableStateOf(false) }
+    var fullscreenMusicOpen by remember { mutableStateOf(false) }
     var pickingMusicApp by remember { mutableStateOf(false) }
+    var videoDurationSec by remember(videoId) { mutableStateOf<Int?>(null) }
+    var anchorVideoSec by remember(videoId) { mutableIntStateOf(0) }
+    var anchorElapsedSec by remember(videoId) { mutableIntStateOf(0) }
     val nowPlayingMonitor = LocalNowPlaying.current
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { nowPlayingMonitor?.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        nowPlayingMonitor?.refresh()
+        if (pendingMusicControl) {
+            // NotificationListenerService can take a moment to bind after returning from Settings;
+            // poll briefly before clearing so slow bindings still open controls automatically.
+            scope.launch {
+                val retryDelaysMs = longArrayOf(350L, 650L, 1_000L)
+                for (waitMs in retryDelaysMs) {
+                    if (!pendingMusicControl) return@launch
+                    delay(waitMs)
+                    nowPlayingMonitor?.refresh()
+                    if (nowPlayingMonitor?.hasAccess?.value == true && nowPlayingMonitor.nowPlaying.value != null) {
+                        classMuted = true
+                        musicPanelOpen = true
+                        pendingMusicControl = false
+                        return@launch
+                    }
+                }
+                pendingMusicControl = false
+            }
+        }
+    }
+    val hasMusicAccess = nowPlayingMonitor?.hasAccess?.collectAsState()?.value ?: true
     val nowPlaying = nowPlayingMonitor?.nowPlaying?.collectAsState()?.value
     val defaultMusicPkg = nowPlayingMonitor?.defaultApp?.collectAsState()?.value
+    val defaultMusicApp = remember(defaultMusicPkg) {
+        defaultMusicPkg?.let { MusicApps.find(context, it) }
+    }
+    val musicAppToOpen = remember(context, defaultMusicApp) {
+        MusicApps.toOpen(chosen = defaultMusicApp, installed = MusicApps.installed(context))
+    }
     LaunchedEffect(classMuted, nowPlaying != null) {
         musicPanelOpen = classMuted && nowPlaying != null
     }
+    LaunchedEffect(hasMusicAccess, nowPlaying != null, pendingMusicControl) {
+        if (hasMusicAccess) {
+            musicSetupOpen = false
+            if (pendingMusicControl && nowPlaying != null) {
+                classMuted = true
+                musicPanelOpen = true
+                pendingMusicControl = false
+            }
+        }
+    }
     val musicCardVisible = classMuted && musicPanelOpen && nowPlaying != null
+    val musicSetupVisible = musicSetupOpen && !hasMusicAccess && nowPlaying == null
+    val showFullscreenMusic = classMuted && hasMusicAccess && nowPlaying != null
+    LaunchedEffect(overlayVisible, showFullscreenMusic) {
+        fullscreenMusicOpen = !overlayVisible && showFullscreenMusic
+    }
+
+    val openMusicAppOrPicker: () -> Unit = {
+        runCatching {
+            context.appContainer.telemetry.trackSafely {
+                MusicPlayerOpen(MusicSurface.VIDEO_RIDE)
+            }
+        }
+        if (defaultMusicApp != null && MusicApps.open(context, defaultMusicApp.packageName)) {
+            classMuted = true
+        } else {
+            pickingMusicApp = true
+        }
+    }
+    val remainingSec = VideoHudLabels.remainingSec(
+        durationSec = videoDurationSec,
+        anchorVideoSec = anchorVideoSec,
+        anchorElapsedSec = anchorElapsedSec,
+        currentElapsedSec = uiState.elapsedSec,
+    )
 
     // Shared by the End Ride dialog and the video-completion auto-end. endRide() is a no-op
     // once the ride is over, and the summary follows from ShowSummaryWhenFinished either way,
@@ -157,10 +235,27 @@ fun VideoRideScreen(
         // Goal progress runs across the very top edge, clear of the video.
         uiState.goalProgress?.let { GoalHairline(it) }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-            // Inset horizontally by the 128 dp side gutters while the HUD is visible so the
-            // WebView fits the exact 1024x576 dp 16:9 frame and YouTube's own top-right controls
-            // (CC, gear, share) never sit behind our right-side buttons.
+        Row(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+            if (overlayVisible) {
+                VideoElapsedPanel(
+                    uiState = uiState,
+                    remainingSec = remainingSec,
+                    collapsed = timersCollapsed,
+                    onToggleCollapsed = { timersCollapsed = !timersCollapsed },
+                )
+            } else {
+                // Pure-black left rail matching FullscreenControlRail so the 16:9 YouTube player
+                // stays dead-center and symmetrical with 0% overlap and zero resize on tap.
+                Spacer(
+                    modifier = Modifier
+                        .width(FullscreenRailWidth)
+                        .fillMaxHeight()
+                        .background(Color.Black),
+                )
+            }
+
+            // Sits strictly between the left and right rails (or beside FullscreenControlRail
+            // when HUD is hidden) so YouTube's player and controls are never overlapped.
             ClassPlayer(
                 videoId = videoId,
                 paused = uiState.isPaused,
@@ -171,57 +266,66 @@ fun VideoRideScreen(
                 onPlayerResumed = viewModel::resume,
                 onPlayerMutedChanged = { mutedNow ->
                     classMuted = mutedNow
-                    if (!mutedNow) musicPanelOpen = false
+                    if (!mutedNow) {
+                        musicPanelOpen = false
+                        musicSetupOpen = false
+                        pendingMusicControl = false
+                    }
                 },
-                onDuration = classTelemetry::videoDuration,
+                onDuration = { seconds ->
+                    classTelemetry.videoDuration(seconds)
+                    if (seconds.isFinite() && seconds > 0.0) {
+                        videoDurationSec = seconds.toInt()
+                    }
+                },
+                onPosition = { seconds ->
+                    if (seconds.isFinite() && seconds >= 0.0) {
+                        anchorVideoSec = seconds.toInt()
+                        anchorElapsedSec = currentElapsedSec
+                    }
+                },
                 onPlayerError = classTelemetry::playerError,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = if (overlayVisible) 128.dp else 0.dp),
+                    .weight(1f)
+                    .fillMaxHeight(),
             )
 
             if (overlayVisible) {
-                VideoElapsedPanel(
-                    uiState = uiState,
-                    modifier = Modifier.align(Alignment.TopStart),
-                )
-
                 Column(
-                    modifier = Modifier.align(Alignment.TopEnd),
+                    modifier = Modifier
+                        .width(128.dp)
+                        .fillMaxHeight(),
                     horizontalAlignment = Alignment.End,
                 ) {
                     VideoRideControls(
                         classMuted = classMuted,
                         isPaused = uiState.isPaused,
-                        musicOpen = musicCardVisible,
+                        musicOpen = musicCardVisible || musicSetupVisible,
                         onToggleMute = {
                             val nextMuted = !classMuted
                             classMuted = nextMuted
                             musicPanelOpen = nextMuted && nowPlaying != null
+                            if (!nextMuted) {
+                                musicSetupOpen = false
+                                pendingMusicControl = false
+                            }
                         },
                         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
                         onEndRide = { showEndConfirmation = true },
                         onHideHud = { overlayVisible = false },
                         onToggleMusic = {
-                            if (nowPlaying != null) {
-                                classMuted = true
-                                musicPanelOpen = !musicPanelOpen
-                            } else {
-                                // Nothing playing yet: launch the rider's chosen music app (or ask
-                                // which one) instead of showing a duplicate "Music" button below.
-                                // Only mute once we actually launch an app so dismissing the picker
-                                // never leaves the class video silenced.
-                                val app = defaultMusicPkg?.let { MusicApps.find(context, it) }
-                                runCatching {
-                                    context.appContainer.telemetry.trackSafely {
-                                        MusicPlayerOpen(MusicSurface.VIDEO_RIDE)
-                                    }
-                                }
-                                if (app != null && MusicApps.open(context, app.packageName)) {
+                            when {
+                                nowPlaying != null -> {
                                     classMuted = true
-                                } else {
-                                    pickingMusicApp = true
+                                    musicSetupOpen = false
+                                    pendingMusicControl = false
+                                    musicPanelOpen = !musicPanelOpen
                                 }
+                                !hasMusicAccess -> {
+                                    musicSetupOpen = !musicSetupOpen
+                                    if (!musicSetupOpen) pendingMusicControl = false
+                                }
+                                else -> openMusicAppOrPicker()
                             }
                         },
                     )
@@ -233,12 +337,40 @@ fun VideoRideScreen(
                             surface = MusicSurface.VIDEO_RIDE,
                             modifier = Modifier.padding(top = 12.dp, end = 12.dp),
                         )
+                    } else if (musicSetupVisible) {
+                        GutterMusicSetupCard(
+                            musicAppLabel = musicAppToOpen?.label,
+                            onEnableControls = {
+                                pendingMusicControl = true
+                                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
+                            },
+                            onOpenApp = {
+                                musicSetupOpen = false
+                                pendingMusicControl = false
+                                runCatching {
+                                    context.appContainer.telemetry.trackSafely {
+                                        MusicPlayerOpen(MusicSurface.VIDEO_RIDE)
+                                    }
+                                }
+                                if (musicAppToOpen != null && MusicApps.open(context, musicAppToOpen.packageName)) {
+                                    classMuted = true
+                                } else {
+                                    pickingMusicApp = true
+                                }
+                            },
+                            modifier = Modifier.padding(top = 12.dp, end = 12.dp),
+                        )
                     }
                 }
             } else {
-                RestoreHudButton(
-                    onClick = { overlayVisible = true },
-                    modifier = Modifier.align(Alignment.TopEnd),
+                FullscreenControlRail(
+                    showMusicToggle = showFullscreenMusic,
+                    musicExpanded = fullscreenMusicOpen,
+                    onRestoreHud = { overlayVisible = true },
+                    onToggleMusic = { fullscreenMusicOpen = !fullscreenMusicOpen },
+                    expandedMusicContent = {
+                        FullscreenRailMusicControls()
+                    },
                 )
             }
         }
@@ -323,6 +455,7 @@ private fun ClassPlayer(
     onPlayerResumed: () -> Unit,
     onPlayerMutedChanged: (Boolean) -> Unit,
     onDuration: (Double) -> Unit,
+    onPosition: (Double) -> Unit,
     onPlayerError: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -332,6 +465,7 @@ private fun ClassPlayer(
     val currentOnPlayerResumed by rememberUpdatedState(onPlayerResumed)
     val currentOnPlayerMutedChanged by rememberUpdatedState(onPlayerMutedChanged)
     val currentOnDuration by rememberUpdatedState(onDuration)
+    val currentOnPosition by rememberUpdatedState(onPosition)
     val currentOnPlayerError by rememberUpdatedState(onPlayerError)
 
     AndroidView(
@@ -357,6 +491,7 @@ private fun ClassPlayer(
                         onResumed = { post { currentOnPlayerResumed() } },
                         onMutedChanged = { mutedNow -> post { currentOnPlayerMutedChanged(mutedNow) } },
                         onDuration = { seconds -> post { currentOnDuration(seconds) } },
+                        onPosition = { seconds -> post { currentOnPosition(seconds) } },
                         onError = { code -> post { currentOnPlayerError(code) } },
                     ),
                     YouTubeEmbed.BRIDGE_NAME,
@@ -444,6 +579,7 @@ private class VideoEndBridge(
     private val onResumed: () -> Unit,
     private val onMutedChanged: (Boolean) -> Unit,
     private val onDuration: (Double) -> Unit,
+    private val onPosition: (Double) -> Unit,
     private val onError: (Int) -> Unit,
 ) {
     @JavascriptInterface
@@ -461,6 +597,10 @@ private class VideoEndBridge(
     /** The video's length in seconds, once the player knows it. */
     @JavascriptInterface
     fun onDuration(seconds: Double) = onDuration.invoke(seconds)
+
+    /** The video's playback position in seconds, reported every 2 s while it plays. */
+    @JavascriptInterface
+    fun onPosition(seconds: Double) = onPosition.invoke(seconds)
 
     /** YouTube's numeric IFrame error code; nothing else crosses over. */
     @JavascriptInterface

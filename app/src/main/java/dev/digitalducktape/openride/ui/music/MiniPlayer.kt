@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,6 +67,7 @@ import dev.digitalducktape.openride.core.music.NowPlayingMonitor
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
+import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
@@ -91,11 +95,28 @@ fun MiniPlayer(
     if (monitor == null) return
     val openApp = rememberOpenPlayingApp(monitor, surface)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { monitor.refresh() }
+    val hasAccess by monitor.hasAccess.collectAsState()
     val playing by monitor.nowPlaying.collectAsState()
 
     val current = playing
     if (current == null) {
-        OpenMusicAppButton(monitor, surface, modifier)
+        if (!hasAccess) {
+            val context = LocalContext.current
+            Row(
+                modifier = modifier,
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OrSecondaryButton(
+                    text = "Enable music",
+                    icon = OrIcons.MusicNote,
+                    onClick = { openMusicAccessSettings(context, monitor.listenerComponent) },
+                )
+                OpenMusicAppButton(monitor, surface)
+            }
+        } else {
+            OpenMusicAppButton(monitor, surface, modifier)
+        }
         return
     }
     // A fixed width, so the controls stay put as titles change length; long ones scroll.
@@ -154,6 +175,209 @@ fun GutterMiniPlayer(
         onNext = controlled(monitor::next),
         modifier = modifier,
     )
+}
+
+/**
+ * Vertical 48x48 dp transport buttons (Previous / Play-Pause / Next) sized for [VideoRideScreen]'s
+ * fixed 64 dp fullscreen right rail so riders can pause or skip tracks without shifting or
+ * resizing the 16:9 YouTube player.
+ */
+@Composable
+fun FullscreenRailMusicControls(
+    modifier: Modifier = Modifier,
+    monitor: NowPlayingMonitor? = LocalNowPlaying.current,
+    surface: MusicSurface = MusicSurface.VIDEO_RIDE,
+) {
+    if (monitor == null) return
+    val openApp = rememberOpenPlayingApp(monitor, surface)
+    val tracker = LocalContext.current.appContainer.rideTelemetryTracker
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { monitor.refresh() }
+    val current by monitor.nowPlaying.collectAsState()
+    val playing = current ?: return
+
+    fun controlled(action: () -> Unit): () -> Unit = {
+        tracker.markMusicControl()
+        action()
+    }
+
+    FullscreenRailTransportColumn(
+        playing = playing,
+        onOpenApp = openApp,
+        onPrevious = controlled(monitor::previous),
+        onPlayPause = controlled(monitor::playPause),
+        onNext = controlled(monitor::next),
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun FullscreenRailTransportColumn(
+    playing: NowPlaying,
+    onOpenApp: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm + OrSpacing.xs),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(32.dp)
+                .height(1.dp)
+                .background(OrColors.Divider),
+        )
+        Box(
+            modifier = Modifier
+                .size(OrSize.Button)
+                .clip(OrShapes.Small)
+                .border(1.dp, OrColors.Outline, OrShapes.Small)
+                .clickable(onClickLabel = "Open the music app", onClick = onOpenApp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (playing.art != null || playing.artUri != null) {
+                AlbumArt(playing, OrSize.Button)
+            } else {
+                ArtPlaceholder(OrSize.Button)
+            }
+        }
+        IconButton(
+            onClick = onPrevious,
+            enabled = playing.canPrevious,
+            modifier = Modifier
+                .size(OrSize.Button)
+                .clip(OrShapes.Small)
+                .background(OrColors.Surface)
+                .border(1.dp, OrColors.Outline, OrShapes.Small),
+        ) {
+            Icon(
+                imageVector = OrIcons.SkipPrevious,
+                contentDescription = "Previous",
+                tint = if (playing.canPrevious) OrColors.OnBackground else OrColors.Outline,
+                modifier = Modifier.size(GutterIcon),
+            )
+        }
+        IconButton(
+            onClick = onPlayPause,
+            modifier = Modifier
+                .size(OrSize.Button)
+                .clip(OrShapes.Small)
+                .background(OrColors.SurfaceRaised)
+                .border(1.dp, OrColors.Outline, OrShapes.Small),
+        ) {
+            Icon(
+                imageVector = if (playing.isPlaying) OrIcons.Pause else OrIcons.Play,
+                contentDescription = if (playing.isPlaying) "Pause" else "Play",
+                tint = OrColors.OnBackground,
+                modifier = Modifier.size(GutterIcon),
+            )
+        }
+        IconButton(
+            onClick = onNext,
+            enabled = playing.canNext,
+            modifier = Modifier
+                .size(OrSize.Button)
+                .clip(OrShapes.Small)
+                .background(OrColors.Surface)
+                .border(1.dp, OrColors.Outline, OrShapes.Small),
+        ) {
+            Icon(
+                imageVector = OrIcons.SkipNext,
+                contentDescription = "Next",
+                tint = if (playing.canNext) OrColors.OnBackground else OrColors.Outline,
+                modifier = Modifier.size(GutterIcon),
+            )
+        }
+    }
+}
+
+/**
+ * Compact 104 dp inline setup card shown in the VideoRide right gutter when the rider taps Music
+ * without Android Notification access granted yet. Explains why playback controls aren't visible
+ * yet and lets them either open Notification access settings or launch their music app directly
+ * instead of bouncing them into the music app in a silent loop.
+ */
+@Composable
+internal fun GutterMusicSetupCard(
+    musicAppLabel: String?,
+    onEnableControls: () -> Unit,
+    onOpenApp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val openLabel = musicAppLabel?.let { "Open $it" } ?: "Open app"
+    Column(
+        modifier = modifier
+            .width(GutterWidth)
+            .clip(OrShapes.Small)
+            .background(OrColors.SurfaceRaised)
+            .border(1.dp, OrColors.Outline, OrShapes.Small)
+            .padding(OrSpacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Music controls",
+            style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+            color = OrColors.OnBackground,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+        Text(
+            text = "Allow access to control here.",
+            style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+            color = OrColors.OnSurfaceMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = OrSize.Button)
+                .clip(OrShapes.Small)
+                .background(OrColors.Info)
+                .clickable(onClick = onEnableControls)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Enable",
+                style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold),
+                color = OrColors.OnAccent,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = OrSize.Button)
+                .clip(OrShapes.Small)
+                .background(OrColors.Surface)
+                .border(1.dp, OrColors.Outline, OrShapes.Small)
+                .clickable(onClick = onOpenApp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = openLabel,
+                style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+                color = OrColors.OnBackground,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "Leaving pauses class.",
+            style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+            color = OrColors.OnSurfaceMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
 }
 
 @Composable
@@ -301,19 +525,45 @@ fun NowPlayingPanel(
                 }
             }
         } else {
-            ArtPlaceholder(PanelArt)
-            Column(modifier = Modifier.weight(1f).height(PanelArt)) {
-                Text(text = "Music", style = OrType.Title, color = OrColors.OnBackground)
-                Text(
-                    // Without access it can't know; with it, every app has let go of its session.
-                    text = if (hasAccess) "Nothing playing" else "Turn on Now playing in Profile to see the song here",
-                    style = OrType.Caption,
-                    color = OrColors.OnSurfaceMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                OpenMusicAppButton(monitor, surface, Modifier.fillMaxWidth())
+            val context = LocalContext.current
+            NowPlayingPanelIdle(
+                hasAccess = hasAccess,
+                onEnable = { openMusicAccessSettings(context, monitor.listenerComponent) },
+                openAppButton = { OpenMusicAppButton(monitor, surface, it) },
+            )
+        }
+    }
+}
+
+/** [NowPlayingPanel] with no song: why there isn't one, and the way to the rider's music app. */
+@Composable
+internal fun RowScope.NowPlayingPanelIdle(
+    hasAccess: Boolean,
+    onEnable: () -> Unit,
+    openAppButton: @Composable (Modifier) -> Unit,
+) {
+    // Without access there's never art, and the two buttons need its room.
+    if (hasAccess) ArtPlaceholder(PanelArt)
+    Column(modifier = Modifier.weight(1f).height(PanelArt)) {
+        Text(text = "Music", style = OrType.Title, color = OrColors.OnBackground)
+        Text(
+            // Without access it can't know; with it, every app has let go of its session.
+            text = if (hasAccess) "Nothing playing" else "Allow access to see and control your music here",
+            style = OrType.Caption,
+            color = OrColors.OnSurfaceMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        if (hasAccess) {
+            openAppButton(Modifier.fillMaxWidth())
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+            ) {
+                OrSecondaryButton(text = "Enable", onClick = onEnable)
+                openAppButton(Modifier.weight(1f))
             }
         }
     }
@@ -334,12 +584,23 @@ private fun ScrollingText(text: String, style: TextStyle, color: Color) {
 @Composable
 private fun AlbumArt(playing: NowPlaying, size: Dp) {
     Box(modifier = Modifier.size(size).clip(OrShapes.Small).background(OrColors.SurfaceRaised)) {
-        AsyncImage(
-            model = playing.art ?: playing.artUri,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size),
-        )
+        val bitmap = playing.art
+        if (bitmap != null) {
+            val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(size),
+            )
+        } else if (playing.artUri != null) {
+            AsyncImage(
+                model = playing.artUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(size),
+            )
+        }
     }
 }
 

@@ -32,6 +32,10 @@ object MusicApps {
         return order(apps, exclude = context.packageName)
     }
 
+    /** The app to open without asking: the rider's [chosen] one, else the only one [installed]. */
+    fun toOpen(chosen: MusicApp?, installed: List<MusicApp>): MusicApp? =
+        chosen ?: installed.singleOrNull()
+
     /** [packageName] as a [MusicApp], or null when it's no longer installed. */
     fun find(context: Context, packageName: String): MusicApp? = try {
         val pm = context.packageManager

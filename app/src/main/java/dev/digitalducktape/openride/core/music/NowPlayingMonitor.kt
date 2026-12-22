@@ -156,24 +156,43 @@ class NowPlayingMonitor(context: Context) {
     private fun toNowPlaying(c: MediaController): NowPlaying? {
         val meta = c.metadata ?: return null
         val title = meta.title() ?: return null
+        val artist = NowPlayingRules.firstPresent(
+            meta.getString(MediaMetadata.METADATA_KEY_ARTIST),
+            meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
+            meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
+        ).orEmpty()
+        val prev = state.value
+        val sameTrack = prev != null &&
+            prev.packageName == c.packageName &&
+            prev.title == title &&
+            prev.artist == artist
+        val incomingArtUri = NowPlayingRules.firstPresent(
+            meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
+            meta.getString(MediaMetadata.METADATA_KEY_ART_URI),
+            meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
+        )
+        val artUriChanged = incomingArtUri != null && incomingArtUri != prev?.artUri
+        val incomingArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        // Android hands over a new copy of the cover on every read, which makes the picture flicker
+        // on playback-state ticks, so an identical cover keeps the copy already shown. Compared by
+        // its pixels, not the song: some apps send a new title first and its cover after.
+        val shownArt = prev?.art?.takeUnless { it.isRecycled }
+        val art = when {
+            incomingArt == null -> shownArt.takeIf { sameTrack && !artUriChanged }
+            shownArt != null && shownArt.sameAs(incomingArt) -> shownArt
+            else -> incomingArt
+        }
+        val artUri = incomingArtUri ?: if (sameTrack) prev.artUri else null
         val playback = c.playbackState
         val actions = playback?.actions ?: 0L
         return NowPlaying(
             packageName = c.packageName,
             title = title,
-            artist = NowPlayingRules.firstPresent(
-                meta.getString(MediaMetadata.METADATA_KEY_ARTIST),
-                meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
-                meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
-            ).orEmpty(),
-            art = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
-            artUri = NowPlayingRules.firstPresent(
-                meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
-                meta.getString(MediaMetadata.METADATA_KEY_ART_URI),
-                meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
-            ),
+            artist = artist,
+            art = art,
+            artUri = artUri,
             isPlaying = playback?.isPlaying() == true,
             canPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
             canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,

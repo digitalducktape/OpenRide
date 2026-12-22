@@ -311,4 +311,141 @@ class VideoRideHudTest {
         assertEquals(1, hidden)
         assertEquals(1, music)
     }
+
+    @Test
+    fun `remainingSec tracks duration minus anchored playback position and clamps at zero`() {
+        assertNull(VideoHudLabels.remainingSec(null, 0, 0, 100))
+        assertNull(VideoHudLabels.remainingSec(0, 0, 0, 100))
+        // 30-min video, last reported at 2:00, one second ago -> 27:59 remaining
+        assertEquals(1_679, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 120, anchorElapsedSec = 120, currentElapsedSec = 121))
+        // Rider scrubbed to 10:00 at elapsed 120s, then rode 2s -> position 602s -> 1198s remaining
+        assertEquals(1_198, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 122))
+        // Never negative (including anchor past duration or backwards elapsed delta)
+        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_798, anchorElapsedSec = 100, currentElapsedSec = 103))
+        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_900, anchorElapsedSec = 100, currentElapsedSec = 100))
+        assertEquals(1_200, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 100))
+    }
+
+    /** The ride goes on while the rider is in another app or the class buffers, but the video doesn't. */
+    @Test
+    fun `remainingSec stops counting when the player stops reporting its position`() {
+        fun after(sec: Int) = VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 120 + sec)
+
+        assertEquals(after(10), after(60))
+        assertTrue("within a few seconds of the video", 1_200 - after(60)!! <= 4)
+    }
+
+    @Test
+    fun `VideoElapsedPanel renders both ELAPSED and REMAINING when duration is known`() {
+        compose.setContent {
+            OpenRideTheme {
+                VideoElapsedPanel(
+                    uiState = InRideUiState(elapsedSec = 116, goal = RideGoal.Duration(1_800)),
+                    remainingSec = 1_684,
+                )
+            }
+        }
+
+        compose.onNodeWithText("ELAPSED").assertIsDisplayed()
+        compose.onNodeWithText("01:56").assertIsDisplayed()
+        compose.onNodeWithText("REMAINING").assertIsDisplayed()
+        compose.onNodeWithText("28:04").assertIsDisplayed()
+        compose.onNodeWithText("GOAL 30:00").assertIsDisplayed()
+    }
+
+    @Test
+    fun `GutterMusicSetupCard explains Notification access and wires Enable and Open actions`() {
+        var enabled = 0
+        var opened = 0
+        compose.setContent {
+            OpenRideTheme {
+                dev.digitalducktape.openride.ui.music.GutterMusicSetupCard(
+                    musicAppLabel = "Spotify",
+                    onEnableControls = { enabled++ },
+                    onOpenApp = { opened++ },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Music controls").assertIsDisplayed()
+        compose.onNodeWithText("Enable").performClick()
+        compose.onNodeWithText("Open Spotify").performClick()
+        assertEquals(1, enabled)
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun `VideoElapsedPanel collapses into TIME shade while keeping PAUSED visible`() {
+        var toggled = 0
+        compose.setContent {
+            OpenRideTheme {
+                VideoElapsedPanel(
+                    uiState = InRideUiState(
+                        elapsedSec = 116,
+                        sessionState = RideSessionState.Paused,
+                        autoPaused = false,
+                        goal = RideGoal.Duration(1_800),
+                    ),
+                    remainingSec = 1_684,
+                    collapsed = true,
+                    onToggleCollapsed = { toggled++ },
+                )
+            }
+        }
+
+        compose.onNodeWithText("TIME").assertIsDisplayed().performClick()
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithText("01:56").assertDoesNotExist()
+        compose.onNodeWithText("28:04").assertDoesNotExist()
+        assertEquals(1, toggled)
+    }
+
+    @Test
+    fun `FullscreenControlRail shows Restore, album art, and vertical transport controls cleanly`() {
+        var restored = 0
+        var toggled = 0
+        var openedApp = 0
+        var prev = 0
+        var playPause = 0
+        var next = 0
+        compose.setContent {
+            OpenRideTheme {
+                FullscreenControlRail(
+                    showMusicToggle = true,
+                    musicExpanded = true,
+                    onRestoreHud = { restored++ },
+                    onToggleMusic = { toggled++ },
+                    expandedMusicContent = {
+                        dev.digitalducktape.openride.ui.music.FullscreenRailTransportColumn(
+                            playing = dev.digitalducktape.openride.core.music.NowPlaying(
+                                packageName = "com.spotify.music",
+                                title = "Midnight City",
+                                artist = "M83",
+                                art = null,
+                                artUri = null,
+                                isPlaying = true,
+                                canPrevious = true,
+                                canNext = true,
+                            ),
+                            onOpenApp = { openedApp++ },
+                            onPrevious = { prev++ },
+                            onPlayPause = { playPause++ },
+                            onNext = { next++ },
+                        )
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Show ride HUD").performClick()
+        compose.onNodeWithContentDescription("Hide music player").performClick()
+        compose.onNodeWithContentDescription("Previous").performClick()
+        compose.onNodeWithContentDescription("Pause").performClick()
+        compose.onNodeWithContentDescription("Next").performClick()
+        assertEquals(1, restored)
+        assertEquals(1, toggled)
+        assertEquals(1, prev)
+        assertEquals(1, playPause)
+        assertEquals(1, next)
+    }
 }
