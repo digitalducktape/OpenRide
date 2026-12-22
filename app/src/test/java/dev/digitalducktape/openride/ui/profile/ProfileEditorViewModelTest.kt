@@ -12,6 +12,7 @@ import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -240,6 +241,23 @@ class ProfileEditorViewModelTest {
         editor.onWeightChange("72.5")
         assertTrue(editor.save())
         assertEquals(72.5, profileRepository.getProfile(id)!!.weightKg!!, 0.0001)
+    }
+
+    @Test
+    fun `with no rider picked there is nothing to edit, so the form is told to close`() = runTest {
+        seedActiveProfile()
+        val editor = editorForActiveProfile()
+        activeProfileHolder.clear()
+
+        assertFalse(editor.loadForEdit())
+    }
+
+    @Test
+    fun `a rider's form and a new rider's form both stay open`() = runTest {
+        seedActiveProfile()
+
+        assertTrue(editorForActiveProfile().loadForEdit())
+        assertTrue(viewModel.loadForEdit())
     }
 
     @Test

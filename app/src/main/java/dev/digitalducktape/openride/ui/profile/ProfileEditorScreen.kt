@@ -102,7 +102,9 @@ fun ProfileEditorRoute(
     val context = LocalContext.current
     var cameraError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) { viewModel.loadForEdit() }
+    LaunchedEffect(Unit) {
+        if (!viewModel.loadForEdit()) onCancel()
+    }
     LaunchedEffect(uiState.saved) {
         if (uiState.saved) onSaved()
     }
@@ -208,7 +210,10 @@ fun ProfileEditorScreen(
     val imeBottomDp = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     val keyboardClearance = editorKeyboardClearance(imeBottomDp, fieldFocused = focusedRow >= 0)
 
-    LaunchedEffect(focusedRow, scrollState.maxValue) {
+    // Typing counts too: a rider who drags the page can leave the field under the keyboard, and the
+    // next key brings it back.
+    val typed = with(uiState) { listOf(name, weightInput, ftpInput, birthYearInput, maxHrInput) }
+    LaunchedEffect(focusedRow, scrollState.maxValue, typed) {
         if (focusedRow < 0 || scrollState.maxValue <= 0) return@LaunchedEffect
         val target = if (focusedRow >= 2) scrollState.maxValue else 0
         scrollState.animateScrollTo(target)

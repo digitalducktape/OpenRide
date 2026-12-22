@@ -90,11 +90,14 @@ class ProfileEditorViewModel(
      * Prefills the form from the active rider's profile when in edit mode. Safe to call
      * repeatedly (LaunchedEffect on the screen); only the first call loads, so in-progress
      * edits are never clobbered by recomposition.
+     *
+     * Returns `false` when there is no rider to edit (switched away just as the form opened):
+     * the form would be blank and could never save, so the caller closes it.
      */
-    suspend fun loadForEdit() {
-        if (!editActiveProfile || loadedForEdit) return
-        val id = activeProfileHolder.activeProfileId.value ?: return
-        val profile = profileRepository.getProfile(id) ?: return
+    suspend fun loadForEdit(): Boolean {
+        if (!editActiveProfile || loadedForEdit) return true
+        val id = activeProfileHolder.activeProfileId.value ?: return false
+        val profile = profileRepository.getProfile(id) ?: return false
         loadedForEdit = true
         _uiState.value = ProfileEditorUiState(
             name = profile.name,
@@ -108,6 +111,7 @@ class ProfileEditorViewModel(
             maxHrInput = profile.maxHeartRateBpm?.toString() ?: "",
             currentYear = currentYear,
         )
+        return true
     }
 
     fun onNameChange(name: String) {
