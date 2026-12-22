@@ -172,16 +172,17 @@ class NowPlayingMonitor(context: Context) {
             meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
         )
         val artUriChanged = incomingArtUri != null && incomingArtUri != prev?.artUri
-        // Reuse the cached Bitmap while the same track is playing: Android returns a fresh Bitmap
-        // instance on every MediaMetadata IPC read, which otherwise breaks data-class equality and
-        // causes album art thumbnails to flicker on playback-state ticks. Still refresh if artUri
-        // changes (e.g., late-arriving cover art) or if the cached Bitmap was recycled.
-        val art = if (sameTrack && !artUriChanged && prev.art != null && !prev.art.isRecycled) {
-            prev.art
-        } else {
-            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val incomingArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        // Android hands over a new copy of the cover on every read, which makes the picture flicker
+        // on playback-state ticks, so an identical cover keeps the copy already shown. Compared by
+        // its pixels, not the song: some apps send a new title first and its cover after.
+        val shownArt = prev?.art?.takeUnless { it.isRecycled }
+        val art = when {
+            incomingArt == null -> shownArt.takeIf { sameTrack && !artUriChanged }
+            shownArt != null && shownArt.sameAs(incomingArt) -> shownArt
+            else -> incomingArt
         }
         val artUri = incomingArtUri ?: if (sameTrack) prev.artUri else null
         val playback = c.playbackState
