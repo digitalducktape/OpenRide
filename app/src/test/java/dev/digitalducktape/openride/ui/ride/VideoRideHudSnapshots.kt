@@ -59,6 +59,7 @@ class VideoRideHudSnapshots {
         val hudVisible: Boolean = true,
         val nowPlaying: NowPlaying? = null,
         val graphMetric: EffortGraphMetric = EffortGraphMetric.OUTPUT,
+        val remainingSec: Int? = null,
     )
 
     private fun sampleIntervalWave(extreme: Boolean = false): List<RideSample> =
@@ -178,6 +179,7 @@ class VideoRideHudSnapshots {
                 nowPlaying = NowPlaying("com.example.music", "Title", "Artist", null, null, isPlaying = true, canPrevious = true, canNext = true),
             ),
             Shot("video-hud-hr-z3", withZones(138)),
+            Shot("video-hud-remaining", withZones(138), remainingSec = 914),
             Shot("video-hud-hr-z4-graph", withZones(158), graphMetric = EffortGraphMetric.HEART_RATE),
             Shot("video-hud-hr-z5-warm", withZones(168)),
             Shot("video-hud-hr-z5-redline", withZones(184)),
@@ -218,7 +220,11 @@ class VideoRideHudSnapshots {
                             )
                         }
                         if (shot.hudVisible) {
-                            VideoElapsedPanel(uiState = shot.state, modifier = Modifier.align(Alignment.TopStart))
+                            VideoElapsedPanel(
+                                uiState = shot.state,
+                                modifier = Modifier.align(Alignment.TopStart),
+                                remainingSec = shot.remainingSec,
+                            )
                             Column(
                                 modifier = Modifier.align(Alignment.TopEnd),
                                 horizontalAlignment = Alignment.End,

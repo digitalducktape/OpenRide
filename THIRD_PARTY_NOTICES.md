@@ -193,7 +193,8 @@ Video courtesy of [Dareful](https://dareful.com), licensed under
 [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
 Changes: one frame, cropped and scaled, with OpenRide's ride overlay drawn over it. The README's
 `docs/screenshots/overlay_bubble.png`, `overlay_compact.png` and `overlay_expanded.png` show
-other frames of the same video, changed the same way. The credit
+other frames of the same video, changed the same way, and `docs/screenshots/class.png` uses one in
+place of a class video. The credit
 is also in the release notes of the version that adds it, which the app shows on About & support.
 
 ## Third-party content at runtime

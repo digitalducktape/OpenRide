@@ -4,153 +4,103 @@
   <img src="docs/screenshots/header.png" width="100%" alt="OpenRide: the open source bike app for your workout" />
 </p>
 
-OpenRide is a free, independent workout app for the Peloton Bike (Gen 2) and Bike+. It replaces the screen you normally see when you turn on the bike with a similar-feeling experience: live stats while you ride, a library of free cycling videos, workout mini-games, and a history of all your past rides. You don't need a Peloton subscription.
+OpenRide is a free workout app for the Peloton Bike (Gen 2) and Bike+. It shows your live numbers, plays free cycling classes from YouTube, has 12 mini-games you control by pedaling, and keeps a history of every ride. You don't need a Peloton subscription.
 
-It's installed using a free tool called [OpenPelo](https://github.com/doudar/Openpelo), which lets you add apps to the bike's tablet. This doesn't require rooting the device or unlocking anything permanently.
-
-<p align="center">
-  <img src="docs/screenshots/home.png" width="32%" alt="Home: Quick start and the Games tile, tabs along the bottom" />
-  <img src="docs/screenshots/live_ride.png" width="32%" alt="Live ride metrics" />
-  <img src="docs/screenshots/classes.png" width="32%" alt="Classes catalog" />
-</p>
-
-## New in 1.5
-
-A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
-
-- **Peloton update fix:** Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally and reads your cadence, resistance and output straight from the bike, with no second app to install.
-  - **If OpenRide already closes on opening:** It can't update itself, so install 1.5 from a computer. [Here are the steps](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update).
-  - **On a Bike+:** Tap OK when the tablet asks about USB access.
-  - **If your numbers don't show:** Restart the tablet and open OpenRide first. This is new, so [tell us](https://github.com/digitalducktape/openride/issues) if that doesn't help.
-  - **Credits:** Reading the bike directly is built on [AfferFree](https://github.com/doudar/AfferFree) by [doudar](https://github.com/doudar), who shared it as open source. Thanks also to jimbasilio for the PR ([#109](https://github.com/digitalducktape/openride/pull/109)).
-- **Ride data webhook:** Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in **Settings → Ride webhook**, and each rider has their own ([what's sent](docs/WEBHOOK.md)). Thanks to johnnnjoseph for the PR ([#106](https://github.com/digitalducktape/openride/pull/106)).
-- **New video playback settings:** Thanks to jimbasilio for the PRs ([#107](https://github.com/digitalducktape/openride/pull/107), [#108](https://github.com/digitalducktape/openride/pull/108)).
-  - **Auto-pause:** Turn auto-pause off to keep the ride and class going when you stop pedaling.
-  - **Hide class captions:** The CC button still turns them on.
-
-## New in 1.4
-
-A new OpenRide mini-modal records your ride stats while you use other apps like Netflix, Zoom, Plex, a browser and others. And a refreshed Settings page lets you set metric units.
-
-- **Ride stats over other apps:** Start a ride, then switch to any app on your tablet. All metrics get recorded and stored as a ride. Choose from a small bubble, one row of the metrics you want to see, or a larger card with averages, bests and a live graph. Drag it anywhere and pinch to zoom to the size you want. Thanks to DarkWingMcQuack for the idea ([#100](https://github.com/digitalducktape/openride/issues/100)).
-- **Metric unit setting:** Settings now lets you choose Imperial or Metric for your rides ([#103](https://github.com/digitalducktape/openride/issues/103)).
-- **Refreshed Settings tab:** We streamlined the Settings tab to make it easier to navigate.
+You install it on the bike's own tablet with [OpenPelo](https://github.com/doudar/Openpelo), a free tool for your computer. There's no rooting, and you can uninstall it at any time.
 
 <p align="center">
-  <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
-  <img src="docs/screenshots/overlay_compact.png" width="32%" alt="The mini row: time, output, cadence, resistance and distance in one line over the video" />
-  <img src="docs/screenshots/overlay_expanded.png" width="32%" alt="The larger card: output, cadence and resistance with a live graph, averages, bests, and Pause and End buttons" />
+  <img src="docs/screenshots/class.png" width="49%" alt="A class: the video, with time elapsed and remaining on the left, buttons on the right, and cadence, output, a live graph, resistance and heart rate below" />
+  <img src="docs/screenshots/live_ride.png" width="49%" alt="Just Ride: a large output number with its power zone, above the same metrics bar" />
 </p>
 
-<sub>Background video: [Dirt Road Drive](https://dareful.com/dirt-road-drive/), courtesy of [Dareful](https://dareful.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).</sub>
-
-## New in 1.3
-
-Under-the-hood improvements: steadier lean steering in the camera games with a **Low / Normal / High** sensitivity setting in the games hub, clearer handling when the bike's sensors don't answer, and no surprise pause while you set up a game.
-
-## New in 1.2
-
-Seven new mini-games, circuits that change every ride, and a round of fixes for classes and your ride history.
-
-- **Seven new games:** Watt Lane, Balloon Pump, Keepy Uppy, Power Grid, Ready for Launch, The Pull and Gate Crasher. See [The games](#the-games).
-- **Fresh circuits every ride:** each slot in a circuit now draws from a pool of games that suit it, so the same 30-minute circuit plays differently each time.
-- **Gentler targets:** the new games ask for about a third of your FTP to reach their main goal, so they're fun at a comfortable effort. Push harder for more stars.
-- **Ride to your own music:** **Mute class** in the class player turns the class's sound off and lets your music app play. A class you open while music is playing starts muted.
-- **Sharper class video:** classes now ask YouTube for a format the bike plays smoothly, so the picture holds its resolution instead of dropping to 480p.
-- **Delete a ride:** the bin button on a ride's details removes it from your history.
-- **Import your Peloton history:** **Settings → Import Peloton history** adds the cycling rides from Peloton's workout-history CSV export to your history. Thanks to coyotemojo and Drewmiller1 for asking for these two.
-- **About & support:** **Settings → About & support** shows what's new in your version, where to send feedback, and how to help fund the app.
-
-## Support OpenRide
-
-OpenRide is free and always will be. If it's made your rides better and you'd like to help keep it going, you can buy the developer a coffee:
-
-<a href="https://buymeacoffee.com/digitalducktape"><img src="https://img.buymeacoffee.com/button-api/?text=Support%20OpenRide%20Development&emoji=&slug=digitalducktape&button_colour=5F7FFF&font_colour=ffffff&font_family=Bree&outline_colour=000000&coffee_colour=FFDD00" alt="Support OpenRide Development on Buy Me a Coffee" /></a>
-
-On the bike, **Settings → About & support** shows a QR code for the same page, so you can scan it with your phone.
-
-## New in 1.1
-
-Your music now has a place in the app, the bike's home screen is a setting you can switch on, and the heart-rate strap and the ride screens got a round of fixes.
-
-- **Music player:** see what's playing in your music app, with its cover, song and artist and previous, play/pause and next buttons, in the top bar and on the Just Ride screen. Tested with Spotify, Apple Music, Pandora, SiriusXM and Plexamp. See [Music player](#music-player).
-- **Music in the games:** game music steps aside while your own music plays, the **♪** button in the hub and in every game opens the player, and there's a Game music switch in the hub's settings.
-- **Home screen setting:** **Settings → Set OpenRide as the home screen launcher** makes OpenRide the screen the bike starts into, with no computer or `adb` commands. This fixes [#47](https://github.com/digitalducktape/openride/issues/47), and the home-screen part of [#63](https://github.com/digitalducktape/openride/issues/63) on the newer tablet. Pressing Home also no longer opens a second copy of the app.
-- **Heart-rate strap:** it now connects reliably, reconnects by itself when the link drops, and shows **Connected • 72 bpm** on the pairing screen. Your heart rate also shows in the games.
-- **Ride screen and display fixes:** bigger readings on the ride screens, form labels that no longer overlap their boxes, games that fill the bike's whole screen with no side bars, and one sensor warning that every screen shows and clears together, including when the bike's sensor board goes quiet.
-
-## New in 1.0
-
-This update brings a new Kart Race, a games hub for your workouts, better game graphics, music and sounds, and a new look for the whole app.
-
-- **Games hub (BETA):** pick games and circuits, build your own circuits, and play as many as you like. The whole session saves as one ride.
-- **New game, Kart Race:** 3-lap races against seven rivals on four tracks. Pedal to drive, lean to steer, and add resistance to drift. Grab items along the way and see if you can be first across the line.
-- **Better graphics and sound:** every game has a new look, new music and new sound effects, and they load faster too.
-- **A new look for the app:** bigger controls, sensor and heart-rate status always in view, and simpler navigation with tabs along the bottom.
-- **Easier to install:** you can now install OpenRide straight from [OpenPelo](https://github.com/doudar/Openpelo)'s app catalog. See [Getting the app](#getting-the-app).
+[Install](#getting-the-app) · [What's new](CHANGELOG.md) · [Features](#what-it-does) · [Mini-games](#mini-games-beta) · [Get help](#help-and-feedback) · [Support the project](#support-openride)
 
 ## What it does
 
-- **Live stats while you ride:** cadence, resistance, power, and speed, pulled straight from the bike itself, with no subscription required
-- **A screen built for the bike:** big, simple controls readable from the saddle, tabs along the bottom, the bike's sensor and heart-rate status always in view, and each rider's own colour throughout
-- **A profile for everyone in the house:** each rider gets their own name, picture, and workout history
-- **A library of free classes:** a constantly-updating selection of cycling videos pulled in automatically, so there's always something new to ride to
-- **A music player for your own music:** what's playing in Spotify, Apple Music, Pandora, SiriusXM, Plexamp and other music apps, with controls, right on the ride screen. [Details below](#music-player)
-- **Mini-games (BETA):** five pedal-powered games, including a full Kart Race, plus 20-, 30- and 45-minute game circuits and circuits you build yourself. [Details below](#mini-games-beta)
-- **Ride history and personal bests:** a calendar of every past ride, plus your all-time best output, cadence, and duration
-- **Bring your Peloton history with you:** import the workout-history CSV from your Peloton profile (**Settings → Import Peloton history**) and your past rides join your history, totals and personal bests. The export is a summary per ride, so imported rides have no graph
-- **Export your ride data:** download any ride as a file (TCX or CSV) to keep or use elsewhere, so your data is always yours
-- **Heart-rate strap and Bluetooth headphone support:** pair a heart-rate monitor, see your bpm on the ride screens and in the games, and headphone audio just works once paired
+### Ride
+
+**Just Ride** starts straight away, or you can set a time or output goal first. Classes and Just Ride share one bar with your cadence, output, resistance, speed, distance and total output. It also graphs the last two and a half minutes, and you tap a number to choose what it shows.
+
+- Set your FTP to see which of seven power zones you're in.
+- Pair a Bluetooth heart rate strap to see your heart rate. Add your birth year or max heart rate and it shows your heart rate zone too. A watch paired through [Grupetto](https://github.com/doudar/grupetto) also works.
+- The ride pauses when you stop pedaling. You can turn that off in Settings.
+- Load a GPX route and follow your progress along it.
+
+### Take a class
+
+The **Classes** tab collects free cycling videos from YouTube, both coached workouts and scenic rides. Filter them by type or length, hide the ones you've finished, or tap **Random ride**. You can add your own channels and playlists in **Settings → Content sources**.
+
+Your numbers and the buttons sit around the video and never cover it. The screen shows the time left in the class, and tapping the timers hides them. You can also mute the class and ride to your own music.
 
 <p align="center">
-  <img src="docs/screenshots/ride_summary.png" width="32%" alt="Ride summary with export" />
-  <img src="docs/screenshots/history.png" width="32%" alt="Ride history and personal records" />
-  <img src="docs/screenshots/settings.png" width="32%" alt="Settings: rider, units, permissions and data on one page" />
+  <img src="docs/screenshots/classes.png" width="49%" alt="The Classes tab: rows of cycling videos with filters for type and length" />
+  <img src="docs/screenshots/history.png" width="49%" alt="The History tab: lifetime totals, personal records, past rides and a calendar" />
 </p>
 
-## Music player
+### Look back at your rides
 
-OpenRide shows whatever your music app is playing: the cover, the song and the artist, with **previous**, **play/pause** and **next** buttons. It's a card in the top bar on every screen, and a larger panel beside the numbers on the Just Ride screen. It doesn't stream music itself, so you keep using your own app and your own account. Class videos have no player, because the class's own audio is the point.
+**History** has your totals, personal records and a calendar of past rides. Open a ride to see its graphs, and your time in each heart rate zone if you've set one up. Everyone in the house gets their own profile, picture and history.
 
-It works with music apps that tell Android what they're playing. It's been tried on the bike with Spotify, Apple Music, Pandora, SiriusXM and Plexamp (a way to play your own library from a Plex server on a NAS).
+- Export a ride as TCX or CSV.
+- Import your past rides from Peloton's workout-history CSV in **Settings → Import Peloton history**. That file only has a summary of each ride, so imported rides have no graphs.
+- Send each ride to Home Assistant or your own server with a [ride webhook](docs/WEBHOOK.md).
+- OpenRide saves a backup on the bike after every ride. **Settings → Back up** makes a copy to keep somewhere else.
 
-**To set it up**, open **Settings**:
+### Use other apps while you ride
 
-1. **Set music app:** pick the app you listen to. When nothing is playing, the player offers to open it.
-2. **Enable music now playing notifications:** turn the switch on. Android needs you to give OpenRide **Notification access** before it will share what other apps are playing, and takes you to that screen.
+Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. Turn it on with **Settings → Display OpenRide in other apps**.
 
-Android words that permission as access to all notifications. OpenRide only uses it to find out what's playing: it never reads, stores or reacts to a notification, and nothing leaves the bike. You can turn it off again at any time in the same place.
+<p align="center">
+  <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
+  <img src="docs/screenshots/overlay_compact.png" width="32%" alt="The row: time, output, cadence, resistance and distance in one line over the video" />
+  <img src="docs/screenshots/overlay_expanded.png" width="32%" alt="The full card: output, cadence and resistance with a live graph, averages, bests, and Pause and End buttons" />
+</p>
 
-Good to know:
+### Play your own music
 
-- **Songs and playlists are picked in your music app.** OpenRide shows and controls what's playing, but Spotify, Apple Music and Pandora don't let other apps browse their libraries.
-- **Players disappear when music stops for a while.** Most apps let go of their session after a pause, and the player goes with it. Press play in the music app and it's back.
-- **In the games**, the **♪** button in the hub and in each game opens the player (a game pauses until you tap **Done**), and game music turns itself off while your music plays.
+OpenRide shows the song playing in your music app, with its cover and buttons for previous, play/pause and next. The player is in the top bar, on Just Ride, beside a class and in the games. It has been tried on the bike with Spotify, Apple Music, Pandora, SiriusXM and Plexamp.
+
+To set it up, open **Settings**, choose your app under **Set music app**, then turn on **Enable music now playing notifications**. Android will ask you to give OpenRide access to notifications, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
+
+You still pick songs and playlists in the music app itself. If the player disappears after a long pause, press play in the music app to bring it back.
 
 ## Mini-games (BETA)
 
-> [!IMPORTANT]
-> **The mini-games are in BETA.** They are new, they have only had a little time on a real bike, and difficulty and scoring are still being tuned, so expect rough edges. **Feedback, ideas and pull requests are very welcome**. They are how we make this better. See [Help us make it better](#help-us-make-it-better) below.
+Open the **Games** tab and tap **Enter Games**. Your cadence, resistance and power are the controller. Play one game, ride a circuit or build your own, and the whole visit is saved as one ride.
 
-Workouts that play like games. Tap **Enter Games** (the **Games** tab, or the *Games BETA* card on Home) and the Games hub opens: pick a game, a circuit or build your own, calibrate the camera once, and play as many as you like. The whole visit is saved as one ride. The bike's cadence, resistance and power are the controller: pedal to move, turn the resistance knob to score more, and the game keeps track of the rest. Each visit shows in your history like any other ride.
-
-<p align="center">
-  <img src="docs/screenshots/games_hub.png" width="49%" alt="The Games hub: games and circuits to pick from" />
-  <img src="docs/screenshots/circuit_progress.png" width="49%" alt="A 30-minute circuit: its warm-up, work and recovery segments, ready to start" />
-</p>
-
-### The games
-
-<p align="center">
-  <img src="docs/screenshots/game_dodge_ball.png" width="49%" alt="Dodge Ball: a ball rolling toward you down a sunset road" />
-  <img src="docs/screenshots/game_tug_of_war.png" width="49%" alt="Tug of War: a rope across a river, pulling against a robot" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/game_safe_cracker.png" width="49%" alt="Safe Cracker: a dial to turn with the resistance knob" />
-  <img src="docs/screenshots/game_cadence_karaoke.png" width="49%" alt="Cadence Karaoke: keep the ball in the box by holding a target cadence" />
-</p>
 <p align="center">
   <img src="docs/screenshots/game_kart_race.png" width="49%" alt="Kart Race: racing along a harbour at sunset, fourth of eight" />
+  <img src="docs/screenshots/game_dodge_ball.png" width="49%" alt="Dodge Ball: a ball rolling toward you down an open road" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/game_power_grid.png" width="49%" alt="Power Grid: a generator shed lighting up a valley town at night" />
+  <img src="docs/screenshots/game_gate_crasher.png" width="49%" alt="Gate Crasher: cantering toward a fence, seen between the horse's ears" />
+</p>
+
+| Game | How it plays |
+| --- | --- |
+| **Dodge Ball** | A first-person ride down an open road. **Lean your head** to dodge balls coming at you, or switch to *Catch* mode and lean into the gold ones. Keep your cadence above the floor so your points count. Uses the camera. |
+| **Tug of War** | A rope across a river and a robot on the other bank. Your watts against its watts: out-pedal the bot to win the round, and brace through its surges. Best-of-rounds matches. |
+| **Safe Cracker** | A vault dial that you turn with the **resistance knob**. Hit each number and hold it to crack the safe, then move to the next, but keep your power under the cap or the alarm trips. |
+| **Cadence Karaoke** | A neon tunnel with a target rpm set to the beat. Pedal at the target to keep the ball in the box; the **−** and **+** buttons set the pace you're comfortable with. |
+| **Kart Race** | A Grand Prix of 3-lap races against seven rivals on four tracks. Pedal to drive, **lean your head** to steer, add resistance to drift and charge a boost, and tap to use the items you pick up. Pick your kart and starting track in the hub. Uses the camera. |
+| **Watt Lane** | A glowing lane across the screen, and your watts set the arrow's height. Stay in the lane as it rises and falls, and catch the jumps it announces. A gentle warm-up. |
+| **Balloon Pump** | Your pedaling drives an air pump. Push past the line to fill each balloon, which gets harder to fill near the end, then tie it off. Race to fill a set number, or fill as many as you can. |
+| **Keepy Uppy** | Keep a balloon in the air over a fan your pedaling drives, while gusts, rain and birds push it down. Turn on *Steer* to **lean** and slide the fan under it. |
+| **Power Grid** | Your bike turns a valley town's generator. Keep up with the evening's demand to light the houses, the street lamps, the funfair and the stadium, and push through storm repairs. |
+| **Ready for Launch** | Fill the rocket's tank, then push hard at liftoff to climb through the clouds to orbit and on toward the Moon. One launch a round. |
+| **The Pull** | A sled pull at a county fair. The sled gets heavier the further you drag it, so see how far you can get. Just Ride only. |
+| **Gate Crasher** | Show jumping, seen from the saddle. Pedal to canter round the course and **stand up** on the bike at each fence's take-off line to clear it. Uses the camera. |
+
+<details>
+<summary>More game screenshots</summary>
+
+<p align="center">
+  <img src="docs/screenshots/game_tug_of_war.png" width="49%" alt="Tug of War: a rope across a river, pulling against a robot" />
+  <img src="docs/screenshots/game_safe_cracker.png" width="49%" alt="Safe Cracker: a dial to turn with the resistance knob" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/game_cadence_karaoke.png" width="49%" alt="Cadence Karaoke: keep the ball in the box by holding a target cadence" />
   <img src="docs/screenshots/game_kart_race_options.png" width="49%" alt="Kart Race in the hub: pick your kart and starting track" />
 </p>
 <p align="center">
@@ -159,103 +109,101 @@ Workouts that play like games. Tap **Enter Games** (the **Games** tab, or the *G
 </p>
 <p align="center">
   <img src="docs/screenshots/game_keepy_uppy.png" width="49%" alt="Keepy Uppy: a red balloon over a fan in a meadow, with a rain cloud and a bird" />
-  <img src="docs/screenshots/game_power_grid.png" width="49%" alt="Power Grid: a generator shed lighting up a valley town at night" />
+  <img src="docs/screenshots/game_ready_for_launch.png" width="49%" alt="Ready for Launch: a rocket in orbit above the Earth, the Moon ahead" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/game_ready_for_launch.png" width="49%" alt="Ready for Launch: a rocket in orbit above the Earth, the Moon ahead" />
   <img src="docs/screenshots/game_the_pull.png" width="49%" alt="The Pull: hauling a sled down a dirt track past a cheering crowd" />
 </p>
-<p align="center">
-  <img src="docs/screenshots/game_gate_crasher.png" width="49%" alt="Gate Crasher: cantering toward a fence, seen between the horse's ears" />
-</p>
 
-| Game | How it plays |
-| --- | --- |
-| **Dodge Ball** | A first-person ride down a sunset road. **Lean your head** to dodge balls coming at you, or switch to *Catch* mode and lean into the gold ones. Keep your cadence above the floor so your points count. Uses the camera. |
-| **Tug of War** | A rope across a river and a robot on the other bank. Your watts against its watts: out-pedal the bot to win the round, and brace through its surges. Best-of-rounds matches. |
-| **Safe Cracker** | A vault dial that you turn with the **resistance knob**. Hit each number and hold it to crack the safe, then move to the next, but keep your power under the cap or the alarm trips. |
-| **Cadence Karaoke** | A neon tunnel with a target rpm set to the beat. Pedal at the target to keep the ball in the box; the **−** and **+** buttons set the pace you're comfortable with. |
-| **Kart Race** | A Grand Prix of 3-lap races against seven rivals on four tracks. Pedal to drive, **lean your head** to steer, add resistance to drift and charge a boost, and tap to use the items you pick up. Pick your kart and starting track in the hub. Uses the camera. |
-| **Watt Lane** | A glowing lane across the screen, and your watts set the arrow's height. Stay in the lane as it rises and falls, and catch the jumps it announces. A gentle warm-up. |
-| **Balloon Pump** | Your pedalling drives an air pump. Push past the line to fill each balloon, which gets harder to fill near the end, then tie it off. Race to fill a set number, or fill as many as you can. |
-| **Keepy Uppy** | Keep a balloon in the air over a fan your pedalling drives, while gusts, rain and birds push it down. Turn on *Steer* to **lean** and slide the fan under it. |
-| **Power Grid** | Your bike turns a valley town's generator. Keep up with the evening's demand to light the houses, the street lamps, the funfair and the stadium, and push through storm repairs. |
-| **Ready for Launch** | Fill the rocket's tank, then push hard at liftoff to climb through the clouds to orbit and on toward the Moon. One launch a round. |
-| **The Pull** | A sled pull at a county fair. The sled gets heavier the further you drag it, so see how far you can get. Just Ride only. |
-| **Gate Crasher** | Show jumping, seen from the saddle. Pedal to canter round the course and **stand up** on the bike at each fence's take-off line to clear it. Uses the camera. |
+</details>
 
-Each game can be played on its own as a **Just Ride** for a set time, open-ended, or (for Dodge Ball, Tug of War and Safe Cracker) for a set number of rounds, at Easy, Standard or Hard.
+You can play a game for a set time or for as long as you like, on Easy, Standard or Hard. Dodge Ball, Tug of War and Safe Cracker can also run for a set number of rounds.
 
 ### Circuits
 
-A circuit strings the games into a structured interval workout (warm-up, work and recovery segments, each with its own game) in **20, 30 or 45 minutes**, with a fresh mix of games every ride, or one you build yourself (up to 12 games and 90 minutes, saved as *My circuit 1-3*). A progress strip shows where you are, and the summary at the end lists every game and its result.
+A circuit is an interval workout made of games, with a warm-up, work and recovery. Choose 20, 30 or 45 minutes, and you'll get a new mix of games each time. You can also build and save three of your own, with up to 12 games and 90 minutes each.
+
+<p align="center">
+  <img src="docs/screenshots/games_hub.png" width="49%" alt="The Games hub: games and circuits to pick from" />
+  <img src="docs/screenshots/circuit_progress.png" width="49%" alt="A 30-minute circuit: its warm-up, work and recovery segments, ready to start" />
+</p>
 
 ### Good to know
 
-- **Resistance scores more.** In the effort games (Dodge Ball and Tug of War), points get a multiplier from 1.0× at light resistance (30% or less) up to 1.5× at 60% and above, but only while you're pedaling at 60 rpm or more, so grinding at a standstill doesn't count.
-- **Targets follow your FTP.** Games scale their power targets to your FTP. Set it in **Settings → Edit profile**; until you do, they assume 150 W.
-- **The camera is optional, and private.** Only Dodge Ball, Kart Race and Gate Crasher need it (and the optional lean modes in Tug of War and Keepy Uppy), to find where your head is or whether you're standing. It looks for a head position, and nothing is recorded or saved. If you don't allow the camera, circuits leave out the games that need it. A well-lit room helps.
-- **Music and sound effects are generated on the device.** Game music turns itself off while you're playing your own music (you can set it to always on or off, and set volumes, in the hub's settings).
-- **Stars and personal bests.** Each game awards up to three stars and remembers your best.
+- **Set your FTP** in **Settings → Edit profile**. Games base their power targets on it, and use 150 W until you do.
+- **The camera is optional.** Dodge Ball, Kart Race and Gate Crasher use it to see where your head is, and so do the lean modes in Tug of War and Keepy Uppy. Nothing is recorded or saved. Without it, circuits skip the games that need it. A well-lit room helps.
+- **Resistance earns points.** In Dodge Ball and Tug of War, more resistance multiplies your score by up to 1.5, as long as you're pedaling at 60 rpm or more.
+- **Game music** turns off while your own music plays. You can change that in the hub's settings.
 
-### Help us make it better
-
-The games are the newest part of OpenRide, and the part that most needs real riders. The difficulty numbers are educated guesses, there are rough edges nobody has hit yet, and there are plenty of ideas still to try. If you ride them, **please tell us what you think**:
-
-- **Feedback and bugs:** [open an issue](https://github.com/digitalducktape/openride/issues/new). Was a game too hard or too easy? Did the camera lose you? Did the music or a screen feel off? Tell us your bike (Gen 2 or Bike+) and what happened.
-- **Ideas:** a new game, a new circuit, a better way to score? [Open an issue](https://github.com/digitalducktape/openride/issues/new) and describe it. The [tuning and follow-up list](https://github.com/digitalducktape/openride/issues/49) shows what's already planned.
-- **Pull requests:** very welcome, from a typo to a whole new game. [docs/GAMES.md](docs/GAMES.md) explains how the games are built and how to add one (they're a [Godot](https://godotengine.org/) project). Small, focused PRs are easiest to review, and it's worth opening an issue first for anything big.
-
-Please keep any new game original: mechanics can be inspired by classic ideas, but names, art, audio and code should be your own or under a permissive licence.
+The games are still being tuned. If one was too hard, too easy or lost track of you, [tell us](https://github.com/digitalducktape/openride/issues/new).
 
 ## Getting the app
 
-OpenRide isn't in an app store, but you don't need to be technical to install it: it's listed in [OpenPelo](https://github.com/doudar/Openpelo)'s app catalog, so installing it takes a few clicks.
+### Install with OpenPelo
 
-### Install with OpenPelo (recommended)
+1. Set up OpenPelo on your computer and [connect it to the bike](https://github.com/doudar/Openpelo#connect-a-device).
+2. Choose the bike under **Target Device**. Under **Compatible applications**, open **Fitness** and tick **OpenRide**.
+3. Click **Install selected**.
+4. Open OpenRide on the bike and add a rider.
 
-1. **Set up OpenPelo** on your computer and connect it to the bike, following [its instructions](https://github.com/doudar/Openpelo#connect-a-device). OpenPelo brings its own connection tools; you don't need to install anything else.
-2. **Pick OpenRide.** In OpenPelo, choose the bike under **Target Device**. In **Compatible applications**, open the **Fitness** category (or **All apps**) and tick **OpenRide**.
-3. **Click Install selected.** OpenPelo downloads the latest OpenRide release from this repo and installs it; **ADB activity** shows the progress.
-4. **Open OpenRide** on the bike. It starts on a "Who's riding?" screen: add a rider and you're in.
+On a Bike+, tap **OK** if the tablet asks about USB access. That's how OpenRide reads the bike.
 
-### Other ways to install
+### Install with adb
 
-- **A downloaded APK:** grab the latest `openride-real-*.apk` from the [Releases page](https://github.com/digitalducktape/openride/releases/latest), then use OpenPelo's **Install local APK**, or `adb install -r openride-real-*.apk` if you already use `adb`.
-- **Build it yourself:** you'll need Java 21, the [Godot 4.7.2](https://godotengine.org/download/archive/) editor (the mini-games are a Godot project; see [docs/GAMES.md](docs/GAMES.md)) and a copy of this repo. Then, in a terminal opened to that folder:
+If you already use `adb`, download the latest `openride-real-*.apk` from the [Releases page](https://github.com/digitalducktape/openride/releases/latest) and run:
 
-  ```sh
-  export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot   # wherever Godot 4.7.2 is
-  ./gradlew :app:assembleDebugReal
-  ```
+```sh
+adb install -r openride-real-*.apk
+```
 
-  The app lands at `app/build/outputs/apk/debugReal/app-debugReal.apk`; install it as above.
+### Make it the bike's home screen
 
-### Make it the bike's home screen (optional)
+Turn on **Settings → Set OpenRide as the home screen launcher** and choose OpenRide when Android asks. Turning it off brings back the bike's own home screen. Before you rely on it, read the [install guide](docs/INSTALL.md). It covers how to stop a Peloton software update from undoing this, and what to do if Peloton's screen still appears on top.
 
-To make OpenRide the screen that greets you when the bike turns on, turn on **Settings → Set OpenRide as the home screen launcher**, then choose OpenRide in Android's prompt. Turning it off puts the bike's previous home app back. Making sure a Peloton software update doesn't undo this, and what to do if Peloton's own screen still comes up over OpenRide on newer software, are covered step by step in **[docs/INSTALL.md](docs/INSTALL.md)**. Please read it in full before starting: the order of steps there matters.
+### Update
 
-### Staying up to date
+OpenRide checks for a new version each time it starts and shows a notice when there is one. You can also check in **Settings → About & support**. The [changelog](CHANGELOG.md) lists what changed in every release.
 
-Once it's installed, OpenRide checks this repo's [Releases](https://github.com/digitalducktape/openride/releases) on its own each time it launches, and shows a notice at the top of the screen when a newer build is available. Tap it (or go to **Settings → About & support → Check for updates**) to download and install; no computer needed. Reinstalling from OpenPelo's catalog also gets you the latest release. See [docs/INSTALL.md](docs/INSTALL.md#in-app-updates-t22--22) for details.
+If OpenRide closes as soon as you open it, you probably have 1.4 or older and a newer Peloton update. [Install the latest version from a computer](docs/INSTALL.md#if-the-bikes-numbers-stop-after-a-peloton-update) to fix it.
 
 ## Privacy
 
-Sharing usage metrics is **off until you say yes**: OpenRide asks once, and nothing is sent otherwise. If you opt in, it sends anonymous counts of which screens and features get used, so we know what to fix. No names, heart rate, power, or song or artist info. To turn it off, turn off **Settings → Share app usage metrics**. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what is sent.
+Your rides stay on the bike unless you export them, make a backup elsewhere or set up a ride webhook.
 
-Ride data leaves the bike only if a rider sets up a ride webhook (**Settings → Ride webhook**), and then only to the address they enter. [docs/WEBHOOK.md](docs/WEBHOOK.md) lists exactly what is sent.
+OpenRide asks once if you'd like to share anonymous counts of which screens and features you use, and sends nothing unless you agree. The counts never include names, heart rate, power, or song or artist info. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what's sent, and you can change your mind in **Settings → Share app usage metrics**.
+
+## Help and feedback
+
+[Open an issue](https://github.com/digitalducktape/openride/issues/new) for bugs, questions and ideas. Tell us which bike you have (Gen 2 or Bike+) and what you were doing when it happened. A screenshot helps.
+
+## Support OpenRide
+
+OpenRide is free and always will be. If you enjoy it and want to help keep it going, you can buy the developer a coffee. The same page is a QR code on the bike, under **Settings → About & support**.
+
+<a href="https://buymeacoffee.com/digitalducktape"><img src="https://img.buymeacoffee.com/button-api/?text=Support%20OpenRide%20Development&emoji=&slug=digitalducktape&button_colour=5F7FFF&font_colour=ffffff&font_family=Bree&outline_colour=000000&coffee_colour=FFDD00" alt="Support OpenRide Development on Buy Me a Coffee" /></a>
 
 ## For developers
 
-The rest of this section is technical detail for anyone contributing to the code. Feel free to skip it otherwise.
+Pull requests are welcome, from typo fixes to new games. Small ones are easiest to review, and it's worth opening an issue before you start something big. New games need original names, art, audio and code, or ones under a permissive license.
 
-- Kotlin + Jetpack Compose, single-activity, `minSdk 29` (the Bike+'s Android 10), package `dev.digitalducktape.openride`
-- Sensor access sits behind a `BikeDataSource` abstraction with a `MockBikeDataSource` (simulated ride) so all UI/logic development runs in a standard emulator; only the real system-service binding needs the physical bike
-- Room database: `Profile` / `Ride` / `RideSample` (per-second samples, required for TCX export)
-- Content browser fetches per-channel YouTube RSS (`/feeds/videos.xml?channel_id=…`) on-device: no API key, no quota, no backend
-- The music player reads other apps' Android media sessions (`core/music/NowPlayingMonitor`, which needs Notification access via an empty `NotificationListenerService`), with no per-service SDKs or accounts; the games reach it through the bridge's `now_playing` and `music_control` messages
-- Mini-games are a Godot 4.7.2 project in `games/`, embedded through `GameHostActivity` and the `OpenRideBridge` plugin; APK builds export it, so they need `GODOT_BIN` pointing at the Godot editor (unit tests don't). See [docs/GAMES.md](docs/GAMES.md)
-- Continuous integration: every pull request and every push to `main` runs the Kotlin unit tests (`./gradlew :app:testDebugUnitTest`) and the Godot tests (the GdUnit4 suites and the headless `sim_*` playthroughs) on GitHub Actions; see [.github/workflows/ci.yml](.github/workflows/ci.yml)
+The app is written in Kotlin with Jetpack Compose and runs on Android 10 or newer. The games are a [Godot 4.7.2](https://godotengine.org/download/archive/) project in `games/`, built into the same APK. To build it, you need Java 21 and the Godot editor:
+
+```sh
+export GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot   # wherever Godot 4.7.2 is
+./gradlew :app:assembleDebugReal     # the bike build
+./gradlew :app:testDebugUnitTest     # the Kotlin tests, which don't need Godot
+```
+
+The bike build is saved to `app/build/outputs/apk/debugReal/app-debugReal.apk`. `:app:assembleDebug` builds a version with simulated sensors that also runs in an emulator, so you can work on most of the app without a bike. GitHub Actions runs the Kotlin and Godot tests on every pull request.
+
+| Document | What it covers |
+| --- | --- |
+| [GAMES.md](docs/GAMES.md) | How the games work and how to add one |
+| [SENSOR_PROTOCOL.md](docs/SENSOR_PROTOCOL.md) | How OpenRide reads the bike |
+| [DEVICE.md](docs/DEVICE.md) | The bikes and tablets it's been tested on |
+| [MAIN_UI_REFRESH.md](docs/MAIN_UI_REFRESH.md) | The app's screens and design rules |
+| [DECISIONS.md](docs/DECISIONS.md) | Why things are built the way they are |
+| [INSTALL.md](docs/INSTALL.md) | Detailed setup, updates, and publishing a release |
 
 ## License
 
@@ -265,6 +213,8 @@ prior community work and bundled dependencies are in
 
 OpenRide's built-in bike reader is based on [AfferFree](https://github.com/doudar/AfferFree) by
 [doudar](https://github.com/doudar) (MIT License).
+
+The dirt road in the class and floating card pictures is from [Dirt Road Drive](https://dareful.com/dirt-road-drive/), courtesy of [Dareful](https://dareful.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Independent project, not affiliated with Peloton
 
