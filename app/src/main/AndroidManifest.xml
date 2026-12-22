@@ -59,9 +59,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Open-source bike sensor service (AfferFree 0.3.0+): normal permission allowing OpenRide to
-         bind org.afferfree when the stock affernet service denies third-party callers. -->
+    <!-- Open-source bike sensor service (AfferFree 0.3.0+) and Grupetto's embedded AfferFree
+         provider: normal permissions allowing OpenRide to bind org.afferfree, com.spop.poverlay,
+         or com.spop.poverlay.beta when the stock affernet service denies third-party callers. -->
     <uses-permission android:name="org.afferfree.permission.BIKE" />
+    <uses-permission android:name="com.spop.poverlay.permission.AFFERFREE" />
+    <uses-permission android:name="com.spop.poverlay.beta.permission.AFFERFREE" />
 
     <!-- Companion ride lifecycle broadcast to Grupetto (user-granted dangerous permission):
          allows Grupetto's BLE bridge to notify paired watches when a ride starts, pauses, or ends. -->

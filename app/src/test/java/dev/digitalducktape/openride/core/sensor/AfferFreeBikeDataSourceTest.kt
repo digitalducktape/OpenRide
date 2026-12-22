@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.core.sensor
 
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -132,6 +133,7 @@ class AfferFreeBikeDataSourceTest {
         bindCtx.connection.onServiceConnected(ComponentName("org.afferfree", "Service"), svc)
 
         assertTrue(source.bindFailure.orEmpty().contains("SecurityException"))
+        assertTrue(source.accessDenied)
         assertEquals(ConnectionState.Unavailable, source.connectionState.value)
     }
 
@@ -196,5 +198,176 @@ class AfferFreeBikeDataSourceTest {
         )
         assertEquals("com.spop.poverlay.beta", source.boundPackage)
         assertNull(source.bindFailure)
+        assertFalse(source.accessDenied)
+    }
+
+    @Test
+    fun `manifest declares every AfferFree and Grupetto candidate permission`() {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val declared = info.requestedPermissions?.toSet().orEmpty()
+
+        assertEquals(
+            AfferFreeBikeDataSource.CANDIDATE_PACKAGES.toSet(),
+            AfferFreeBikeDataSource.CANDIDATE_PERMISSIONS.keys,
+        )
+        for ((pkg, permission) in AfferFreeBikeDataSource.CANDIDATE_PERMISSIONS) {
+            assertTrue("AndroidManifest.xml missing $permission for $pkg", permission in declared)
+        }
+    }
+
+    @Test
+    fun `SecurityException on one candidate continues cleanly to the next working candidate`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                when (intent.`package`) {
+                    "org.afferfree" -> throw SecurityException(
+                        "Permission Denial: Accessing service requires org.afferfree.permission.BIKE",
+                    )
+                    "com.spop.poverlay" -> true
+                    else -> false
+                }
+            }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+
+        assertEquals(listOf("org.afferfree", "com.spop.poverlay"), bindCtx.boundPackages)
+        assertEquals("com.spop.poverlay", source.boundPackage)
+        assertNull(source.bindFailure)
+        assertFalse(source.accessDenied)
+
+        val svc = FakeAfferFreeService(latestBundle = bikeSample(receivedMs = 10_000L, rpm = 82, resistance = 40, watts = 165.0))
+        bindCtx.connection.onServiceConnected(
+            ComponentName("com.spop.poverlay", "com.spop.poverlay.sensor.afferfree.AfferFreeProviderService"),
+            svc,
+        )
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertEquals(82, source.metrics.value.cadenceRpm)
+        assertFalse(source.accessDenied)
+    }
+
+    @Test
+    fun `SecurityException on all installed candidates sets accessDenied with install-order remediation`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                when (intent.`package`) {
+                    "org.afferfree" -> throw SecurityException(
+                        "Permission Denial: requires org.afferfree.permission.BIKE",
+                    )
+                    "com.spop.poverlay" -> throw SecurityException(
+                        "Permission Denial: requires com.spop.poverlay.permission.AFFERFREE",
+                    )
+                    else -> false
+                }
+            }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+
+        assertTrue(source.accessDenied)
+        val failure = source.bindFailure.orEmpty()
+        assertTrue(failure, "org.afferfree" in failure && "org.afferfree.permission.BIKE" in failure)
+        assertTrue(failure, "com.spop.poverlay" in failure && "com.spop.poverlay.permission.AFFERFREE" in failure)
+        assertTrue(failure, "SecurityException" in failure)
+        assertTrue(failure, "install the OpenRide APK again over the existing app" in failure)
+        assertEquals(ConnectionState.Unavailable, source.connectionState.value)
+    }
+
+    @Test
+    fun `SecurityException on org_afferfree is preserved when Grupetto defers with onNullBinding`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                when (intent.`package`) {
+                    "org.afferfree" -> throw SecurityException(
+                        "Permission Denial: requires org.afferfree.permission.BIKE",
+                    )
+                    "com.spop.poverlay" -> true
+                    else -> false
+                }
+            }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+        assertEquals("com.spop.poverlay", source.boundPackage)
+
+        // Grupetto sees standalone org.afferfree running and returns null from onBind().
+        bindCtx.connection.onNullBinding(
+            ComponentName("com.spop.poverlay", "com.spop.poverlay.sensor.afferfree.AfferFreeProviderService"),
+        )
+
+        assertTrue("earlier SecurityException must not be clobbered by onNullBinding", source.accessDenied)
+        val failure = source.bindFailure.orEmpty()
+        assertTrue(failure, "org.afferfree" in failure && "org.afferfree.permission.BIKE" in failure)
+        assertTrue(failure, "com.spop.poverlay returned null binding" in failure)
+        assertTrue(failure, "install the OpenRide APK again over the existing app" in failure)
+    }
+
+    @Test
+    fun `onNullBinding without any SecurityException keeps accessDenied false`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent -> intent.`package` == "com.spop.poverlay" }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+        bindCtx.connection.onNullBinding(ComponentName("com.spop.poverlay", "Service"))
+
+        assertFalse(source.accessDenied)
+        assertTrue(source.bindFailure.orEmpty().contains("null binding"))
+    }
+
+    @Test
+    fun `stale async callback from a superseded or stopped connection is ignored`() {
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                intent.`package` == "org.afferfree" || intent.`package` == "com.spop.poverlay"
+            }
+        }
+        val source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+        val firstConn = bindCtx.connection
+        assertEquals("org.afferfree", source.boundPackage)
+
+        firstConn.onNullBinding(ComponentName("org.afferfree", "Service"))
+        assertEquals("com.spop.poverlay", source.boundPackage)
+
+        val secondConn = bindCtx.connection
+        val svc = FakeAfferFreeService(latestBundle = bikeSample(receivedMs = 10_000L))
+        secondConn.onServiceConnected(ComponentName("com.spop.poverlay", "Service"), svc)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+
+        // A late callback from the superseded org.afferfree connection must not disrupt Grupetto.
+        firstConn.onBindingDied(ComponentName("org.afferfree", "Service"))
+        assertEquals("com.spop.poverlay", source.boundPackage)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+
+        // A late callback after stop() must not reconnect.
+        source.stop()
+        secondConn.onServiceConnected(ComponentName("com.spop.poverlay", "Service"), svc)
+        assertFalse(source.isServiceBound)
+        assertEquals(ConnectionState.Unavailable, source.connectionState.value)
+    }
+
+    @Test
+    fun `stop during candidate bind loop leaves no bound connection and does not record a failure`() {
+        lateinit var source: AfferFreeBikeDataSource
+        val bindCtx = RecordingBindContext(context).apply {
+            bindPredicate = { intent ->
+                if (intent.`package` == "org.afferfree") {
+                    source.stop()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        source = AfferFreeBikeDataSource(bindCtx) { 10_100L }
+        source.start()
+
+        assertEquals(listOf("org.afferfree"), bindCtx.boundPackages)
+        assertEquals("connection bound after stop() must be unbound immediately", 1, bindCtx.unbindCount)
+        assertNull(source.boundPackage)
+        assertNull(source.bindFailure)
+        assertFalse(source.accessDenied)
     }
 }
