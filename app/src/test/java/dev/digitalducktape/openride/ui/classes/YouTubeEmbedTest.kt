@@ -133,11 +133,14 @@ class YouTubeEmbedTest {
     }
 
     @Test
-    fun `the page reports player errors and the video length over the bridge`() {
+    fun `the page reports player errors, video length, and playback position over the bridge`() {
         val html = YouTubeEmbed.html("dQw4w9WgXcQ")
         assertTrue(html.contains("onError: function (e)"))
         assertTrue(html.contains("window.OpenRideBridge.onPlayerError(e.data)"))
         assertTrue(html.contains("window.OpenRideBridge.onDuration(e.target.getDuration())"))
+        assertTrue(html.contains("window.OpenRideBridge.onPosition(p.getCurrentTime())"))
+        assertTrue(html.contains("startPositionTimer(e.target)"))
+        assertTrue(html.contains("clearPositionTimer()"))
     }
 
     @Test

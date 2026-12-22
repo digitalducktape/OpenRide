@@ -82,6 +82,7 @@ object YouTubeEmbed {
               var hasPlayed = false;
               var captionTimers = [];
               var pauseTimer = null;
+              var positionTimer = null;
               var pauseConfirmed = false;
               var pauseIgnoreUntil = 0;
               var resumeIgnoreUntil = 0;
@@ -89,6 +90,28 @@ object YouTubeEmbed {
 
               function clearPauseTimer() {
                 if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; }
+              }
+
+              function clearPositionTimer() {
+                if (positionTimer) { clearInterval(positionTimer); positionTimer = null; }
+              }
+
+              function reportPosition(p) {
+                if (window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPosition && p && p.getCurrentTime) {
+                  window.$BRIDGE_NAME.onPosition(p.getCurrentTime());
+                }
+              }
+
+              function startPositionTimer(p) {
+                clearPositionTimer();
+                reportPosition(p);
+                positionTimer = setInterval(function () {
+                  if (player === p && p.getPlayerState && p.getPlayerState() === YT.PlayerState.PLAYING) {
+                    reportPosition(p);
+                  } else {
+                    clearPositionTimer();
+                  }
+                }, 2000);
               }
 
               function clearCaptionTimers() {
@@ -165,6 +188,7 @@ object YouTubeEmbed {
                       if (e.target !== player) { return; }
                       if (e.data === YT.PlayerState.ENDED) {
                         clearPauseTimer();
+                        clearPositionTimer();
                         if (window.$BRIDGE_NAME) {
                           window.$BRIDGE_NAME.onVideoEnded();
                         }
@@ -189,14 +213,22 @@ object YouTubeEmbed {
                           dropCaptions(e.target, false);
                           scheduleCaptionSweeps(e.target);
                         }
-                        if (window.$BRIDGE_NAME && e.target.getDuration) {
+                        var videoData = e.target.getVideoData ? e.target.getVideoData() : null;
+                        var isLive = !!(videoData && videoData.isLive);
+                        if (!isLive && window.$BRIDGE_NAME && window.$BRIDGE_NAME.onDuration && e.target.getDuration) {
                           window.$BRIDGE_NAME.onDuration(e.target.getDuration());
+                        }
+                        if (!isLive) {
+                          startPositionTimer(e.target);
+                        } else {
+                          clearPositionTimer();
                         }
                         return;
                       }
                       // Sync direct YouTube Pause taps back into the ride after a short debounce
                       // so timeline scrubbing and background app-switching don't pause the ride.
                       if (e.data === YT.PlayerState.PAUSED) {
+                        clearPositionTimer();
                         if (wantPaused) {
                           pauseConfirmed = true;
                           return;
@@ -223,6 +255,7 @@ object YouTubeEmbed {
                         return;
                       }
                       clearPauseTimer();
+                      clearPositionTimer();
                     },
                     // YouTube's numeric error code and nothing else (telemetry, #85).
                     onError: function (e) {
@@ -237,6 +270,7 @@ object YouTubeEmbed {
                 var at = player.getCurrentTime ? player.getCurrentTime() : 0;
                 clearCaptionTimers();
                 clearPauseTimer();
+                clearPositionTimer();
                 pauseConfirmed = false;
                 captionsDropped = false;
                 hasPlayed = false;

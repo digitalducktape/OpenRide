@@ -1,9 +1,16 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +108,23 @@ object VideoHudLabels {
     /** True once the clock crosses 1 hour (`H:MM:SS`) so the pillarbox timer scales to fit. */
     fun isLongElapsed(elapsedSec: Int): Boolean = elapsedSec >= 3_600
 
+    /**
+     * Remaining seconds in the class video, anchored at the player's last reported position so
+     * manual timeline scrubs stay accurate between periodic position updates from the player.
+     * Returns `null` for live streams or before the player reports a positive duration.
+     */
+    fun remainingSec(
+        durationSec: Int?,
+        anchorVideoSec: Int,
+        anchorElapsedSec: Int,
+        currentElapsedSec: Int,
+    ): Int? {
+        if (durationSec == null || durationSec <= 0) return null
+        val estimatedPos = (anchorVideoSec + (currentElapsedSec - anchorElapsedSec).coerceAtLeast(0))
+            .coerceIn(0, durationSec)
+        return (durationSec - estimatedPos).coerceAtLeast(0)
+    }
+
     fun goalLabel(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "GOAL ${TimeFormat.elapsed(goal.targetSec)}"
         is RideGoal.Output -> "GOAL %.0f KJ".format(goal.targetKj)
@@ -156,6 +180,12 @@ private val VideoElapsedLabelStyle = TextStyle(
     fontWeight = FontWeight.SemiBold,
     letterSpacing = 1.4.sp,
 )
+private val VideoRemainingLabelStyle = TextStyle(
+    fontSize = 14.sp,
+    lineHeight = 18.sp,
+    fontWeight = FontWeight.SemiBold,
+    letterSpacing = 0.8.sp,
+)
 private val VideoMetricValueStyle = TextStyle(
     fontSize = 48.sp,
     lineHeight = 52.sp,
@@ -210,49 +240,183 @@ private val VideoStatusInlineStyle = TextStyle(
 
 private val DockHeight = 96.dp
 private val PillarboxWidth = 128.dp
+internal val FullscreenRailWidth = 64.dp
 private val RightControlWidth = 104.dp
 
 /**
- * Elapsed clock tucked cleanly inside the left 128 dp pillarbox beside the 16:9 class video,
- * keeping the instructor's head and upper frame completely clear.
+ * Elapsed and optional Remaining clocks tucked cleanly inside the left 128 dp pillarbox beside
+ * the 16:9 class video, keeping the instructor's head and upper frame completely clear.
+ *
+ * When [onToggleCollapsed] is supplied, tapping anywhere on the timer stack collapses the clocks
+ * (and goal) smoothly into a compact top `TIME` shade pill so riders can avoid clock-watching
+ * during hard efforts while keeping any manual `PAUSED` indicator visible beneath the shade.
  */
 @Composable
 fun VideoElapsedPanel(
     uiState: InRideUiState,
     modifier: Modifier = Modifier,
+    remainingSec: Int? = null,
+    collapsed: Boolean = false,
+    onToggleCollapsed: (() -> Unit)? = null,
 ) {
-    val longClock = VideoHudLabels.isLongElapsed(uiState.elapsedSec)
+    val longElapsed = VideoHudLabels.isLongElapsed(uiState.elapsedSec)
     val goal = VideoHudLabels.goalLabel(uiState.goal)
     val manuallyPaused = uiState.isPaused && !uiState.autoPaused
 
     Column(
         modifier = modifier
             .width(PillarboxWidth)
-            .padding(horizontal = OrSpacing.xs, vertical = 14.dp),
+            .padding(horizontal = OrSpacing.xs, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = if (manuallyPaused) "PAUSED" else "ELAPSED",
-            style = VideoElapsedLabelStyle,
-            color = if (manuallyPaused) OrColors.Warning else OrColors.OnSurfaceMuted,
-            maxLines = 1,
-        )
-        Text(
-            text = VideoHudLabels.elapsed(uiState.elapsedSec),
-            style = if (longClock) VideoTimerLongStyle else VideoTimerStyle,
-            color = OrColors.OnBackground,
-            maxLines = 1,
-        )
-        if (goal != null) {
-            Text(
-                text = goal,
-                style = VideoFlankLabelStyle,
-                color = OrColors.OnSurfaceMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+        AnimatedContent(
+            targetState = collapsed,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(durationMillis = 160)) + expandVertically(
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Top,
+                )) togetherWith (fadeOut(animationSpec = tween(durationMillis = 120)) + shrinkVertically(
+                    animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                ))
+            },
+            contentAlignment = Alignment.TopCenter,
+            label = "videoTimerShade",
+        ) { isCollapsed ->
+            if (isCollapsed) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(
+                        onClick = { onToggleCollapsed?.invoke() },
+                        shape = OrShapes.Small,
+                        color = OrColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, OrColors.Outline),
+                        modifier = Modifier
+                            .width(RightControlWidth)
+                            .height(OrSize.Button)
+                            .semantics { contentDescription = "Show ride timers" },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Text(
+                                text = "TIME",
+                                style = VideoRemainingLabelStyle,
+                                color = OrColors.OnSurfaceMuted,
+                                maxLines = 1,
+                            )
+                            Icon(
+                                imageVector = OrIcons.Expand,
+                                contentDescription = null,
+                                tint = OrColors.OnSurfaceMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (manuallyPaused) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "PAUSED",
+                            style = VideoRemainingLabelStyle,
+                            color = OrColors.Warning,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else {
+                val collapseModifier = if (onToggleCollapsed != null) {
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(OrShapes.Small)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Hide ride timers",
+                            onClick = onToggleCollapsed,
+                        )
+                        .padding(vertical = 4.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                }
+                Column(
+                    modifier = collapseModifier,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    ) {
+                        Text(
+                            text = if (manuallyPaused) "PAUSED" else "ELAPSED",
+                            style = VideoElapsedLabelStyle,
+                            color = if (manuallyPaused) OrColors.Warning else OrColors.OnSurfaceMuted,
+                            maxLines = 1,
+                        )
+                        if (onToggleCollapsed != null) {
+                            Icon(
+                                imageVector = OrIcons.Collapse,
+                                contentDescription = null,
+                                tint = OrColors.OnSurfaceMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .height(44.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = VideoHudLabels.elapsed(uiState.elapsedSec),
+                            style = if (longElapsed) VideoTimerLongStyle else VideoTimerStyle,
+                            color = OrColors.OnBackground,
+                            maxLines = 1,
+                        )
+                    }
+                    if (remainingSec != null) {
+                        val longRemaining = VideoHudLabels.isLongElapsed(remainingSec)
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            text = "REMAINING",
+                            style = VideoRemainingLabelStyle,
+                            color = OrColors.OnSurfaceMuted,
+                            maxLines = 1,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .height(44.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = VideoHudLabels.elapsed(remainingSec),
+                                style = if (longRemaining) VideoTimerLongStyle else VideoTimerStyle,
+                                color = OrColors.Info,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (goal != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(96.dp)
+                                .height(1.dp)
+                                .background(OrColors.Divider),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = goal,
+                            style = VideoFlankLabelStyle,
+                            color = OrColors.OnSurfaceMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -437,7 +601,7 @@ fun VideoRideControls(
                 .height(OrSize.Button),
         )
 
-        val musicActive = classMuted && musicOpen
+        val musicActive = musicOpen
         Surface(
             onClick = onToggleMusic,
             shape = OrShapes.Small,
@@ -467,6 +631,66 @@ fun VideoRideControls(
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Fixed 64 dp solid-black right rail shown in fullscreen (HUD hidden) mode, balanced by an
+ * equal 64 dp pure-black left rail so the 16:9 YouTube player stays dead-center with 0% overlap
+ * and never shifts or resizes when music controls fade in.
+ *
+ * At rest: Restore HUD button + optional Music toggle (only when class audio is muted and a
+ * media session is active). Defaults open when music is active; tapping Music toggles
+ * [expandedMusicContent] (album cover art + vertical Prev / Play-Pause / Next transport buttons)
+ * directly inside the same 64 dp rail.
+ */
+@Composable
+fun FullscreenControlRail(
+    showMusicToggle: Boolean,
+    musicExpanded: Boolean,
+    onRestoreHud: () -> Unit,
+    onToggleMusic: () -> Unit,
+    modifier: Modifier = Modifier,
+    expandedMusicContent: @Composable () -> Unit = {},
+) {
+    val showExpanded = showMusicToggle && musicExpanded
+
+    Column(
+        modifier = modifier
+            .width(FullscreenRailWidth)
+            .fillMaxHeight()
+            .background(Color.Black)
+            .padding(top = 16.dp, bottom = OrSpacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm + OrSpacing.xs),
+    ) {
+        HudIconButton(
+            icon = OrIcons.FullscreenExit,
+            contentDescription = "Show ride HUD",
+            containerColor = OrColors.SurfaceRaised,
+            contentColor = OrColors.OnBackground,
+            borderColor = OrColors.Outline,
+            onClick = onRestoreHud,
+            modifier = Modifier.size(OrSize.Button),
+        )
+        if (showMusicToggle) {
+            HudIconButton(
+                icon = OrIcons.MusicNote,
+                contentDescription = if (showExpanded) "Hide music player" else "Show music player",
+                containerColor = if (showExpanded) OrColors.Info.copy(alpha = 0.2f) else OrColors.SurfaceRaised,
+                contentColor = if (showExpanded) OrColors.Info else OrColors.OnBackground,
+                borderColor = if (showExpanded) OrColors.Info else OrColors.Outline,
+                onClick = onToggleMusic,
+                modifier = Modifier.size(OrSize.Button),
+            )
+        }
+        AnimatedVisibility(
+            visible = showExpanded,
+            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+        ) {
+            expandedMusicContent()
         }
     }
 }

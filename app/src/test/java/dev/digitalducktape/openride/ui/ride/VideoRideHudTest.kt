@@ -311,4 +311,132 @@ class VideoRideHudTest {
         assertEquals(1, hidden)
         assertEquals(1, music)
     }
+
+    @Test
+    fun `remainingSec tracks duration minus anchored playback position and clamps at zero`() {
+        assertNull(VideoHudLabels.remainingSec(null, 0, 0, 100))
+        assertNull(VideoHudLabels.remainingSec(0, 0, 0, 100))
+        // 30-min video, started at 0, 2 min elapsed -> 28:00 remaining
+        assertEquals(1_680, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 0, anchorElapsedSec = 0, currentElapsedSec = 120))
+        // Rider scrubbed to 10:00 at elapsed 120s, then rode 30s -> position 630s -> 1170s remaining
+        assertEquals(1_170, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 150))
+        // Never negative (including anchor past duration or backwards elapsed delta)
+        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_790, anchorElapsedSec = 100, currentElapsedSec = 150))
+        assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_900, anchorElapsedSec = 100, currentElapsedSec = 100))
+        assertEquals(1_200, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 100))
+    }
+
+    @Test
+    fun `VideoElapsedPanel renders both ELAPSED and REMAINING when duration is known`() {
+        compose.setContent {
+            OpenRideTheme {
+                VideoElapsedPanel(
+                    uiState = InRideUiState(elapsedSec = 116, goal = RideGoal.Duration(1_800)),
+                    remainingSec = 1_684,
+                )
+            }
+        }
+
+        compose.onNodeWithText("ELAPSED").assertIsDisplayed()
+        compose.onNodeWithText("01:56").assertIsDisplayed()
+        compose.onNodeWithText("REMAINING").assertIsDisplayed()
+        compose.onNodeWithText("28:04").assertIsDisplayed()
+        compose.onNodeWithText("GOAL 30:00").assertIsDisplayed()
+    }
+
+    @Test
+    fun `GutterMusicSetupCard explains Notification access and wires Enable and Open actions`() {
+        var enabled = 0
+        var opened = 0
+        compose.setContent {
+            OpenRideTheme {
+                dev.digitalducktape.openride.ui.music.GutterMusicSetupCard(
+                    musicAppLabel = "Spotify",
+                    onEnableControls = { enabled++ },
+                    onOpenApp = { opened++ },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Music controls").assertIsDisplayed()
+        compose.onNodeWithText("Enable").performClick()
+        compose.onNodeWithText("Open Spotify").performClick()
+        assertEquals(1, enabled)
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun `VideoElapsedPanel collapses into TIME shade while keeping PAUSED visible`() {
+        var toggled = 0
+        compose.setContent {
+            OpenRideTheme {
+                VideoElapsedPanel(
+                    uiState = InRideUiState(
+                        elapsedSec = 116,
+                        sessionState = RideSessionState.Paused,
+                        autoPaused = false,
+                        goal = RideGoal.Duration(1_800),
+                    ),
+                    remainingSec = 1_684,
+                    collapsed = true,
+                    onToggleCollapsed = { toggled++ },
+                )
+            }
+        }
+
+        compose.onNodeWithText("TIME").assertIsDisplayed().performClick()
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithText("01:56").assertDoesNotExist()
+        compose.onNodeWithText("28:04").assertDoesNotExist()
+        assertEquals(1, toggled)
+    }
+
+    @Test
+    fun `FullscreenControlRail shows Restore, album art, and vertical transport controls cleanly`() {
+        var restored = 0
+        var toggled = 0
+        var openedApp = 0
+        var prev = 0
+        var playPause = 0
+        var next = 0
+        compose.setContent {
+            OpenRideTheme {
+                FullscreenControlRail(
+                    showMusicToggle = true,
+                    musicExpanded = true,
+                    onRestoreHud = { restored++ },
+                    onToggleMusic = { toggled++ },
+                    expandedMusicContent = {
+                        dev.digitalducktape.openride.ui.music.FullscreenRailTransportColumn(
+                            playing = dev.digitalducktape.openride.core.music.NowPlaying(
+                                packageName = "com.spotify.music",
+                                title = "Midnight City",
+                                artist = "M83",
+                                art = null,
+                                artUri = null,
+                                isPlaying = true,
+                                canPrevious = true,
+                                canNext = true,
+                            ),
+                            onOpenApp = { openedApp++ },
+                            onPrevious = { prev++ },
+                            onPlayPause = { playPause++ },
+                            onNext = { next++ },
+                        )
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Show ride HUD").performClick()
+        compose.onNodeWithContentDescription("Hide music player").performClick()
+        compose.onNodeWithContentDescription("Previous").performClick()
+        compose.onNodeWithContentDescription("Pause").performClick()
+        compose.onNodeWithContentDescription("Next").performClick()
+        assertEquals(1, restored)
+        assertEquals(1, toggled)
+        assertEquals(1, prev)
+        assertEquals(1, playPause)
+        assertEquals(1, next)
+    }
 }
