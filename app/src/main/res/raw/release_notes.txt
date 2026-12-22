@@ -1,12 +1,19 @@
-OpenRide 1.5: A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
+OpenRide 1.6: Heart rate zones, a roomier class screen, and a live effort graph on every ride.
 
-Peloton update fix
-Peloton's latest update (Nov 2026) blocks other apps from the bike's sensors, and it made OpenRide close on opening. OpenRide now opens normally and reads your cadence, resistance and output from the bike itself, so there's no second app to install. On a Bike+, tap OK when the tablet asks about USB access. This is new, so tell us on GitHub if your numbers don't show. If your OpenRide already closes on opening, install 1.5 from a computer. The steps are in the install guide on our GitHub page. Thanks to jimbasilio for the PR.
+Heart rate zones
+Add your birth year or max heart rate under Settings, Edit profile, and your heart rate shows its zone on the ride screens and the floating card. The ride summary adds your time in each zone.
 
-Ride data webhook
-Send a summary of each ride to an address you choose, like Home Assistant or your own server. It's off until you set it up in Settings, and each rider has their own. Thanks to johnnnjoseph for the PR.
+A clearer class screen
+Your numbers now sit in a bar below the video, so they no longer cover it. The screen also shows the time left in the class, and in fullscreen you can control your music beside the video.
 
-New Video Playback Settings
-* Auto-pause - Turn auto-pause off to keep the ride and class going when you stop pedaling. Thanks to jimbasilio for the PR.
+Effort graph and power zones
+Classes and Just Ride share the same bar. It graphs your last two and a half minutes: tap cadence, output, resistance or heart rate to choose what it shows. With an FTP set, a gauge shows your power zone.
 
-* Hide class captions - The CC button still turns them on. Thanks to jimbasilio for the PR.
+Grupetto and Apple Watch
+OpenRide can read heart rate from a watch paired through Grupetto, and can tell Grupetto when a ride starts, pauses or ends.
+
+Fixes
+* Hide class captions now works from the start of a class.
+* The first tap after starting a ride is no longer lost.
+
+Thanks to jimbasilio, who built most of this release.
