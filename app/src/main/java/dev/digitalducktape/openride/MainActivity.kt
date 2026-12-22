@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
+                    // On the bike's Android 11, changing a window flag also resets how the hidden
+                    // bars behave: the next touch anywhere showed them and never reached the app,
+                    // so a new ride's first tap on Pause or End ride did nothing.
+                    hideSystemBars()
                 }
             }
         }
