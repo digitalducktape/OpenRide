@@ -484,12 +484,15 @@ private fun DetailsGrid(items: List<Pair<String, String>>, ride: InRideUiState) 
                     Column(Modifier.weight(1f)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, style = Label.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
-                            if (isHr && ride.currentHrZone != null) {
-                                HrZonePill(
-                                    zone = ride.currentHrZone,
-                                    containerColor = if (LocalSeeThrough.current) CardColor.copy(alpha = ScrimAlpha) else OrColors.SurfaceRaised,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                )
+                            if (isHr) {
+                                // The pill is taller than the text: it keeps its room while the signal is out, so the card keeps its size.
+                                Box(if (ride.currentHrZone == null) Modifier.spaceOnly() else Modifier) {
+                                    HrZonePill(
+                                        zone = ride.currentHrZone ?: HeartRateZone.RECOVERY,
+                                        containerColor = if (LocalSeeThrough.current) CardColor.copy(alpha = ScrimAlpha) else OrColors.SurfaceRaised,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                    )
+                                }
                             }
                             Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
                         }

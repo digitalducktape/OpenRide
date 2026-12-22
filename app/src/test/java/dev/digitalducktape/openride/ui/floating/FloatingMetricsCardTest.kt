@@ -23,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The floating card's controls, as a rider taps them (#100). */
 @RunWith(AndroidJUnit4::class)
@@ -268,6 +269,7 @@ class FloatingMetricsCardTest {
         compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertDoesNotExist()
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.
     @Test
     fun `the row keeps its size as the heart rate drops out, comes back and changes digits`() {
         show(withHeartRate(138))
@@ -293,6 +295,7 @@ class FloatingMetricsCardTest {
         compose.onNodeWithText("888").assertDoesNotExist()
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.
     @Test
     fun `more stats shows the zone on the heart rate line and keeps its size when it drops out`() {
         mode = FloatingMode.Expanded
@@ -308,7 +311,7 @@ class FloatingMetricsCardTest {
             shown = withHeartRate(null)
             compose.waitForIdle()
             compose.onNodeWithText("-- bpm").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Zone 3 Aerobic").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Zone", substring = true).assertDoesNotExist()
             assertEquals("see-through $see", live, cardSize())
         }
     }

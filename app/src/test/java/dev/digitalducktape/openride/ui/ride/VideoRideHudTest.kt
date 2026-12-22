@@ -27,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
@@ -166,6 +167,8 @@ class VideoRideHudTest {
         compose.onNodeWithContentDescription("No heart rate reading").assertDoesNotExist()
     }
 
+    /** Real fonts: the default graphics mode's stand-in text metrics are shorter and would hide a taller dock. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun `VideoMetricsDock keeps its height with zones, live or lost`() {
         var state by mutableStateOf(heartRateRide(138, maxHr = null))

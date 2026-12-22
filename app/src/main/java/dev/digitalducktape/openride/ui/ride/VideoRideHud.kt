@@ -813,7 +813,7 @@ private fun HeartRateDockCell(
         modifier = modifier
             .dockCellDivider(showRightDivider)
             // The gauge's room comes out of the padding and the number, so the dock stays 96 dp.
-            .padding(horizontal = 12.dp, vertical = if (showZones) 6.dp else OrSpacing.sm),
+            .padding(horizontal = 12.dp, vertical = if (showZones) 5.dp else OrSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (showZones) 2.dp else OrSpacing.xs),
     ) {
