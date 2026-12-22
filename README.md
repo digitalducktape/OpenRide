@@ -14,15 +14,6 @@ It's installed using a free tool called [OpenPelo](https://github.com/doudar/Ope
   <img src="docs/screenshots/classes.png" width="32%" alt="Classes catalog" />
 </p>
 
-## New in 1.5.1
-
-A new class video layout so nothing covers the instructor, your Apple Watch heart rate through Grupetto, and fixes for the bike's sensors and class captions. Thanks to jimbasilio for all four PRs.
-
-- **New class video layout:** Your ride numbers now sit in a bar under the video instead of on top of it, and the ride buttons sit beside it, so nothing covers the instructor or YouTube's own buttons. Pausing or muting in YouTube's player now pauses or mutes your ride too. Hide the bar and buttons any time for a full-screen video ([#113](https://github.com/digitalducktape/openride/pull/113)).
-- **Heart rate from Grupetto:** If [Grupetto](https://github.com/selalipop/grupetto) shares your Apple Watch heart rate on the tablet, OpenRide now shows it during rides and saves it with them, with no strap to pair. A paired heart rate strap still comes first ([#114](https://github.com/digitalducktape/openride/pull/114)).
-- **Bike sensors with Grupetto:** If you also use Grupetto, OpenRide now reads the bike through it instead of competing with it for the bike's connection, so your numbers stay steady with both installed ([#111](https://github.com/digitalducktape/openride/pull/111)).
-- **Class captions stay hidden:** With **Hide class captions** on, YouTube's automatic captions (like \[Music\]) no longer pop up as a class starts ([#112](https://github.com/digitalducktape/openride/pull/112)).
-
 ## New in 1.5
 
 A critical fix for Peloton's latest update which blocks communication to sensor data. Also included is a new webhook to send your rides to your own apps, and video settings (auto-pause and closed captions).
