@@ -74,6 +74,20 @@ class VideoRideHudSnapshots {
             heartRateConnectionState = ConnectionState.Connected,
         )
 
+        // Built whole: `copy` would keep the old zone.
+        fun withZones(bpm: Int?) = InRideUiState(
+            elapsedSec = liveHr.elapsedSec,
+            sessionState = liveHr.sessionState,
+            metrics = liveHr.metrics,
+            aggregates = liveHr.aggregates,
+            distanceMiles = liveHr.distanceMiles,
+            ftp = liveHr.ftp,
+            maxHeartRateBpm = 185,
+            heartRateBpm = bpm,
+            heartRatePaired = true,
+            heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Disconnected,
+        )
+
         val cases = listOf(
             Shot("video-hud-live-hr", liveHr),
             Shot(
@@ -121,6 +135,10 @@ class VideoRideHudSnapshots {
                 ),
             ),
             Shot("video-hud-hidden", liveHr, hudVisible = false),
+            Shot("video-hud-hr-z3", withZones(138)),
+            Shot("video-hud-hr-z5-warm", withZones(168)),
+            Shot("video-hud-hr-z5-redline", withZones(184)),
+            Shot("video-hud-hr-zones-lost", withZones(null)),
         )
 
         var shot by mutableStateOf(cases.first())

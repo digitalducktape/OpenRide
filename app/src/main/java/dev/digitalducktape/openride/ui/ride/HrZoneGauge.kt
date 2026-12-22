@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -463,6 +465,9 @@ private fun DrawScope.drawRisingThermometer(
         }
     }
 }
+
+/** Takes up room without being drawn or read out, so a zone tag can come and go without moving its neighbours. */
+internal fun Modifier.spaceOnly(): Modifier = alpha(0f).clearAndSetSemantics {}
 
 /**
  * Compact neutral-text HR zone pill (`Z3` with a coloured swatch dot on a solid dark surface)

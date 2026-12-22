@@ -3,15 +3,19 @@ package dev.digitalducktape.openride.ui.floating
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import org.junit.Assert.assertEquals
@@ -36,6 +40,20 @@ class FloatingMetricsCardTest {
         distanceMiles = 3.92,
     )
 
+    /** The ride with a strap, live at [bpm] or lost (`null`), for a rider with or without a max heart rate. */
+    private fun withHeartRate(bpm: Int?, maxHr: Int? = 185) = InRideUiState(
+        elapsedSec = ride.elapsedSec,
+        sessionState = ride.sessionState,
+        metrics = ride.metrics,
+        aggregates = ride.aggregates,
+        distanceMiles = ride.distanceMiles,
+        maxHeartRateBpm = maxHr,
+        heartRateBpm = bpm,
+        heartRatePaired = true,
+        heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Disconnected,
+    )
+
+    private var shown by mutableStateOf(ride)
     private var mode by mutableStateOf(FloatingMode.Compact)
     private var scale by mutableStateOf(1f)
     private var row by mutableStateOf(FloatingMetricId.DEFAULT_ROW)
@@ -47,10 +65,12 @@ class FloatingMetricsCardTest {
     private var closes = 0
 
     private fun show(state: InRideUiState = ride, withAppButtons: Boolean = true) {
+        shown = state
         compose.setContent {
             OpenRideTheme {
                 FloatingMetricsCard(
-                    state = FloatingMetricsState(state),
+                    modifier = Modifier.testTag("card"),
+                    state = FloatingMetricsState(shown),
                     mode = mode,
                     scale = scale,
                     row = row,
@@ -208,5 +228,105 @@ class FloatingMetricsCardTest {
     fun `offline sensors show dashes and say why`() {
         show(ride.copy(sensorsOffline = true))
         compose.onNodeWithText("Sensors offline").assertIsDisplayed()
+    }
+
+    // --- Heart-rate zones ---------------------------------------------------------------------
+
+    private fun cardSize() = compose.onNodeWithTag("card").fetchSemanticsNode().size
+
+    @Test
+    fun `without a max heart rate no view shows zones`() {
+        details = true
+        show(withHeartRate(138, maxHr = null))
+        for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
+            for (see in listOf(false, true)) {
+                mode = view
+                seeThrough = see
+                compose.waitForIdle()
+                compose.onNodeWithText("Heart rate").assertIsDisplayed()
+                compose.onNodeWithText("138", substring = true).assertIsDisplayed()
+                compose.onNodeWithText("Z3").assertDoesNotExist()
+                compose.onNodeWithContentDescription("zone", substring = true, ignoreCase = true).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun `the solid row shows the zone gauge under the heart rate`() {
+        show(withHeartRate(138))
+        compose.onNodeWithText("138").assertIsDisplayed()
+        compose.onNodeWithText("HR").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the see-through row names the zone beside the heart rate instead`() {
+        seeThrough = true
+        show(withHeartRate(138))
+        compose.onNodeWithText("138").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the row keeps its size as the heart rate drops out, comes back and changes digits`() {
+        show(withHeartRate(138))
+        for (see in listOf(false, true)) {
+            seeThrough = see
+            shown = withHeartRate(138)
+            compose.waitForIdle()
+            val live = cardSize()
+            for (bpm in listOf(null, 88, 184)) {
+                shown = withHeartRate(bpm)
+                compose.waitForIdle()
+                assertEquals("see-through $see at $bpm bpm", live, cardSize())
+            }
+        }
+    }
+
+    @Test
+    fun `a lost signal leaves the row without a zone`() {
+        seeThrough = true
+        show(withHeartRate(null))
+        compose.onNodeWithText("--").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Zone", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("888").assertDoesNotExist()
+    }
+
+    @Test
+    fun `more stats shows the zone on the heart rate line and keeps its size when it drops out`() {
+        mode = FloatingMode.Expanded
+        details = true
+        show(withHeartRate(138))
+        for (see in listOf(false, true)) {
+            seeThrough = see
+            shown = withHeartRate(138)
+            compose.waitForIdle()
+            compose.onNodeWithText("138 bpm").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
+            val live = cardSize()
+            shown = withHeartRate(null)
+            compose.waitForIdle()
+            compose.onNodeWithText("-- bpm").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Zone 3 Aerobic").assertDoesNotExist()
+            assertEquals("see-through $see", live, cardSize())
+        }
+    }
+
+    @Test
+    fun `the bubble is the same with zones as without`() {
+        mode = FloatingMode.Bubble
+        show(withHeartRate(138, maxHr = null))
+        for (see in listOf(false, true)) {
+            seeThrough = see
+            shown = withHeartRate(138, maxHr = null)
+            compose.waitForIdle()
+            val without = cardSize()
+            shown = withHeartRate(138)
+            compose.waitForIdle()
+            assertEquals(without, cardSize())
+            compose.onNodeWithContentDescription("186 watts, 88 rpm, resistance 42 percent").assertIsDisplayed()
+            compose.onNodeWithText("138", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 }

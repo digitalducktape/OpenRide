@@ -60,6 +60,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -78,6 +79,7 @@ import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.HrZonePill
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.spaceOnly
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
 /**
@@ -546,29 +548,22 @@ private fun Stat(
  * Compact-row heart rate stat with the 5-segment gauge tucked inline inside the label row so the
  * BPM numeral stays aligned on the exact same vertical baseline as Output, Cadence and Resistance.
  * On see-through cards, keeps the numeral white and adds a solid-backed zone pill beside the unit.
+ * The stat is always as wide as a three-digit reading with its zone, so the card keeps its size
+ * when the heart-rate signal drops out and comes back.
  */
 @Composable
 private fun CompactHeartRateStat(
     metric: FloatingMetric,
-    zone: dev.digitalducktape.openride.core.ride.HeartRateZone?,
+    zone: HeartRateZone?,
     bpm: Int?,
     maxHeartRateBpm: Int?,
     valueColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(metric.value, style = RowValue.onCard(), color = valueColor, maxLines = 1)
-            Spacer(Modifier.width(3.dp))
-            Text(metric.unit, style = Unit_.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.padding(bottom = 4.dp))
-            if (LocalSeeThrough.current && zone != null) {
-                Spacer(Modifier.width(6.dp))
-                HrZonePill(
-                    zone = zone,
-                    containerColor = CardColor.copy(alpha = ScrimAlpha),
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-            }
+        Box {
+            CompactHeartRateValue(WidestBpm, metric.unit, HeartRateZone.PEAK, valueColor, Modifier.spaceOnly())
+            CompactHeartRateValue(metric.value, metric.unit, zone, valueColor)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!LocalSeeThrough.current) {
@@ -587,6 +582,27 @@ private fun CompactHeartRateStat(
                 style = Label.onCard(),
                 color = OrColors.OnSurfaceMuted,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Three digits, as wide as a heart rate gets. */
+private const val WidestBpm = "888"
+
+/** The compact row's heart rate, its unit and, on a see-through card, its zone. */
+@Composable
+private fun CompactHeartRateValue(value: String, unit: String, zone: HeartRateZone?, valueColor: Color, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Text(value, style = RowValue.onCard(), color = valueColor, maxLines = 1)
+        Spacer(Modifier.width(3.dp))
+        Text(unit, style = Unit_.onCard(), color = OrColors.OnSurfaceMuted, modifier = Modifier.padding(bottom = 4.dp))
+        if (LocalSeeThrough.current && zone != null) {
+            Spacer(Modifier.width(6.dp))
+            HrZonePill(
+                zone = zone,
+                containerColor = CardColor.copy(alpha = ScrimAlpha),
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
     }
