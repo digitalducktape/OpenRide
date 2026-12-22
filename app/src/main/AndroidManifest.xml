@@ -63,6 +63,10 @@
          bind org.afferfree when the stock affernet service denies third-party callers. -->
     <uses-permission android:name="org.afferfree.permission.BIKE" />
 
+    <!-- Companion ride lifecycle broadcast to Grupetto (user-granted dangerous permission):
+         allows Grupetto's BLE bridge to notify paired watches when a ride starts, pauses, or ends. -->
+    <uses-permission android:name="com.spop.poverlay.permission.PUBLISH_RIDE_LIFECYCLE" />
+
     <!-- The built-in bike reader (DirectBikeDataSource), used only when the stock Affernet service
          turns OpenRide away. USB host is how the Bike+ is read (with Android's own question to
          the rider); the original Bike doesn't need it. -->
