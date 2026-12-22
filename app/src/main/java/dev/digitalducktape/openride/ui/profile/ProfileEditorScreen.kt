@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.ui.profile
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -204,15 +206,7 @@ fun ProfileEditorScreen(
         else -> -1
     }
     val imeBottomDp = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-    // Peloton tablets on Android 10 (API 29) run fullscreen immersive sticky, so Android omits
-    // IME content insets even with adjustResize. When the platform already reports IME insets
-    // (window resized by adjustResize), add nothing extra; only reserve fallback clearance when
-    // insets are zero and a field has focus so the Rider panel scrolls above the ~290 dp keyboard.
-    val keyboardClearance = if (imeBottomDp == 0.dp && focusedRow >= 0) {
-        PelotonKeyboardClearance
-    } else {
-        0.dp
-    }
+    val keyboardClearance = editorKeyboardClearance(imeBottomDp, fieldFocused = focusedRow >= 0)
 
     LaunchedEffect(focusedRow, scrollState.maxValue) {
         if (focusedRow < 0 || scrollState.maxValue <= 0) return@LaunchedEffect
@@ -521,6 +515,18 @@ private fun AvatarTile(
 
 /** Bottom scroll clearance for the Peloton tablet's ~290 dp soft keyboard on API 29. */
 private val PelotonKeyboardClearance = 310.dp
+
+/**
+ * How much room the Rider panel leaves under its fields so they can scroll above the keyboard.
+ * The app is edge-to-edge, so Android never shrinks the window for the keyboard, adjustResize or
+ * not: the panel makes the room itself, from the [imeBottom] inset. Android 10 tablets in
+ * immersive mode don't report that inset, so there a focused field reserves a fixed height.
+ */
+internal fun editorKeyboardClearance(imeBottom: Dp, fieldFocused: Boolean, sdk: Int = Build.VERSION.SDK_INT): Dp = when {
+    imeBottom > 0.dp -> imeBottom
+    sdk < Build.VERSION_CODES.R && fieldFocused -> PelotonKeyboardClearance
+    else -> 0.dp
+}
 
 @BikePreview
 @Composable
