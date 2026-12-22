@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.common.TimeFormat
@@ -60,6 +61,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -160,6 +162,8 @@ private val VideoMetricValueStyle = TextStyle(
     fontWeight = FontWeight.Bold,
     fontFeatureSettings = "tnum",
 )
+/** A dock number with a gauge under it. */
+private val VideoMetricValueWithGaugeStyle = VideoMetricValueStyle.copy(fontSize = 44.sp, lineHeight = 48.sp)
 private val VideoHeaderStyle = TextStyle(
     fontSize = 14.sp,
     lineHeight = 18.sp,
@@ -642,6 +646,8 @@ fun VideoMetricsDock(
             HeartRateDockCell(
                 display = VideoHudLabels.heartRate(uiState),
                 showRightDivider = true,
+                zone = uiState.currentHrZone,
+                maxHeartRateBpm = uiState.maxHeartRateBpm.takeIf { uiState.hasHeartRateZones },
                 modifier = Modifier.weight(200f),
             )
         }
@@ -745,12 +751,20 @@ private fun AvgBestLine(
 /** Bright coral-red heart icon (6.3:1 on Surface #181C22, WCAG AA compliant and distinct from Danger). */
 private val LiveHeartColor = Color(0xFFFF5A6E)
 
+/**
+ * The dock's heart rate. With a [maxHeartRateBpm] it also shows the live [zone]: the heart and the
+ * number take its colour, its name sits beside the header and [HrZoneGauge] runs underneath. The
+ * name and gauge keep their places while the signal is out.
+ */
 @Composable
 private fun HeartRateDockCell(
     display: VideoHrDisplay,
     showRightDivider: Boolean,
     modifier: Modifier = Modifier,
+    zone: HeartRateZone? = null,
+    maxHeartRateBpm: Int? = null,
 ) {
+    val showZones = maxHeartRateBpm != null
     val heartIcon = when (display) {
         VideoHrDisplay.Off -> OrIcons.HeartOutline
         else -> OrIcons.Heart
@@ -758,7 +772,7 @@ private fun HeartRateDockCell(
     val heartTint = when (display) {
         VideoHrDisplay.Off -> OrColors.OnSurfaceMuted
         VideoHrDisplay.Waiting -> OrColors.Info
-        is VideoHrDisplay.Live -> LiveHeartColor
+        is VideoHrDisplay.Live -> zone?.let { hrZoneColor(it) } ?: LiveHeartColor
         VideoHrDisplay.Lost -> OrColors.Warning
     }
     val liveBpm = (display as? VideoHrDisplay.Live)?.bpm
@@ -781,7 +795,7 @@ private fun HeartRateDockCell(
         else -> VideoHudLabels.DASH
     }
     val mainColor = when (display) {
-        is VideoHrDisplay.Live -> OrColors.OnBackground
+        is VideoHrDisplay.Live -> hrZoneColor(zone)
         else -> OrColors.OnSurfaceMuted
     }
     val stateLabel = when (display) {
@@ -798,9 +812,10 @@ private fun HeartRateDockCell(
     Column(
         modifier = modifier
             .dockCellDivider(showRightDivider)
-            .padding(horizontal = 12.dp, vertical = OrSpacing.sm),
+            // The gauge's room comes out of the padding and the number, so the dock stays 96 dp.
+            .padding(horizontal = 12.dp, vertical = if (showZones) 5.dp else OrSpacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(if (showZones) 2.dp else OrSpacing.xs),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -824,6 +839,15 @@ private fun HeartRateDockCell(
                 color = OrColors.OnSurfaceMuted,
                 maxLines = 1,
             )
+            if (showZones) {
+                Text(
+                    text = "Z${(zone ?: HeartRateZone.RECOVERY).number}",
+                    style = VideoHeaderStyle.copy(fontWeight = FontWeight.Bold),
+                    color = OrColors.OnBackground,
+                    maxLines = 1,
+                    modifier = if (zone == null) Modifier.spaceOnly() else Modifier,
+                )
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -831,10 +855,10 @@ private fun HeartRateDockCell(
         ) {
             Text(
                 text = mainText,
-                style = if (display == VideoHrDisplay.Off) {
-                    VideoMetricValueStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium)
-                } else {
-                    VideoMetricValueStyle
+                style = when {
+                    display == VideoHrDisplay.Off -> VideoMetricValueStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium)
+                    showZones -> VideoMetricValueWithGaugeStyle
+                    else -> VideoMetricValueStyle
                 },
                 color = mainColor,
                 maxLines = 1,
@@ -847,6 +871,15 @@ private fun HeartRateDockCell(
                     maxLines = 1,
                 )
             }
+        }
+        if (showZones) {
+            HrZoneGauge(
+                zone = zone,
+                bpm = liveBpm,
+                maxHeartRateBpm = maxHeartRateBpm,
+                modifier = Modifier.fillMaxWidth(),
+                segmentHeight = 6.dp,
+            )
         }
     }
 }

@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
@@ -66,6 +67,22 @@ class FloatingCardSnapshots {
     )
     private val paused = FloatingMetricsState(ride.copy(sessionState = RideSessionState.Paused), history.powerHistory, history.cadenceHistory)
 
+    /** [history] with a strap, live at [bpm] or lost (`null`). Built whole: `copy` would keep the old zone. */
+    private fun heartRate(bpm: Int?, maxHr: Int? = 185) = history.copy(
+        ride = InRideUiState(
+            elapsedSec = ride.elapsedSec,
+            sessionState = ride.sessionState,
+            metrics = ride.metrics,
+            aggregates = ride.aggregates,
+            distanceMiles = ride.distanceMiles,
+            ftp = ride.ftp,
+            maxHeartRateBpm = maxHr,
+            heartRateBpm = bpm,
+            heartRatePaired = true,
+            heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Disconnected,
+        ),
+    )
+
     private data class Shot(
         val name: String,
         val state: FloatingMetricsState,
@@ -90,6 +107,14 @@ class FloatingCardSnapshots {
             add(Shot("full-extreme-small", extreme, FloatingMode.Expanded, scale = FloatingScale.MIN, details = true))
             add(Shot("full-extreme-large", extreme, FloatingMode.Expanded, scale = FloatingScale.MAX))
             add(Shot("full-paused", paused, FloatingMode.Expanded))
+            // Heart rate: no max heart rate (as before zones), a steady zone, near max, and a lost signal.
+            listOf("none" to heartRate(138, maxHr = null), "z3" to heartRate(138), "z5" to heartRate(183), "lost" to heartRate(null)).forEach { (n, state) ->
+                listOf(false, true).forEach { on ->
+                    val look = if (on) "see-through" else "solid"
+                    add(Shot("hr-row-$n-$look", state, FloatingMode.Compact, seeThrough = on))
+                    add(Shot("hr-full-$n-$look", state, FloatingMode.Expanded, details = true, seeThrough = on))
+                }
+            }
             listOf(false, true).forEach { on ->
                 val n = if (on) "see-through" else "solid"
                 add(Shot("bright-full-$n", history, FloatingMode.Expanded, seeThrough = on, bright = true))

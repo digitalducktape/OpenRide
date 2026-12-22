@@ -12,6 +12,7 @@ import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -243,6 +244,23 @@ class ProfileEditorViewModelTest {
     }
 
     @Test
+    fun `with no rider picked there is nothing to edit, so the form is told to close`() = runTest {
+        seedActiveProfile()
+        val editor = editorForActiveProfile()
+        activeProfileHolder.clear()
+
+        assertFalse(editor.loadForEdit())
+    }
+
+    @Test
+    fun `a rider's form and a new rider's form both stay open`() = runTest {
+        seedActiveProfile()
+
+        assertTrue(editorForActiveProfile().loadForEdit())
+        assertTrue(viewModel.loadForEdit())
+    }
+
+    @Test
     fun `loadForEdit only loads once so in-progress edits are not clobbered`() = runTest {
         seedActiveProfile()
         val editor = editorForActiveProfile()
@@ -331,5 +349,69 @@ class ProfileEditorViewModelTest {
         assertTrue(vm.save())
 
         assertEquals(emptyList<Any>(), telemetry.events)
+    }
+
+    // --- Birth year & Max HR ----------------------------------------------------------------
+
+    @Test
+    fun `birth year saves without freezing the estimate into maxHeartRateBpm`() = runTest {
+        val vm = ProfileEditorViewModel(profileRepository, activeProfileHolder, currentYear = 2026)
+        vm.onNameChange("Sam")
+        vm.onBirthYearChange("1986")
+
+        assertEquals(180, vm.uiState.value.estimatedMaxHr)
+        assertNull(vm.uiState.value.customMaxHr)
+        assertEquals(180, vm.uiState.value.effectiveMaxHr)
+        assertEquals(5, vm.uiState.value.hrZoneRanges.size)
+
+        assertTrue(vm.save())
+        val saved = profileRepository.getProfile(activeProfileHolder.activeProfileId.value!!)!!
+        assertEquals(1986, saved.birthYear)
+        assertNull(saved.maxHeartRateBpm)
+    }
+
+    @Test
+    fun `custom max HR overrides birth year and clearing it reverts to the estimate`() = runTest {
+        val vm = ProfileEditorViewModel(profileRepository, activeProfileHolder, currentYear = 2026)
+        vm.onNameChange("Sam")
+        vm.onBirthYearChange("1986")
+        vm.onMaxHrChange("192")
+
+        assertEquals(192, vm.uiState.value.effectiveMaxHr)
+        assertTrue(vm.save())
+        val id = activeProfileHolder.activeProfileId.value!!
+        assertEquals(192, profileRepository.getProfile(id)!!.maxHeartRateBpm)
+
+        val editor = ProfileEditorViewModel(
+            profileRepository, activeProfileHolder, editActiveProfile = true, currentYear = 2026,
+        )
+        editor.loadForEdit()
+        assertEquals("1986", editor.uiState.value.birthYearInput)
+        assertEquals("192", editor.uiState.value.maxHrInput)
+
+        editor.onMaxHrChange("")
+        assertEquals(180, editor.uiState.value.effectiveMaxHr)
+        assertTrue(editor.save())
+        val updated = profileRepository.getProfile(id)!!
+        assertEquals(1986, updated.birthYear)
+        assertNull(updated.maxHeartRateBpm)
+    }
+
+    @Test
+    fun `invalid birth year and out-of-range max HR are rejected with clear errors`() = runTest {
+        val vm = ProfileEditorViewModel(profileRepository, activeProfileHolder, currentYear = 2026)
+        vm.onNameChange("Sam")
+        vm.onBirthYearChange("2020") // age 6 -> outside 13..100
+        vm.onMaxHrChange("99")       // below 100
+
+        assertTrue(!vm.save())
+        assertNotNull(vm.uiState.value.birthYearError)
+        assertNotNull(vm.uiState.value.maxHrError)
+
+        vm.onBirthYearChange("1985")
+        vm.onMaxHrChange("231") // above 230
+        assertNull(vm.uiState.value.birthYearError)
+        assertTrue(!vm.save())
+        assertNotNull(vm.uiState.value.maxHrError)
     }
 }

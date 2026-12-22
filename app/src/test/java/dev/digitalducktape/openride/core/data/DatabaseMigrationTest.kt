@@ -395,7 +395,48 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `a version-1 database migrates to the schema Room expects at version 9`() = runTest {
+    fun `migrate 9 to 10 adds nullable birthYear and maxHeartRateBpm columns without losing rows`() {
+        val db = openV1Database()
+        listOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .forEach { it.migrate(db) }
+        db.execSQL(
+            "INSERT INTO profiles (id, name, avatarEmoji, avatarColor, weightKg, ftp, uuid) " +
+                "VALUES (1, 'Ed', '🚴', 0, 80.0, 220, 'p-uuid-1')",
+        )
+        db.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, uuid) VALUES (1, 1, 1700000000000, 1200, 80, 90, 150, 200, 40, 180.0, 173, 'r-uuid-1')",
+        )
+
+        MIGRATION_9_10.migrate(db)
+
+        db.query("SELECT name, birthYear, maxHeartRateBpm FROM profiles WHERE id = 1").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals("Ed", it.getString(0))
+            assertTrue(it.isNull(1))
+            assertTrue(it.isNull(2))
+        }
+        db.query("SELECT durationSec, maxHeartRateBpm FROM rides WHERE id = 1").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals(1200, it.getInt(0))
+            assertTrue(it.isNull(1))
+        }
+
+        db.execSQL("UPDATE profiles SET birthYear = 1986, maxHeartRateBpm = 190 WHERE id = 1")
+        db.execSQL("UPDATE rides SET maxHeartRateBpm = 190 WHERE id = 1")
+        db.query("SELECT birthYear, maxHeartRateBpm FROM profiles WHERE id = 1").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals(1986, it.getInt(0))
+            assertEquals(190, it.getInt(1))
+        }
+        db.query("SELECT maxHeartRateBpm FROM rides WHERE id = 1").use {
+            assertEquals(true, it.moveToFirst())
+            assertEquals(190, it.getInt(0))
+        }
+    }
+
+    @Test
+    fun `a version-1 database migrates to the schema Room expects at version 10`() = runTest {
         val name = "migration-chain-test.db"
         context.deleteDatabase(name)
         openV1Database(name).execSQL(
@@ -408,13 +449,18 @@ class DatabaseMigrationTest {
         // Room validates every table against its entities on open, so a migration that misses
         // a column, an index or a foreign key fails here.
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+            )
             .allowMainThreadQueries()
             .build()
         try {
             val profile = room.profileDao().getById(1)
             assertEquals("Ed", profile?.name)
             assertNull(profile?.headCalibration)
+            assertNull(profile?.birthYear)
+            assertNull(profile?.maxHeartRateBpm)
             assertTrue(profile!!.uuid.isNotEmpty())
             assertEquals(emptyList<GameResult>(), room.gameResultDao().getAllOnce())
         } finally {
@@ -445,7 +491,10 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+            )
             .allowMainThreadQueries()
             .build()
         try {

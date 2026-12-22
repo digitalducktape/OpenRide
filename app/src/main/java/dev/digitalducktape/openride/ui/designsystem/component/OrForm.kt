@@ -65,6 +65,7 @@ fun OrTextField(
     modifier: Modifier = Modifier,
     label: String? = null,
     placeholder: String? = null,
+    supportingText: String? = null,
     error: String? = null,
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -79,7 +80,17 @@ fun OrTextField(
                 modifier = Modifier.padding(bottom = OrSpacing.xs),
             )
         }
-        OrOutlinedField(value, onValueChange, Modifier.fillMaxWidth(), placeholder, error, enabled, keyboardOptions, keyboardActions)
+        OrOutlinedField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = placeholder,
+            supportingText = supportingText,
+            error = error,
+            enabled = enabled,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+        )
     }
 }
 
@@ -89,6 +100,7 @@ private fun OrOutlinedField(
     onValueChange: (String) -> Unit,
     modifier: Modifier,
     placeholder: String?,
+    supportingText: String?,
     error: String?,
     enabled: Boolean,
     keyboardOptions: KeyboardOptions,
@@ -104,7 +116,13 @@ private fun OrOutlinedField(
         shape = OrShapes.Small,
         placeholder = placeholder?.let { { Text(text = it, style = OrType.Body) } },
         isError = error != null,
-        supportingText = { Text(text = error ?: "", style = OrType.Caption) },
+        supportingText = {
+            Text(
+                text = error ?: supportingText ?: "",
+                style = OrType.Caption,
+                maxLines = if (error != null) 2 else 1,
+            )
+        },
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         colors = orTextFieldColors(),

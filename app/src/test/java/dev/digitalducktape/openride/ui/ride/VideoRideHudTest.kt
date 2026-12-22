@@ -1,8 +1,14 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
@@ -124,6 +131,61 @@ class VideoRideHudTest {
         compose.onNodeWithText("1234").assertIsDisplayed()
         compose.onNodeWithText("1388").assertIsDisplayed()
         compose.onNodeWithText("Lost").assertIsDisplayed()
+    }
+
+    /** A class ride with a strap, live at [bpm] or lost (`null`), for a rider with or without a max heart rate. */
+    private fun heartRateRide(bpm: Int?, maxHr: Int?) = InRideUiState(
+        elapsedSec = 886,
+        sessionState = RideSessionState.Active,
+        metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = 99, speedMph = 16.2),
+        aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41),
+        distanceMiles = 3.65,
+        maxHeartRateBpm = maxHr,
+        heartRateBpm = bpm,
+        heartRatePaired = true,
+        heartRateConnectionState = if (bpm != null) ConnectionState.Connected else ConnectionState.Disconnected,
+    )
+
+    @Test
+    fun `VideoMetricsDock shows the heart-rate zone and its gauge once a max heart rate is set`() {
+        compose.setContent {
+            OpenRideTheme { VideoMetricsDock(uiState = heartRateRide(138, maxHr = 185)) }
+        }
+        compose.onNodeWithText("138").assertIsDisplayed()
+        compose.onNodeWithText("Z3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
+    }
+
+    @Test
+    fun `VideoMetricsDock shows no zones without a max heart rate`() {
+        compose.setContent {
+            OpenRideTheme { VideoMetricsDock(uiState = heartRateRide(138, maxHr = null)) }
+        }
+        compose.onNodeWithText("138").assertIsDisplayed()
+        compose.onNodeWithText("Z3").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Heart rate zone", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("No heart rate reading").assertDoesNotExist()
+    }
+
+    /** Real fonts: the default graphics mode's stand-in text metrics are shorter and would hide a taller dock. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `VideoMetricsDock keeps its height with zones, live or lost`() {
+        var state by mutableStateOf(heartRateRide(138, maxHr = null))
+        compose.setContent {
+            OpenRideTheme { VideoMetricsDock(uiState = state, modifier = Modifier.testTag("dock")) }
+        }
+        fun height() = compose.onNodeWithTag("dock").fetchSemanticsNode().size.height
+        val withoutZones = height()
+        for (bpm in listOf(138, 184, null)) {
+            state = heartRateRide(bpm, maxHr = 185)
+            compose.waitForIdle()
+            assertEquals("at $bpm bpm", withoutZones, height())
+        }
+        // The signal is out: the zone's name goes, the gauge stays as an empty track.
+        compose.onNodeWithText("Lost").assertIsDisplayed()
+        compose.onNodeWithText("Z1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("No heart rate reading").assertIsDisplayed()
     }
 
     @Test

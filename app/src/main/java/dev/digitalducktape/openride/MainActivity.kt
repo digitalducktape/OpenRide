@@ -40,9 +40,9 @@ class MainActivity : ComponentActivity() {
         // play (media playback tickles the system UI without any window-focus change, so
         // onWindowFocusChanged never fires) — leaving the nav bar parked over the metrics
         // bar. Watching the insets catches every "bars became visible" path and re-hides.
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
             if (insets.isVisible(WindowInsetsCompat.Type.systemBars())) hideSystemBars()
-            insets
+            ViewCompat.onApplyWindowInsets(view, insets)
         }
 
         // PRD P0-10: keep the screen on for the duration of an active ride, and let normal
@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
+                    // On the bike's Android 11, changing a window flag also resets how the hidden
+                    // bars behave: the next touch anywhere showed them and never reached the app,
+                    // so a new ride's first tap on Pause or End ride did nothing.
+                    hideSystemBars()
                 }
             }
         }

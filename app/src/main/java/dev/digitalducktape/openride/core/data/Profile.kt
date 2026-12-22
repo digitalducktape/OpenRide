@@ -25,6 +25,11 @@ import java.util.UUID
  *   same day). Added in schema version 6 ([MIGRATION_5_6]); `null` until the first calibration.
  * @param uuid this rider's stable identity (#105), sent as the ride webhook's `riderId` (names
  *   get edited; [id] starts over after a reinstall). Added in schema version 9 ([MIGRATION_8_9]).
+ * @param birthYear optional 4-digit birth year, used only to estimate max heart rate when
+ *   [maxHeartRateBpm] is not set. Added in schema version 10 ([MIGRATION_9_10]).
+ * @param maxHeartRateBpm optional rider-entered max heart rate in bpm, overriding the [birthYear]
+ *   estimate for heart-rate zones. Never populated with an estimate. Added in schema version 10
+ *   ([MIGRATION_9_10]).
  */
 @Entity(tableName = "profiles", indices = [Index(value = ["uuid"], unique = true)])
 data class Profile(
@@ -38,4 +43,6 @@ data class Profile(
     val avatarPhotoPath: String? = null,
     val headCalibration: String? = null,
     @ColumnInfo(defaultValue = "") val uuid: String = UUID.randomUUID().toString(),
+    val birthYear: Int? = null,
+    val maxHeartRateBpm: Int? = null,
 )

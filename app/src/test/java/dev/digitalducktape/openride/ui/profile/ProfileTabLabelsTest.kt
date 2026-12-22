@@ -66,4 +66,16 @@ class ProfileTabLabelsTest {
         )
         assertEquals("No new rides", ProfileTabLabels.importSummary(WorkoutImportSummary(0, 0, 0, 0)))
     }
+
+    @Test
+    fun `rider details append estimated or custom max HR when configured`() {
+        val est = rider(weightKg = 83.91452, ftp = 210).copy(birthYear = 1986)
+        assertEquals("185 lb  •  FTP 210W  •  Max HR 180 bpm (est.)", ProfileTabLabels.riderDetails(est, currentYear = 2026))
+
+        val custom = est.copy(maxHeartRateBpm = 192)
+        assertEquals("185 lb  •  FTP 210W  •  Max HR 192 bpm", ProfileTabLabels.riderDetails(custom, currentYear = 2026))
+
+        val hrOnly = rider().copy(birthYear = 1978)
+        assertEquals("Max HR 174 bpm (est.)", ProfileTabLabels.riderDetails(hrOnly, currentYear = 2026))
+    }
 }

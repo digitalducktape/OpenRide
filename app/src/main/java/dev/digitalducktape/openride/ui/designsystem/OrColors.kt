@@ -118,6 +118,13 @@ val OrColorPairs: List<OrColorPair> = listOf(
             OrColorPair("zone ${i + 1} numerals on surface", zone, OrColors.Surface, LARGE),
         )
     }.flatten().toTypedArray(),
+    // Live heart-rate readings in their HR zone colour: 30 sp bold and up, so large text.
+    *OrHeartRateZoneColors.mapIndexed { i, zone ->
+        listOf(
+            OrColorPair("HR zone ${i + 1} numerals on background", zone, OrColors.Background, LARGE),
+            OrColorPair("HR zone ${i + 1} numerals on surface", zone, OrColors.Surface, LARGE),
+        )
+    }.flatten().toTypedArray(),
 )
 
 /** The accent in force: `OpenRideTheme` provides the active rider's ([riderAccent]). */

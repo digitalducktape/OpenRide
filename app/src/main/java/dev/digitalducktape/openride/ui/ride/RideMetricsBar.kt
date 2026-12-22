@@ -22,10 +22,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
+import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 
 /**
@@ -75,7 +77,7 @@ fun RideMetricsBar(
                 .height(1.dp)
                 .background(OrColors.Divider),
         )
-        SecondaryRow(uiState)
+        SecondaryRow(uiState, translucent = translucent)
     }
 }
 
@@ -217,7 +219,7 @@ private fun Flank(
 }
 
 @Composable
-private fun SecondaryRow(uiState: InRideUiState, modifier: Modifier = Modifier) {
+private fun SecondaryRow(uiState: InRideUiState, translucent: Boolean, modifier: Modifier = Modifier) {
     val dash = "--"
     val live = uiState.sensorsAvailable
 
@@ -244,14 +246,75 @@ private fun SecondaryRow(uiState: InRideUiState, modifier: Modifier = Modifier) 
         )
         if (uiState.heartRateTileVisible) {
             SecondaryDivider()
-            SecondaryMetric(
-                label = "HEART RATE",
-                unit = "BPM",
-                value = uiState.heartRateBpm
-                    ?.takeIf { uiState.heartRateConnected }
-                    ?.toString() ?: dash,
+            HeartRateSecondaryMetric(
+                uiState = uiState,
+                translucent = translucent,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+@Composable
+private fun HeartRateSecondaryMetric(
+    uiState: InRideUiState,
+    translucent: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val value = uiState.heartRateBpm
+        ?.takeIf { uiState.heartRateConnected }
+        ?.toString() ?: "--"
+    val zone = uiState.currentHrZone
+    val hasZones = uiState.hasHeartRateZones
+    // Over translucent video keep the numeral white and put the zone gauge on a solid dark chip
+    // so contrast holds up over bright frames; on the solid bar tint the 32 sp numeral directly.
+    val valueColor = if (!translucent && zone != null) hrZoneColor(zone) else OrColors.OnBackground
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            OrEyebrow(if (hasZones) "HR (BPM)" else "HEART RATE (BPM)")
+            Text(
+                text = value,
+                style = OrType.MetricSecondary,
+                color = valueColor,
+                maxLines = 1,
+                modifier = Modifier.padding(start = OrSpacing.sm + OrSpacing.xs),
+            )
+            if (zone != null) {
+                HrZonePill(
+                    zone = zone,
+                    containerColor = if (translucent) OrColors.Surface else OrColors.SurfaceRaised,
+                    modifier = Modifier.padding(start = OrSpacing.sm),
+                )
+            }
+        }
+        if (hasZones) {
+            val gaugeModifier = Modifier
+                .padding(top = OrSpacing.xs)
+                .then(
+                    if (translucent) {
+                        Modifier
+                            .background(OrColors.Surface, OrShapes.Pill)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    } else {
+                        Modifier
+                    },
+                )
+            Box(modifier = gaugeModifier) {
+                HrZoneGauge(
+                    zone = zone,
+                    bpm = uiState.heartRateBpm?.takeIf { uiState.heartRateConnected },
+                    maxHeartRateBpm = uiState.maxHeartRateBpm,
+                    modifier = Modifier.width(104.dp),
+                    segmentHeight = 4.dp,
+                )
+            }
         }
     }
 }
