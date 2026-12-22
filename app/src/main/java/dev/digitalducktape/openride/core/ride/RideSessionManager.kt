@@ -96,6 +96,13 @@ class RideSessionManager(
     private val _liveAggregates = MutableStateFlow(LiveAggregates())
     val liveAggregates: StateFlow<LiveAggregates> = _liveAggregates.asStateFlow()
 
+    private val _recentSamples = MutableStateFlow<List<RideSample>>(emptyList())
+    /**
+     * Bounded rolling window (up to [RECENT_SAMPLE_WINDOW_SEC] 1 Hz samples) of the active ride's
+     * live metrics, backing the real-time effort graph without copying the full session buffer.
+     */
+    val recentSamples: StateFlow<List<RideSample>> = _recentSamples.asStateFlow()
+
     private val _distanceMiles = MutableStateFlow(0.0)
     /**
      * Distance ridden so far, from the bike's speed, one tick at a time while Active (never while
@@ -140,6 +147,7 @@ class RideSessionManager(
     // Freewheel tracking for the current Active stretch (reset on every entry into Active).
     private var zeroCadenceStreak: Int = 0
     private var hasPedaledThisStretch: Boolean = false
+    private val sampleBufferLock = Any()
     private val sampleBuffer = mutableListOf<RideSample>()
 
     private var sumCadence: Long = 0
@@ -177,7 +185,10 @@ class RideSessionManager(
         } else {
             candidateRideId
         }
-        sampleBuffer.clear()
+        synchronized(sampleBufferLock) {
+            sampleBuffer.clear()
+            _recentSamples.value = emptyList()
+        }
         sumCadence = 0
         sumPower = 0
         sumResistance = 0
@@ -312,9 +323,10 @@ class RideSessionManager(
         _isRideActive.value = false
 
         val aggregates = _liveAggregates.value
+        val savedSamples = synchronized(sampleBufferLock) { sampleBuffer.toList() }
         // Each sample represents one second, so power (watts = joules/sec) summed across
         // samples is total joules; /1000 converts to kilojoules.
-        val outputKj = sampleBuffer.sumOf { it.power } / 1000.0
+        val outputKj = savedSamples.sumOf { it.power } / 1000.0
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
         // human mechanical efficiency without needing rider weight for this formula).
         val calories = (outputKj * KCAL_PER_KJ).roundToInt()
@@ -343,7 +355,7 @@ class RideSessionManager(
             maxHeartRateBpm = rideMaxHr,
         )
 
-        val rideId = rideRepository.saveRide(ride, sampleBuffer.toList())
+        val rideId = rideRepository.saveRide(ride, savedSamples)
         val savedRide = ride.copy(id = rideId)
         scope.launch {
             try {
@@ -382,7 +394,10 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
-        sampleBuffer.clear()
+        synchronized(sampleBufferLock) {
+            _recentSamples.value = emptyList()
+            sampleBuffer.clear()
+        }
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
         emitLifecycle(RideLifecycleSignal.DISCARDED)
@@ -425,7 +440,10 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
-        sampleBuffer.clear()
+        synchronized(sampleBufferLock) {
+            _recentSamples.value = emptyList()
+            sampleBuffer.clear()
+        }
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
     }
@@ -441,16 +459,22 @@ class RideSessionManager(
 
                 val newElapsed = _elapsedSec.value + 1
                 _elapsedSec.value = newElapsed
-                sampleBuffer.add(
-                    RideSample(
-                        rideId = 0L, // resolved to the real generated id by RideRepository.saveRide
-                        tSec = newElapsed - 1,
-                        cadence = metrics.cadenceRpm,
-                        resistance = metrics.resistancePercent,
-                        power = metrics.powerWatts,
-                        heartRateBpm = heartRateBpm.value,
-                    ),
-                )
+                val n = synchronized(sampleBufferLock) {
+                    if (!isActive) return@launch
+                    sampleBuffer.add(
+                        RideSample(
+                            rideId = 0L, // resolved to the real generated id by RideRepository.saveRide
+                            tSec = newElapsed - 1,
+                            cadence = metrics.cadenceRpm,
+                            resistance = metrics.resistancePercent,
+                            power = metrics.powerWatts,
+                            heartRateBpm = heartRateBpm.value,
+                        ),
+                    )
+                    val windowStart = (sampleBuffer.size - RECENT_SAMPLE_WINDOW_SEC).coerceAtLeast(0)
+                    _recentSamples.value = sampleBuffer.subList(windowStart, sampleBuffer.size).toList()
+                    sampleBuffer.size
+                }
 
                 sumCadence += metrics.cadenceRpm
                 sumPower += metrics.powerWatts
@@ -458,7 +482,6 @@ class RideSessionManager(
                 maxCadenceSeen = max(maxCadenceSeen, metrics.cadenceRpm)
                 maxPowerSeen = max(maxPowerSeen, metrics.powerWatts)
 
-                val n = sampleBuffer.size
                 _liveAggregates.value = LiveAggregates(
                     avgCadence = (sumCadence / n).toInt(),
                     maxCadence = maxCadenceSeen,
@@ -537,6 +560,8 @@ class RideSessionManager(
     companion object {
         private const val TAG = "RideSessionManager"
         private const val TICK_INTERVAL_MS = 1000L
+        /** Rolling window length (seconds at 1 Hz) exposed via [recentSamples] for live charts. */
+        const val RECENT_SAMPLE_WINDOW_SEC = 150
         private const val KCAL_PER_KJ = 0.96
         private const val SECONDS_PER_HOUR = 3600.0
     }

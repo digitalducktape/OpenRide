@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -82,7 +83,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock renders live bike metrics, live HR, and trip stats`() {
+    fun `RideMetricsDock renders live bike metrics, live HR, and trip stats`() {
         val state = InRideUiState(
             elapsedSec = 886,
             sessionState = RideSessionState.Active,
@@ -97,7 +98,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -111,7 +112,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock renders four-digit watts and disconnected HR cleanly`() {
+    fun `RideMetricsDock renders four-digit watts and disconnected HR cleanly`() {
         val state = InRideUiState(
             elapsedSec = 5_025,
             sessionState = RideSessionState.Active,
@@ -124,7 +125,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -134,12 +135,13 @@ class VideoRideHudTest {
     }
 
     /** A class ride with a strap, live at [bpm] or lost (`null`), for a rider with or without a max heart rate. */
-    private fun heartRateRide(bpm: Int?, maxHr: Int?) = InRideUiState(
+    private fun heartRateRide(bpm: Int?, maxHr: Int?, ftp: Int? = null, watts: Int = 99) = InRideUiState(
         elapsedSec = 886,
         sessionState = RideSessionState.Active,
-        metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = 99, speedMph = 16.2),
+        metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = watts, speedMph = 16.2),
         aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41),
         distanceMiles = 3.65,
+        ftp = ftp,
         maxHeartRateBpm = maxHr,
         heartRateBpm = bpm,
         heartRatePaired = true,
@@ -147,9 +149,9 @@ class VideoRideHudTest {
     )
 
     @Test
-    fun `VideoMetricsDock shows the heart-rate zone and its gauge once a max heart rate is set`() {
+    fun `RideMetricsDock shows the heart-rate zone and its gauge once a max heart rate is set`() {
         compose.setContent {
-            OpenRideTheme { VideoMetricsDock(uiState = heartRateRide(138, maxHr = 185)) }
+            OpenRideTheme { RideMetricsDock(uiState = heartRateRide(138, maxHr = 185)) }
         }
         compose.onNodeWithText("138").assertIsDisplayed()
         compose.onNodeWithText("Z3").assertIsDisplayed()
@@ -157,9 +159,9 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock shows no zones without a max heart rate`() {
+    fun `RideMetricsDock shows no zones without a max heart rate`() {
         compose.setContent {
-            OpenRideTheme { VideoMetricsDock(uiState = heartRateRide(138, maxHr = null)) }
+            OpenRideTheme { RideMetricsDock(uiState = heartRateRide(138, maxHr = null)) }
         }
         compose.onNodeWithText("138").assertIsDisplayed()
         compose.onNodeWithText("Z3").assertDoesNotExist()
@@ -170,10 +172,10 @@ class VideoRideHudTest {
     /** Real fonts: the default graphics mode's stand-in text metrics are shorter and would hide a taller dock. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun `VideoMetricsDock keeps its height with zones, live or lost`() {
+    fun `RideMetricsDock keeps its height with zones, live or lost`() {
         var state by mutableStateOf(heartRateRide(138, maxHr = null))
         compose.setContent {
-            OpenRideTheme { VideoMetricsDock(uiState = state, modifier = Modifier.testTag("dock")) }
+            OpenRideTheme { RideMetricsDock(uiState = state, modifier = Modifier.testTag("dock")) }
         }
         fun height() = compose.onNodeWithTag("dock").fetchSemanticsNode().size.height
         val withoutZones = height()
@@ -182,6 +184,14 @@ class VideoRideHudTest {
             compose.waitForIdle()
             assertEquals("at $bpm bpm", withoutZones, height())
         }
+        // Both gauges at once, up to the burning match and the red-hot thermometer.
+        for (watts in listOf(99, 320, 420)) {
+            state = heartRateRide(184, maxHr = 185, ftp = 200, watts = watts)
+            compose.waitForIdle()
+            assertEquals("at $watts W with an FTP", withoutZones, height())
+        }
+        state = heartRateRide(null, maxHr = 185)
+        compose.waitForIdle()
         // The signal is out: the zone's name goes, the gauge stays as an empty track.
         compose.onNodeWithText("Lost").assertIsDisplayed()
         compose.onNodeWithText("Z1").assertDoesNotExist()
@@ -189,7 +199,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock hides HR slot when no HR monitor is paired or connected`() {
+    fun `RideMetricsDock hides HR slot when no HR monitor is paired or connected`() {
         val state = InRideUiState(
             elapsedSec = 120,
             sessionState = RideSessionState.Active,
@@ -201,7 +211,7 @@ class VideoRideHudTest {
         assertFalse(VideoHudLabels.showHeartRate(state))
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -210,7 +220,7 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `VideoMetricsDock replaces zeroed cadence and output with auto-pause notice while keeping resistance and HR`() {
+    fun `RideMetricsDock replaces zeroed cadence and output with auto-pause notice while keeping resistance and HR`() {
         val state = InRideUiState(
             elapsedSec = 886,
             sessionState = RideSessionState.Paused,
@@ -224,7 +234,7 @@ class VideoRideHudTest {
 
         compose.setContent {
             OpenRideTheme {
-                VideoMetricsDock(uiState = state)
+                RideMetricsDock(uiState = state)
             }
         }
 
@@ -447,5 +457,72 @@ class VideoRideHudTest {
         assertEquals(1, prev)
         assertEquals(1, playPause)
         assertEquals(1, next)
+    }
+
+    @Test
+    fun `the heart-rate graph names the live zone only once a max heart rate is set`() {
+        var state by mutableStateOf(heartRateRide(138, maxHr = 185))
+        compose.setContent {
+            OpenRideTheme { RideMetricsDock(uiState = state, selectedGraphMetric = EffortGraphMetric.HEART_RATE) }
+        }
+        compose.onNodeWithText("HR · Z3").assertIsDisplayed()
+
+        state = heartRateRide(138, maxHr = null)
+        compose.waitForIdle()
+        compose.onNodeWithText("HR · Z3").assertDoesNotExist()
+        compose.onNodeWithText("HR").assertIsDisplayed()
+    }
+
+    @Test
+    fun `RideMetricsDock taps switch and cycle the live effort graph metric`() {
+        val samples = List(30) { i ->
+            RideSample(
+                rideId = 0L,
+                tSec = i,
+                cadence = 75 + (i % 15),
+                resistance = 40 + (i % 10),
+                power = 150 + i * 3,
+                heartRateBpm = 135 + (i / 2),
+            )
+        }
+        val state = InRideUiState(
+            elapsedSec = 30,
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 48, powerWatts = 237, speedMph = 19.4),
+            aggregates = LiveAggregates(avgCadence = 82, maxCadence = 89, avgPower = 193, maxPower = 237, avgResistance = 44),
+            distanceMiles = 0.2,
+            ftp = 200,
+            heartRateBpm = 149,
+            heartRateConnectionState = ConnectionState.Connected,
+            recentSamples = samples,
+        )
+
+        compose.setContent {
+            OpenRideTheme {
+                RideMetricsDock(uiState = state)
+            }
+        }
+
+        // Starts on Output with live Power Zone label (237 W at 200 FTP = Z5).
+        compose.onNodeWithText("OUTPUT · Z5").assertIsDisplayed()
+        compose.onNodeWithText("MAX 237").assertIsDisplayed()
+
+        // Tap Cadence cell -> graph switches to Cadence.
+        compose.onNodeWithText("CADENCE · RPM").performClick()
+        compose.onNodeWithText("CADENCE").assertIsDisplayed()
+        compose.onNodeWithText("MAX 89").assertIsDisplayed()
+
+        // Tap graph itself -> cycles to Resistance.
+        compose.onNodeWithContentDescription("Effort graph showing Cadence, tap to switch metric").performClick()
+        compose.onNodeWithText("RESISTANCE").assertIsDisplayed()
+
+        // Tap HR cell -> switches directly to Heart Rate.
+        compose.onNodeWithText("HR · BPM").performClick()
+        compose.onNodeWithText("HR").assertIsDisplayed()
+        compose.onNodeWithText("MAX 149").assertIsDisplayed()
+
+        // Tap graph again -> wraps back to Output.
+        compose.onNodeWithContentDescription("Effort graph showing Heart Rate, tap to switch metric").performClick()
+        compose.onNodeWithText("OUTPUT · Z5").assertIsDisplayed()
     }
 }
