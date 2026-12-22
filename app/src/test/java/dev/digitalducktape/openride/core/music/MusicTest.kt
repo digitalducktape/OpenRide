@@ -53,6 +53,16 @@ class MusicTest {
     }
 
     @Test
+    fun `the rider's chosen music app opens without asking, else the only one installed`() {
+        val apple = MusicApp("com.apple.android.music", "Apple Music")
+        val spotify = MusicApp("com.spotify.music", "Spotify")
+
+        assertEquals(apple, MusicApps.toOpen(chosen = apple, installed = listOf(apple, spotify)))
+        assertEquals(spotify, MusicApps.toOpen(chosen = null, installed = listOf(spotify)))
+        assertNull(MusicApps.toOpen(chosen = null, installed = listOf(apple, spotify)))
+    }
+
+    @Test
     fun `OpenRide, nameless apps and duplicates are left out`() {
         val apps = listOf(
             MusicApp("dev.digitalducktape.openride", "OpenRide"),

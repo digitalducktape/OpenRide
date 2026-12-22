@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -524,33 +525,45 @@ fun NowPlayingPanel(
                 }
             }
         } else {
-            ArtPlaceholder(PanelArt)
-            Column(modifier = Modifier.weight(1f).height(PanelArt)) {
-                Text(text = "Music", style = OrType.Title, color = OrColors.OnBackground)
-                Text(
-                    // Without access it can't know; with it, every app has let go of its session.
-                    text = if (hasAccess) "Nothing playing" else "Allow access to see and control your music here",
-                    style = OrType.Caption,
-                    color = OrColors.OnSurfaceMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                if (!hasAccess) {
-                    val context = LocalContext.current
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
-                    ) {
-                        OrSecondaryButton(
-                            text = "Enable",
-                            onClick = { openMusicAccessSettings(context, monitor.listenerComponent) },
-                        )
-                        OpenMusicAppButton(monitor, surface, Modifier.weight(1f))
-                    }
-                } else {
-                    OpenMusicAppButton(monitor, surface, Modifier.fillMaxWidth())
-                }
+            val context = LocalContext.current
+            NowPlayingPanelIdle(
+                hasAccess = hasAccess,
+                onEnable = { openMusicAccessSettings(context, monitor.listenerComponent) },
+                openAppButton = { OpenMusicAppButton(monitor, surface, it) },
+            )
+        }
+    }
+}
+
+/** [NowPlayingPanel] with no song: why there isn't one, and the way to the rider's music app. */
+@Composable
+internal fun RowScope.NowPlayingPanelIdle(
+    hasAccess: Boolean,
+    onEnable: () -> Unit,
+    openAppButton: @Composable (Modifier) -> Unit,
+) {
+    // Without access there's never art, and the two buttons need its room.
+    if (hasAccess) ArtPlaceholder(PanelArt)
+    Column(modifier = Modifier.weight(1f).height(PanelArt)) {
+        Text(text = "Music", style = OrType.Title, color = OrColors.OnBackground)
+        Text(
+            // Without access it can't know; with it, every app has let go of its session.
+            text = if (hasAccess) "Nothing playing" else "Allow access to see and control your music here",
+            style = OrType.Caption,
+            color = OrColors.OnSurfaceMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        if (hasAccess) {
+            openAppButton(Modifier.fillMaxWidth())
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+            ) {
+                OrSecondaryButton(text = "Enable", onClick = onEnable)
+                openAppButton(Modifier.weight(1f))
             }
         }
     }

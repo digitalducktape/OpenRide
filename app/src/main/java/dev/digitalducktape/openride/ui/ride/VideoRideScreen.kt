@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
  *
  * YouTube's native player surface is directly reachable at all times (no permanent full-screen
  * click interceptor), and the Hide HUD control collapses the dock and controls to expand the
- * player full-bleed without recreating the WebView. [RestoreHudButton] brings the HUD back.
+ * player without recreating the WebView. [FullscreenControlRail] brings the HUD back.
  *
  * Ride state comes from the same [InRideViewModel] as the plain in-ride screen, and the
  * video tracks it: pausing the ride (Pause button or freewheel auto-pause) pauses the video
@@ -155,8 +155,8 @@ fun VideoRideScreen(
     val defaultMusicApp = remember(defaultMusicPkg) {
         defaultMusicPkg?.let { MusicApps.find(context, it) }
     }
-    val singleInstalledMusicApp = remember(context) {
-        MusicApps.installed(context).singleOrNull()
+    val musicAppToOpen = remember(context, defaultMusicApp) {
+        MusicApps.toOpen(chosen = defaultMusicApp, installed = MusicApps.installed(context))
     }
     LaunchedEffect(classMuted, nowPlaying != null) {
         musicPanelOpen = classMuted && nowPlaying != null
@@ -339,7 +339,7 @@ fun VideoRideScreen(
                         )
                     } else if (musicSetupVisible) {
                         GutterMusicSetupCard(
-                            musicAppLabel = singleInstalledMusicApp?.label,
+                            musicAppLabel = musicAppToOpen?.label,
                             onEnableControls = {
                                 pendingMusicControl = true
                                 nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
@@ -352,7 +352,7 @@ fun VideoRideScreen(
                                         MusicPlayerOpen(MusicSurface.VIDEO_RIDE)
                                     }
                                 }
-                                if (singleInstalledMusicApp != null && MusicApps.open(context, singleInstalledMusicApp.packageName)) {
+                                if (musicAppToOpen != null && MusicApps.open(context, musicAppToOpen.packageName)) {
                                     classMuted = true
                                 } else {
                                     pickingMusicApp = true
@@ -598,7 +598,7 @@ private class VideoEndBridge(
     @JavascriptInterface
     fun onDuration(seconds: Double) = onDuration.invoke(seconds)
 
-    /** The video's playback position in seconds, emitted when playback starts or resumes. */
+    /** The video's playback position in seconds, reported every 2 s while it plays. */
     @JavascriptInterface
     fun onPosition(seconds: Double) = onPosition.invoke(seconds)
 
