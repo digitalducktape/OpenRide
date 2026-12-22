@@ -8,16 +8,19 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,41 +32,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import dev.digitalducktape.openride.appContainer
+import dev.digitalducktape.openride.core.music.MusicApps
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
+import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
+import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
+import dev.digitalducktape.openride.core.telemetry.MusicPlayerOpen
+import dev.digitalducktape.openride.core.telemetry.MusicSurface
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
+import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.ui.classes.YouTubeEmbed
-import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
-import dev.digitalducktape.openride.ui.designsystem.OrSpacing
-import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
-import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
-import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
-import dev.digitalducktape.openride.core.telemetry.MusicSurface
-import dev.digitalducktape.openride.ui.music.MiniPlayer
+import dev.digitalducktape.openride.ui.music.GutterMiniPlayer
+import dev.digitalducktape.openride.ui.music.LocalNowPlaying
+import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.launch
 
 /**
- * The in-app class player (v2 spec, superseding the T10 YouTube-app handoff): a full-bleed
- * WebView streaming the class through YouTube's own embedded player, with live ride metrics
- * overlaid — timer and ride controls along the top scrim, [RideMetricsBar] along the bottom.
+ * The in-app class player (v2 spec, superseding the T10 YouTube-app handoff): a docked WebView
+ * streaming the class through YouTube's own embedded player above a solid 96 dp
+ * [VideoMetricsDock], with compact corner controls tucked into the left and right 16:9
+ * pillarboxes so the video frame, instructor, and captions remain unobstructed.
  *
- * The overlay is dismissible (tap the video) so YouTube's native player controls are always
- * reachable and never permanently covered — part of the app's deliberate YouTube ToS stance.
- * The "Ride controls" pill brings it back, and nothing else does: it stays away until the rider
- * asks for it (rider, 2026-11-12).
+ * YouTube's native player surface is directly reachable at all times (no permanent full-screen
+ * click interceptor), and the Hide HUD control collapses the dock and controls to expand the
+ * player full-bleed without recreating the WebView. [RestoreHudButton] brings the HUD back.
  *
  * Ride state comes from the same [InRideViewModel] as the plain in-ride screen, and the
  * video tracks it: pausing the ride (Pause button or freewheel auto-pause) pauses the video
@@ -74,7 +81,8 @@ import kotlinx.coroutines.launch
  * most for scenic rides. It's a choice for this ride, not a setting: a class starts with its
  * sound on, so a coached class is never silent by surprise, unless the rider's music is already
  * playing as it opens, when it starts muted and the music carries on. While the class is muted
- * the top strip carries the music player.
+ * and a track is active, [GutterMiniPlayer] sits directly beneath the right-gutter Music button
+ * so playback controls never overlap the video.
  *
  * The mute is the WebView's own (`WebViewCompat.setAudioMuted`) where it has one: the video
  * plays on untouched, and the WebView lets go of the sound, which Android gives to one app at a
@@ -100,6 +108,16 @@ fun VideoRideScreen(
     // (rider, 2026-11-12). Asked once, as the screen opens, before the class makes any sound.
     val context = LocalContext.current
     var classMuted by rememberSaveable { mutableStateOf(riderMusicPlaying(context)) }
+    var musicPanelOpen by rememberSaveable { mutableStateOf(classMuted) }
+    var pickingMusicApp by remember { mutableStateOf(false) }
+    val nowPlayingMonitor = LocalNowPlaying.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { nowPlayingMonitor?.refresh() }
+    val nowPlaying = nowPlayingMonitor?.nowPlaying?.collectAsState()?.value
+    val defaultMusicPkg = nowPlayingMonitor?.defaultApp?.collectAsState()?.value
+    LaunchedEffect(classMuted, nowPlaying != null) {
+        musicPanelOpen = classMuted && nowPlaying != null
+    }
+    val musicCardVisible = classMuted && musicPanelOpen && nowPlaying != null
 
     // Shared by the End Ride dialog and the video-completion auto-end. endRide() is a no-op
     // once the ride is over, and the summary follows from ShowSummaryWhenFinished either way,
@@ -135,53 +153,140 @@ fun VideoRideScreen(
     }
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        ClassPlayer(
-            videoId = videoId,
-            paused = uiState.isPaused,
-            muted = classMuted,
-            hideCaptions = hideCaptions,
-            onVideoEnded = { endRideAndShowSummary(true) },
-            onDuration = classTelemetry::videoDuration,
-            onPlayerError = classTelemetry::playerError,
-            modifier = Modifier.fillMaxSize(),
-        )
+    Column(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        // Goal progress runs across the very top edge, clear of the video.
+        uiState.goalProgress?.let { GoalHairline(it) }
 
-        if (overlayVisible) {
-            // Full-screen tap catcher: any tap on the video area tucks the overlay away so
-            // YouTube's own controls become reachable. Sits *under* the overlay rows so the
-            // ride controls and metrics stay tappable themselves.
-            Box(
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+            // Inset horizontally by the 128 dp side gutters while the HUD is visible so the
+            // WebView fits the exact 1024x576 dp 16:9 frame and YouTube's own top-right controls
+            // (CC, gear, share) never sit behind our right-side buttons.
+            ClassPlayer(
+                videoId = videoId,
+                paused = uiState.isPaused,
+                muted = classMuted,
+                hideCaptions = hideCaptions,
+                onVideoEnded = { endRideAndShowSummary(true) },
+                onPlayerPaused = viewModel::pause,
+                onPlayerResumed = viewModel::resume,
+                onPlayerMutedChanged = { mutedNow ->
+                    classMuted = mutedNow
+                    if (!mutedNow) musicPanelOpen = false
+                },
+                onDuration = classTelemetry::videoDuration,
+                onPlayerError = classTelemetry::playerError,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { overlayVisible = false },
+                    .padding(horizontal = if (overlayVisible) 128.dp else 0.dp),
             )
 
-            TopScrimRow(
-                uiState = uiState,
-                classMuted = classMuted,
-                onToggleMute = { classMuted = !classMuted },
-                onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
-                onEndRide = { showEndConfirmation = true },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+            if (overlayVisible) {
+                VideoElapsedPanel(
+                    uiState = uiState,
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
 
-            RideMetricsBar(
-                uiState = uiState,
-                translucent = true,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        } else {
-            RideControlsPill(
-                onClick = { overlayVisible = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(OrSpacing.md),
-            )
+                Column(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    VideoRideControls(
+                        classMuted = classMuted,
+                        isPaused = uiState.isPaused,
+                        musicOpen = musicCardVisible,
+                        onToggleMute = {
+                            val nextMuted = !classMuted
+                            classMuted = nextMuted
+                            musicPanelOpen = nextMuted && nowPlaying != null
+                        },
+                        onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
+                        onEndRide = { showEndConfirmation = true },
+                        onHideHud = { overlayVisible = false },
+                        onToggleMusic = {
+                            if (nowPlaying != null) {
+                                classMuted = true
+                                musicPanelOpen = !musicPanelOpen
+                            } else {
+                                // Nothing playing yet: launch the rider's chosen music app (or ask
+                                // which one) instead of showing a duplicate "Music" button below.
+                                // Only mute once we actually launch an app so dismissing the picker
+                                // never leaves the class video silenced.
+                                val app = defaultMusicPkg?.let { MusicApps.find(context, it) }
+                                runCatching {
+                                    context.appContainer.telemetry.trackSafely {
+                                        MusicPlayerOpen(MusicSurface.VIDEO_RIDE)
+                                    }
+                                }
+                                if (app != null && MusicApps.open(context, app.packageName)) {
+                                    classMuted = true
+                                } else {
+                                    pickingMusicApp = true
+                                }
+                            }
+                        },
+                    )
+
+                    if (musicCardVisible) {
+                        // Active track controls (#72) tucked directly beneath the Music button in
+                        // the 128 dp right pillarbox so they never cover YouTube's player controls.
+                        GutterMiniPlayer(
+                            surface = MusicSurface.VIDEO_RIDE,
+                            modifier = Modifier.padding(top = 12.dp, end = 12.dp),
+                        )
+                    }
+                }
+            } else {
+                RestoreHudButton(
+                    onClick = { overlayVisible = true },
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
         }
+
+        AnimatedVisibility(
+            visible = overlayVisible,
+            enter = expandVertically(animationSpec = tween(HUD_ANIM_MS)) + fadeIn(animationSpec = tween(HUD_ANIM_MS)),
+            exit = shrinkVertically(animationSpec = tween(HUD_ANIM_MS)) + fadeOut(animationSpec = tween(HUD_ANIM_MS)),
+        ) {
+            VideoMetricsDock(uiState = uiState)
+        }
+
+        val hiddenNotice = if (!overlayVisible) VideoHudLabels.dockNotice(uiState) else null
+        AnimatedVisibility(
+            visible = hiddenNotice != null,
+            enter = expandVertically(animationSpec = tween(150)) + fadeIn(animationSpec = tween(150)),
+            exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(animationSpec = tween(150)),
+        ) {
+            hiddenNotice?.let { notice ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(OrColors.Surface)
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VideoStatusNotice(notice = notice, compactInline = true)
+                }
+            }
+        }
+    }
+
+    if (pickingMusicApp) {
+        MusicAppPicker(
+            selected = defaultMusicPkg,
+            onDismiss = { pickingMusicApp = false },
+            onPick = { picked ->
+                pickingMusicApp = false
+                classMuted = true
+                nowPlayingMonitor?.setDefaultApp(picked.packageName)
+                runCatching {
+                    context.appContainer.telemetry.trackSafely {
+                        MusicAppChosen(MusicAppMapping.of(picked.packageName))
+                    }
+                }
+                MusicApps.open(context, picked.packageName)
+            },
+        )
     }
 
     if (showEndConfirmation) {
@@ -214,12 +319,18 @@ private fun ClassPlayer(
     muted: Boolean,
     hideCaptions: Boolean,
     onVideoEnded: () -> Unit,
+    onPlayerPaused: () -> Unit,
+    onPlayerResumed: () -> Unit,
+    onPlayerMutedChanged: (Boolean) -> Unit,
     onDuration: (Double) -> Unit,
     onPlayerError: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
+    val currentOnPlayerPaused by rememberUpdatedState(onPlayerPaused)
+    val currentOnPlayerResumed by rememberUpdatedState(onPlayerResumed)
+    val currentOnPlayerMutedChanged by rememberUpdatedState(onPlayerMutedChanged)
     val currentOnDuration by rememberUpdatedState(onDuration)
     val currentOnPlayerError by rememberUpdatedState(onPlayerError)
 
@@ -242,6 +353,9 @@ private fun ClassPlayer(
                     // UI thread before touching Compose/navigation state.
                     VideoEndBridge(
                         onEnded = { post { currentOnVideoEnded() } },
+                        onPaused = { post { currentOnPlayerPaused() } },
+                        onResumed = { post { currentOnPlayerResumed() } },
+                        onMutedChanged = { mutedNow -> post { currentOnPlayerMutedChanged(mutedNow) } },
                         onDuration = { seconds -> post { currentOnDuration(seconds) } },
                         onError = { code -> post { currentOnPlayerError(code) } },
                     ),
@@ -273,14 +387,35 @@ private fun ClassPlayer(
         },
     )
 
+    val currentPaused by rememberUpdatedState(paused)
     LaunchedEffect(webView, paused) {
         webView?.evaluateJavascript(if (paused) "openridePause()" else "openrideResume()", null)
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val view = webView ?: return@LifecycleEventEffect
+        view.onResume()
+        // Returning from another app (e.g. via the floating metrics card) leaves Chromium's
+        // WebView hidden for ~200-500 ms; YouTube ignores playVideo() until visibility returns,
+        // so re-check after the compositor settles (guarded by getPlayerState() !== 1).
+        val sync: () -> Unit = {
+            val js = if (currentPaused) {
+                "if (typeof openridePause === 'function') { openridePause(); }"
+            } else {
+                "if (typeof openrideResume === 'function' && (!player || !player.getPlayerState || player.getPlayerState() !== 1)) { openrideResume(); }"
+            }
+            view.evaluateJavascript(js, null)
+        }
+        sync()
+        view.postDelayed(sync, 450L)
+        view.postDelayed(sync, 1_100L)
     }
 
     LaunchedEffect(webView, muted) {
         val view = webView ?: return@LaunchedEffect
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
             WebViewCompat.setAudioMuted(view, muted)
+            view.evaluateJavascript("openrideSyncMuted($muted)", null)
         } else {
             view.evaluateJavascript(YouTubeEmbed.muteScript(muted), null)
         }
@@ -305,11 +440,23 @@ private fun riderMusicPlaying(context: Context): Boolean =
 /** Page → app callback surface injected as `window.OpenRideBridge` (see [YouTubeEmbed]). */
 private class VideoEndBridge(
     private val onEnded: () -> Unit,
+    private val onPaused: () -> Unit,
+    private val onResumed: () -> Unit,
+    private val onMutedChanged: (Boolean) -> Unit,
     private val onDuration: (Double) -> Unit,
     private val onError: (Int) -> Unit,
 ) {
     @JavascriptInterface
     fun onVideoEnded() = onEnded()
+
+    @JavascriptInterface
+    fun onPlayerPaused() = onPaused()
+
+    @JavascriptInterface
+    fun onPlayerResumed() = onResumed()
+
+    @JavascriptInterface
+    fun onPlayerMutedChanged(muted: Boolean) = onMutedChanged(muted)
 
     /** The video's length in seconds, once the player knows it. */
     @JavascriptInterface
@@ -320,106 +467,4 @@ private class VideoEndBridge(
     fun onPlayerError(code: Int) = onError(code)
 }
 
-@Composable
-private fun TopScrimRow(
-    uiState: InRideUiState,
-    classMuted: Boolean,
-    onToggleMute: () -> Unit,
-    onPauseResume: () -> Unit,
-    onEndRide: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Goal progress runs across the very top edge, the way the class player runs the
-        // class timeline there.
-        uiState.goalProgress?.let { GoalHairline(it) }
-        TopStripContent(
-            uiState = uiState,
-            classMuted = classMuted,
-            onToggleMute = onToggleMute,
-            onPauseResume = onPauseResume,
-            onEndRide = onEndRide,
-        )
-    }
-}
-
-@Composable
-private fun TopStripContent(
-    uiState: InRideUiState,
-    classMuted: Boolean,
-    onToggleMute: () -> Unit,
-    onPauseResume: () -> Unit,
-    onEndRide: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(0f to VideoScrimTop, VideoScrimHoldEnd to VideoScrimTop, 1f to Color.Transparent),
-            )
-            .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column {
-            Text(
-                text = TimeFormat.elapsed(uiState.elapsedSec),
-                style = OrType.MetricTimerCompact,
-                color = OrColors.OnBackground,
-            )
-            OrEyebrow("Elapsed")
-        }
-
-        val statusText = when {
-            !uiState.sensorsAvailable -> "Sensors not detected"
-            uiState.autoPaused -> "Auto-paused. Pedal to resume"
-            uiState.isPaused -> "Ride paused"
-            else -> null
-        }
-        if (statusText != null) {
-            Text(
-                text = statusText,
-                style = OrType.Subtitle,
-                color = if (uiState.sensorsAvailable) OrColors.OnBackground else OrColors.Warning,
-                maxLines = 1,
-            )
-        } else if (classMuted) {
-            // The rider's music in the class's place (#72). A status line takes the slot when
-            // there is one: the strip has room for either, not both.
-            MiniPlayer(surface = MusicSurface.VIDEO_RIDE)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            // Raised fill behind the outlined buttons: they sit on video.
-            OrSecondaryButton(
-                text = YouTubeEmbed.muteLabel(classMuted),
-                onClick = onToggleMute,
-                modifier = Modifier.background(OrColors.SurfaceRaised, OrShapes.Small),
-            )
-            OrSecondaryButton(
-                text = if (uiState.isPaused) "Resume" else "Pause",
-                onClick = onPauseResume,
-                modifier = Modifier.background(OrColors.SurfaceRaised, OrShapes.Small),
-            )
-            OrAccentButton(text = "End ride", onClick = onEndRide)
-        }
-    }
-}
-
-/**
- * The strip over video holds [VideoScrimTop] down past the ELAPSED label before it fades, so the
- * label stays readable over bright cloud (bike test, 2026-10-27).
- */
-private val VideoScrimTop = Color(0xCC000000)
-private const val VideoScrimHoldEnd = 0.8f
-
-/** Brings the overlay back once it's been tucked away. Raised fill: it sits on video. */
-@Composable
-private fun RideControlsPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OrSecondaryButton(
-        text = "Ride controls",
-        onClick = onClick,
-        modifier = modifier.background(OrColors.SurfaceRaised, OrShapes.Small),
-    )
-}
+private const val HUD_ANIM_MS = 180
