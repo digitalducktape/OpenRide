@@ -1,15 +1,31 @@
 package dev.digitalducktape.openride.ui.profile
 
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.units.UnitSystem
+import java.time.Year
 
 /** The Settings tab's derived text, kept out of the composable so it can be unit-tested. */
 object ProfileTabLabels {
 
-    /** "185 lb  •  FTP 210W" (or "83.9 kg"), either part alone, or `null` when neither is set. */
-    fun riderDetails(profile: Profile, units: UnitSystem = UnitSystem.Imperial): String? = buildList {
+    /**
+     * "185 lb  •  FTP 210W  •  Max HR 180 bpm (est.)" (or any subset), or `null` when none is set.
+     */
+    fun riderDetails(
+        profile: Profile,
+        units: UnitSystem = UnitSystem.Imperial,
+        currentYear: Int = Year.now().value,
+    ): String? = buildList {
         profile.weightKg?.let { add("${units.formatWeight(it)} ${units.weightUnit}") }
         profile.ftp?.let { add("FTP ${it}W") }
+        val customMaxHr = profile.maxHeartRateBpm?.takeIf(HeartRateZones::isValidMaxHeartRate)
+        if (customMaxHr != null) {
+            add("Max HR $customMaxHr bpm")
+        } else {
+            profile.birthYear?.let { HeartRateZones.estimateMaxHeartRateBpm(it, currentYear) }?.let { est ->
+                add("Max HR $est bpm (est.)")
+            }
+        }
     }.takeIf { it.isNotEmpty() }?.joinToString("  •  ")
 
     /** The loaded GPX route: "Hill loop  •  12.40 mi" ("Loaded route" when the file has no name). */

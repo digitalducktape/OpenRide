@@ -4,22 +4,28 @@ import androidx.lifecycle.ViewModel
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
+import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.ProfileCreated
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.core.units.UnitSystem
+import java.time.Year
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Profile form state (PRD P0-3: name + avatar required; weight/FTP optional — used for
- * calorie estimates, power zones P1-3, and export accuracy P1-1). One state for both the
- * create-rider flow and editing the active rider's existing profile.
+ * Profile form state (PRD P0-3: name + avatar required; weight/FTP/birth year/max HR optional —
+ * used for calorie estimates, power zones P1-3, HR zones, and export accuracy P1-1). One state
+ * for both the create-rider flow and editing the active rider's existing profile.
  *
  * Weight is entered and displayed in the rider's [units] (pounds or kilograms, #103); it is
  * converted to canonical kilograms only at save time.
+ *
+ * [maxHrInput] stores only a rider-entered custom override — never prefilled with the birth-year
+ * estimate — so saving never freezes an estimate into a permanent override.
  */
 data class ProfileEditorUiState(
     val name: String = "",
@@ -32,8 +38,29 @@ data class ProfileEditorUiState(
     val weightError: String? = null,
     val ftpInput: String = "",
     val ftpError: String? = null,
+    val birthYearInput: String = "",
+    val birthYearError: String? = null,
+    val maxHrInput: String = "",
+    val maxHrError: String? = null,
+    val currentYear: Int = Year.now().value,
     val saved: Boolean = false,
-)
+) {
+    /** Estimated max HR from [birthYearInput] when valid, else `null`. */
+    val estimatedMaxHr: Int?
+        get() = birthYearInput.trim().toIntOrNull()?.let { HeartRateZones.estimateMaxHeartRateBpm(it, currentYear) }
+
+    /** Custom max HR override from [maxHrInput] when valid, else `null`. */
+    val customMaxHr: Int?
+        get() = maxHrInput.trim().toIntOrNull()?.takeIf(HeartRateZones::isValidMaxHeartRate)
+
+    /** Effective max HR driving the live 5-zone preview tiles. */
+    val effectiveMaxHr: Int?
+        get() = customMaxHr ?: estimatedMaxHr
+
+    /** Non-overlapping Z1..Z5 BPM ranges for [effectiveMaxHr], or empty when unset. */
+    val hrZoneRanges: List<HeartRateZoneRange>
+        get() = effectiveMaxHr?.let(HeartRateZones::rangesFor) ?: emptyList()
+}
 
 /**
  * Create-profile flow (PRD P0-3) and profile editing (feedback: "profile tab should allow
@@ -51,8 +78,10 @@ class ProfileEditorViewModel(
     private val telemetry: Telemetry = NoOpTelemetry,
     /** The unit the weight is typed in (#103), as Settings had it when the form opened. */
     private val units: UnitSystem = UnitSystem.Imperial,
+    /** Calendar year for birth-year validation and Tanaka estimation; injectable for tests. */
+    private val currentYear: Int = Year.now().value,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ProfileEditorUiState(units = units))
+    private val _uiState = MutableStateFlow(ProfileEditorUiState(units = units, currentYear = currentYear))
     val uiState: StateFlow<ProfileEditorUiState> = _uiState.asStateFlow()
 
     private var loadedForEdit = false
@@ -75,6 +104,9 @@ class ProfileEditorViewModel(
             weightInput = profile.weightKg?.let(units::formatWeight) ?: "",
             units = units,
             ftpInput = profile.ftp?.toString() ?: "",
+            birthYearInput = profile.birthYear?.toString() ?: "",
+            maxHrInput = profile.maxHeartRateBpm?.toString() ?: "",
+            currentYear = currentYear,
         )
     }
 
@@ -108,19 +140,20 @@ class ProfileEditorViewModel(
         _uiState.value = _uiState.value.copy(ftpInput = ftp, ftpError = null)
     }
 
+    fun onBirthYearChange(birthYear: String) {
+        _uiState.value = _uiState.value.copy(birthYearInput = birthYear, birthYearError = null)
+    }
+
+    fun onMaxHrChange(maxHr: String) {
+        _uiState.value = _uiState.value.copy(maxHrInput = maxHr, maxHrError = null)
+    }
+
     /**
      * Validates the form and, if valid, persists it and returns `true`: creating inserts a
      * new profile and sets it active; editing updates the active rider's row in place. Name
-     * is required (non-blank); weight (in [units], positive decimal) and FTP (watts, positive whole
-     * number) are optional but must be well-formed if provided. Returns `false` on the first
-     * invalid field, surfacing the relevant `*Error` in [ProfileEditorUiState] without
-     * touching the repository.
-     *
-     * A plain `suspend fun` rather than an internally-launched coroutine, so it can be
-     * driven directly from `runTest` in tests and from `rememberCoroutineScope()` in the
-     * screen — the same pattern [dev.digitalducktape.openride.core.ride.RideSessionManager.stop]
-     * uses, keeping this view model's async work testable without depending on
-     * `viewModelScope`'s Main-dispatcher wiring.
+     * is required (non-blank); weight, FTP, birth year, and max HR are optional but must be
+     * well-formed if provided. Returns `false` if any field is invalid, surfacing the relevant
+     * `*Error` in [ProfileEditorUiState] without touching the repository.
      */
     suspend fun save(): Boolean {
         val current = _uiState.value
@@ -154,6 +187,25 @@ class ProfileEditorViewModel(
             }
         }
 
+        val validYears = HeartRateZones.validBirthYearRange(currentYear)
+        val birthYear: Int? = when {
+            current.birthYearInput.isBlank() -> null
+            else -> current.birthYearInput.trim().toIntOrNull()?.takeIf { it in validYears } ?: run {
+                next = next.copy(birthYearError = "Enter a year like 1985.")
+                valid = false
+                null
+            }
+        }
+
+        val maxHr: Int? = when {
+            current.maxHrInput.isBlank() -> null
+            else -> current.maxHrInput.trim().toIntOrNull()?.takeIf(HeartRateZones::isValidMaxHeartRate) ?: run {
+                next = next.copy(maxHrError = "Enter ${HeartRateZones.MIN_MAX_HR_BPM} to ${HeartRateZones.MAX_MAX_HR_BPM}.")
+                valid = false
+                null
+            }
+        }
+
         if (!valid) {
             _uiState.value = next
             return false
@@ -170,6 +222,8 @@ class ProfileEditorViewModel(
                     avatarPhotoPath = current.avatarPhotoPath,
                     weightKg = weightKg,
                     ftp = ftp,
+                    birthYear = birthYear,
+                    maxHeartRateBpm = maxHr,
                 ),
             )
         } else {
@@ -181,6 +235,8 @@ class ProfileEditorViewModel(
                     avatarPhotoPath = current.avatarPhotoPath,
                     weightKg = weightKg,
                     ftp = ftp,
+                    birthYear = birthYear,
+                    maxHeartRateBpm = maxHr,
                 ),
             )
             activeProfileHolder.setActiveProfile(id)

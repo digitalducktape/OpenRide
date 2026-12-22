@@ -1,15 +1,20 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,13 +25,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.common.ExportShare
 import dev.digitalducktape.openride.ui.common.GameBadge
+import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
@@ -44,6 +59,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrStarRating
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatBand
+import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import kotlinx.coroutines.launch
 
@@ -64,6 +80,7 @@ fun RideSummaryRoute(
     val ftpApplied by viewModel.ftpApplied.collectAsStateWithLifecycle()
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
+    val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
@@ -71,7 +88,7 @@ fun RideSummaryRoute(
     LaunchedEffect(Unit) { viewModel.load() }
 
     RideSummaryScreen(
-        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, ftpApplied),
+        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, ftpApplied, hrZoneSummary),
         onExportTcx = {
             val id = ride?.id
             viewModel.tcxContent()?.let { tcx ->
@@ -169,10 +186,28 @@ fun RideSummaryScreen(
                     labelColor = OrColors.Accent,
                     spacing = OrSpacing.xxl,
                 )
+                val hrZoneSummary = uiState.hrZoneSummary.takeIf { selectedMetric == RideMetric.HeartRate }
+                val graphZoneBands = remember(hrZoneSummary) {
+                    val maxHr = hrZoneSummary?.maxHeartRateBpm ?: return@remember emptyList()
+                    HeartRateZone.entries.map { zone ->
+                        MetricZoneBand(
+                            minValue = zone.minBpm(maxHr),
+                            maxValue = zone.upperBoundaryBpm(maxHr),
+                            color = hrZoneColor(zone),
+                        )
+                    }
+                }
                 MetricGraph(
                     points = RideMetricStats.points(selectedMetric, uiState.samples),
+                    zoneBands = graphZoneBands,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
+                hrZoneSummary?.let { summary ->
+                    HrTimeInZoneStrip(
+                        summary = summary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             if (uiState.hasSideColumn) {
                 Column(modifier = Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
@@ -196,6 +231,92 @@ fun RideSummaryScreen(
 /** "OUTPUT" as a chip label: "Output", "Heart rate". */
 private val RideMetric.chipLabel: String
     get() = label.lowercase().replaceFirstChar { it.uppercase() }
+
+/**
+ * Post-ride HR time-in-zone distribution shown below the Heart rate graph when the ride recorded
+ * a max HR snapshot: one 14 dp proportional stacked bar and five equal-width duration columns.
+ */
+@Composable
+private fun HrTimeInZoneStrip(
+    summary: HeartRateZoneSummary,
+    modifier: Modifier = Modifier,
+) {
+    val subtitle = "Max HR ${summary.maxHeartRateBpm} bpm"
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OrEyebrow(text = "Time in zone")
+            Text(
+                text = subtitle,
+                style = OrType.Caption.copy(fontFeatureSettings = "tnum"),
+                color = OrColors.OnSurfaceMuted,
+                maxLines = 1,
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(OrShapes.Pill)
+                .background(OrColors.SurfaceRaised),
+        ) {
+            val total = summary.totalHrSec.coerceAtLeast(1).toFloat()
+            var x = 0f
+            HeartRateZone.entries.forEach { zone ->
+                val sec = summary.secondsIn(zone)
+                if (sec > 0) {
+                    val w = size.width * (sec / total)
+                    drawRect(hrZoneColor(zone), topLeft = Offset(x, 0f), size = Size(w, size.height))
+                    x += w
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            HeartRateZone.entries.forEach { zone ->
+                val sec = summary.secondsIn(zone)
+                val duration = TimeFormat.elapsed(sec)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clearAndSetSemantics {
+                            contentDescription = "Zone ${zone.number} ${zone.label}, $duration"
+                        },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(10.dp).background(hrZoneColor(zone), CircleShape))
+                        Text(
+                            text = "Z${zone.number}",
+                            style = OrType.Badge,
+                            color = OrColors.OnBackground,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = duration,
+                        style = OrType.Caption.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (sec > 0) OrColors.OnBackground else OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** A game session's segments (#35): each game, its role and difficulty, score and stars. */
 @Composable

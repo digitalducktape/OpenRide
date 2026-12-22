@@ -70,6 +70,8 @@ private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow(
  *   don't depend on real time.
  * @param onRideSaved told about each ride once it's saved, on [scope] so [stop] never waits for
  *   it; production queues the ride webhook (#105). A failure there never reaches the ride.
+ * @param maxHeartRateBpm resolves the rider's effective max HR for the ride's start year so it can
+ *   be snapshotted on the saved [Ride]. Defaults to `null` (no HR zones configured).
  */
 class RideSessionManager(
     private val bikeDataSource: BikeDataSource,
@@ -81,6 +83,7 @@ class RideSessionManager(
     private val telemetry: Telemetry = NoOpTelemetry,
     private val rideTracker: RideTelemetryTracker? = null,
     private val onRideSaved: suspend (Ride) -> Unit = {},
+    private val maxHeartRateBpm: suspend (profileId: Long, rideStartEpochMs: Long) -> Int? = { _, _ -> null },
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<RideSessionState>(RideSessionState.Idle)
@@ -300,6 +303,7 @@ class RideSessionManager(
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
         // human mechanical efficiency without needing rider weight for this formula).
         val calories = (outputKj * KCAL_PER_KJ).roundToInt()
+        val rideMaxHr = runCatching { maxHeartRateBpm(profileId, rideStartEpochMs) }.getOrNull()
 
         val ride = Ride(
             profileId = profileId,
@@ -314,6 +318,7 @@ class RideSessionManager(
             calories = calories,
             videoId = videoId,
             gamePlan = gamePlan,
+            maxHeartRateBpm = rideMaxHr,
         )
 
         val rideId = rideRepository.saveRide(ride, sampleBuffer.toList())

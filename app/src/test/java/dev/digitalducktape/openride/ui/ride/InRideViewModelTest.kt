@@ -10,10 +10,12 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.core.units.UnitSystem
@@ -296,5 +298,50 @@ class InRideViewModelTest {
         runCurrent()
 
         assertEquals(1.0, values.last().goalProgress!!, 0.0001)
+    }
+
+    // --- Heart rate zones -------------------------------------------------------------------
+
+    @Test
+    fun `maxHeartRateBpm resolves from the active profile and saved rides snapshot it`() = runTest {
+        val zonedProfileId = profileRepository.createProfile(
+            Profile(
+                name = "Sam",
+                avatarEmoji = "🚴",
+                avatarColor = 0xFF00AAFF.toInt(),
+                weightKg = null,
+                ftp = null,
+                birthYear = 1986,
+            ),
+        )
+        activeProfileHolder.setActiveProfile(zonedProfileId)
+        val manager = RideSessionManager(
+            bikeDataSource = fakeBikeDataSource,
+            rideRepository = rideRepository,
+            scope = backgroundScope,
+            maxHeartRateBpm = { id, _ -> profileRepository.getProfile(id)?.effectiveMaxHeartRateBpm(2026) },
+            epochMillisProvider = { 0L },
+        )
+        val viewModel = InRideViewModel(
+            manager,
+            fakeBikeDataSource,
+            profileRepository,
+            activeProfileHolder,
+            currentYear = { 2026 },
+        )
+
+        val state = viewModel.uiState.first { it.maxHeartRateBpm != null }
+        assertEquals(180, state.maxHeartRateBpm)
+
+        manager.start(zonedProfileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        advanceTimeBy(2_000)
+        runCurrent()
+        val savedRide = viewModel.endRide()!!
+        assertEquals(180, savedRide.maxHeartRateBpm)
+
+        // Later profile edits must not change the historical ride's snapshotted max HR.
+        val profile = profileRepository.getProfile(zonedProfileId)!!
+        profileRepository.updateProfile(profile.copy(maxHeartRateBpm = 195))
+        assertEquals(180, rideRepository.getRide(savedRide.id)!!.maxHeartRateBpm)
     }
 }

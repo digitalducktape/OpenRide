@@ -115,6 +115,7 @@
             android:launchMode="singleTask"
             android:exported="true"
             android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.OpenRide">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -24,6 +24,9 @@ import java.util.UUID
  * @param uuid this ride's stable identity (#105). [id] counts up per database and starts over
  *   after a reinstall, so anything outside the app (the ride webhook's `ride.id`, a backup's
  *   restore) uses this instead. Added in schema version 9 ([MIGRATION_8_9]).
+ * @param maxHeartRateBpm snapshot of the rider's effective max HR when this ride was recorded, so
+ *   future profile edits or birthdays do not rewrite historical HR zone summaries. `null` for
+ *   rides recorded before schema version 10 ([MIGRATION_9_10]) or without max HR configured.
  */
 @Entity(
     tableName = "rides",
@@ -52,4 +55,5 @@ data class Ride(
     val videoId: String? = null,
     val gamePlan: String? = null,
     @ColumnInfo(defaultValue = "") val uuid: String = UUID.randomUUID().toString(),
+    val maxHeartRateBpm: Int? = null,
 )

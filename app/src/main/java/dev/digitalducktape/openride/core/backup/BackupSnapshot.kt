@@ -35,6 +35,8 @@ data class ProfileBackup(
     val pairedHrDeviceAddress: String? = null,
     val avatarPhotoBase64: String? = null,
     val uuid: String? = null,
+    val birthYear: Int? = null,
+    val maxHeartRateBpm: Int? = null,
 )
 
 @Serializable
@@ -54,6 +56,8 @@ data class RideBackup(
     val gamePlan: String? = null,
     /** [Ride.uuid] (#105), so a restore keeps the webhook's `ride.id`. Older files get a fresh one. */
     val uuid: String? = null,
+    /** [Ride.maxHeartRateBpm] snapshot when recorded; absent from older backups. */
+    val maxHeartRateBpm: Int? = null,
 )
 
 @Serializable
@@ -69,19 +73,25 @@ data class RideSampleBackup(
 // avatarPhotoPath deliberately doesn't round-trip here: the path is install-specific, so
 // BackupRepository swaps it for the photo *bytes* (avatarPhotoBase64) on export and writes a
 // fresh file (new path) on restore.
-fun Profile.toBackup() = ProfileBackup(id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress, uuid = uuid)
+fun Profile.toBackup() = ProfileBackup(
+    id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress,
+    uuid = uuid, birthYear = birthYear, maxHeartRateBpm = maxHeartRateBpm,
+)
 fun ProfileBackup.toEntity() = Profile(
     id, name, avatarEmoji, avatarColor, weightKg, ftp, pairedHrDeviceAddress,
     uuid = uuid ?: UUID.randomUUID().toString(),
+    birthYear = birthYear,
+    maxHeartRateBpm = maxHeartRateBpm,
 )
 
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
-    uuid,
+    uuid, maxHeartRateBpm,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
+    maxHeartRateBpm,
 )
 
 /** A mini-games segment result (#35). */

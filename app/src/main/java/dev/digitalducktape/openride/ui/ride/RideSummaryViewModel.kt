@@ -8,6 +8,8 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
 import dev.digitalducktape.openride.core.ride.FtpEstimator
+import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
+import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
 import dev.digitalducktape.openride.core.telemetry.ExportFormat
@@ -60,12 +62,19 @@ class RideSummaryViewModel(
     /** `true` once [applySuggestedFtp] has successfully updated the rider's profile. */
     val ftpApplied: StateFlow<Boolean> = _ftpApplied.asStateFlow()
 
+    private val _hrZoneSummary = MutableStateFlow<HeartRateZoneSummary?>(null)
+    /** Cached per-zone HR durations for this ride's snapshotted max HR, or `null` if unavailable. */
+    val hrZoneSummary: StateFlow<HeartRateZoneSummary?> = _hrZoneSummary.asStateFlow()
+
     suspend fun load() {
-        _ride.value = rideRepository.getRide(rideId)
-        _samples.value = rideRepository.getSamples(rideId)
-        _gameBadge.value = GameLabels.planBadge(_ride.value?.gamePlan)
+        val loadedRide = rideRepository.getRide(rideId)
+        val loadedSamples = rideRepository.getSamples(rideId)
+        _ride.value = loadedRide
+        _samples.value = loadedSamples
+        _gameBadge.value = GameLabels.planBadge(loadedRide?.gamePlan)
         _gameResults.value = GameLabels.resultRows(rideRepository.getGameResults(rideId))
-        _suggestedFtp.value = FtpEstimator.estimateFtp(_samples.value)
+        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)
+        _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
     }
 
     /**
