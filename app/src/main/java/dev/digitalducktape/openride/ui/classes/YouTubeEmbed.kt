@@ -81,6 +81,15 @@ object YouTubeEmbed {
               var captionsDropped = false;
               var hasPlayed = false;
               var captionTimers = [];
+              var pauseTimer = null;
+              var pauseConfirmed = false;
+              var pauseIgnoreUntil = 0;
+              var resumeIgnoreUntil = 0;
+              var muteIgnoreUntil = 0;
+
+              function clearPauseTimer() {
+                if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; }
+              }
 
               function clearCaptionTimers() {
                 while (captionTimers.length) { clearTimeout(captionTimers.pop()); }
@@ -134,19 +143,47 @@ object YouTubeEmbed {
                   },
                   events: {
                     onReady: function (e) {
+                      if (e.target !== player) { return; }
                       // Muted while this player was still loading: start over, silent.
                       if (wantMuted && !builtMuted) { rebuildPlayer(); return; }
-                      if (wantPaused) { e.target.pauseVideo(); } else { e.target.playVideo(); }
+                      if (wantMuted && e.target.mute) { e.target.mute(); }
+                      if (wantPaused) {
+                        pauseConfirmed = false;
+                        pauseIgnoreUntil = Date.now() + 1200;
+                        e.target.pauseVideo();
+                      } else {
+                        e.target.playVideo();
+                      }
                       dropCaptions(e.target, false);
                     },
                     // The captions module often loads after onReady (with the video's tracks).
-                    onApiChange: function (e) { dropCaptions(e.target, false); },
+                    onApiChange: function (e) {
+                      if (e.target !== player) { return; }
+                      dropCaptions(e.target, false);
+                    },
                     onStateChange: function (e) {
-                      if (e.data === YT.PlayerState.ENDED && window.$BRIDGE_NAME) {
-                        window.$BRIDGE_NAME.onVideoEnded();
+                      if (e.target !== player) { return; }
+                      if (e.data === YT.PlayerState.ENDED) {
+                        clearPauseTimer();
+                        if (window.$BRIDGE_NAME) {
+                          window.$BRIDGE_NAME.onVideoEnded();
+                        }
+                        return;
                       }
                       // The length is only known once the video is playing (telemetry, #85).
                       if (e.data === YT.PlayerState.PLAYING) {
+                        clearPauseTimer();
+                        if (wantPaused) {
+                          if (!pauseConfirmed || Date.now() < pauseIgnoreUntil || document.visibilityState !== 'visible') {
+                            if (e.target && e.target.pauseVideo) { e.target.pauseVideo(); }
+                          } else {
+                            wantPaused = false;
+                            pauseConfirmed = false;
+                            if (window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPlayerResumed) {
+                              window.$BRIDGE_NAME.onPlayerResumed();
+                            }
+                          }
+                        }
                         if (!hasPlayed) {
                           hasPlayed = true;
                           dropCaptions(e.target, false);
@@ -155,10 +192,41 @@ object YouTubeEmbed {
                         if (window.$BRIDGE_NAME && e.target.getDuration) {
                           window.$BRIDGE_NAME.onDuration(e.target.getDuration());
                         }
+                        return;
                       }
+                      // Sync direct YouTube Pause taps back into the ride after a short debounce
+                      // so timeline scrubbing and background app-switching don't pause the ride.
+                      if (e.data === YT.PlayerState.PAUSED) {
+                        if (wantPaused) {
+                          pauseConfirmed = true;
+                          return;
+                        }
+                        if (hasPlayed && document.visibilityState === 'visible' && Date.now() >= resumeIgnoreUntil) {
+                          clearPauseTimer();
+                          pauseTimer = setTimeout(function () {
+                            pauseTimer = null;
+                            if (
+                              player === e.target &&
+                              !wantPaused &&
+                              document.visibilityState === 'visible' &&
+                              e.target.getPlayerState &&
+                              e.target.getPlayerState() === YT.PlayerState.PAUSED &&
+                              window.$BRIDGE_NAME &&
+                              window.$BRIDGE_NAME.onPlayerPaused
+                            ) {
+                              wantPaused = true;
+                              pauseConfirmed = true;
+                              window.$BRIDGE_NAME.onPlayerPaused();
+                            }
+                          }, 450);
+                        }
+                        return;
+                      }
+                      clearPauseTimer();
                     },
                     // YouTube's numeric error code and nothing else (telemetry, #85).
                     onError: function (e) {
+                      if (e.target !== player) { return; }
                       if (window.$BRIDGE_NAME) { window.$BRIDGE_NAME.onPlayerError(e.data); }
                     }
                   }
@@ -168,6 +236,8 @@ object YouTubeEmbed {
               function rebuildPlayer() {
                 var at = player.getCurrentTime ? player.getCurrentTime() : 0;
                 clearCaptionTimers();
+                clearPauseTimer();
+                pauseConfirmed = false;
                 captionsDropped = false;
                 hasPlayed = false;
                 player.destroy();
@@ -177,21 +247,58 @@ object YouTubeEmbed {
               function onYouTubeIframeAPIReady() { buildPlayer(0); }
 
               function openridePause() {
+                clearPauseTimer();
                 wantPaused = true;
-                if (player && player.pauseVideo) { player.pauseVideo(); }
+                var alreadyPaused = !!(player && player.getPlayerState && player.getPlayerState() === YT.PlayerState.PAUSED);
+                pauseConfirmed = alreadyPaused;
+                pauseIgnoreUntil = alreadyPaused ? 0 : Date.now() + 1200;
+                if (!alreadyPaused && player && player.pauseVideo) { player.pauseVideo(); }
               }
 
               function openrideSetMuted(muted) {
                 if (muted === wantMuted) { return; }
                 wantMuted = muted;
+                muteIgnoreUntil = Date.now() + 1200;
                 // A player still loading picks the choice up in onReady.
                 if (!player || !player.getCurrentTime) { return; }
                 if (muted) { rebuildPlayer(); } else { player.unMute(); }
               }
 
+              // Mirror WebView-level mute into YouTube's own speaker icon without rebuilding.
+              function openrideSyncMuted(muted) {
+                wantMuted = muted;
+                builtMuted = true;
+                muteIgnoreUntil = Date.now() + 800;
+                if (!player) { return; }
+                if (muted) {
+                  if (player.mute) { player.mute(); }
+                } else {
+                  if (player.unMute) { player.unMute(); }
+                }
+              }
+
+              // YouTube's IFrame API has no mute-change event; poll isMuted() lightly while
+              // visible so tapping YouTube's own speaker button stays in sync with OpenRide.
+              setInterval(function () {
+                if (!hasPlayed || !player || !player.isMuted || document.visibilityState !== 'visible') { return; }
+                if (Date.now() < muteIgnoreUntil) { return; }
+                var mutedNow = !!player.isMuted();
+                if (mutedNow !== wantMuted) {
+                  wantMuted = mutedNow;
+                  if (window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPlayerMutedChanged) {
+                    window.$BRIDGE_NAME.onPlayerMutedChanged(mutedNow);
+                  }
+                }
+              }, 400);
+
               function openrideResume() {
+                clearPauseTimer();
+                pauseConfirmed = false;
+                pauseIgnoreUntil = 0;
                 wantPaused = false;
-                if (player && player.playVideo) { player.playVideo(); }
+                var alreadyPlaying = !!(player && player.getPlayerState && player.getPlayerState() === YT.PlayerState.PLAYING);
+                resumeIgnoreUntil = alreadyPlaying ? 0 : Date.now() + 1200;
+                if (!alreadyPlaying && player && player.playVideo) { player.playVideo(); }
               }
 
               var tag = document.createElement('script');

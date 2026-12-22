@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
@@ -119,6 +120,139 @@ fun MiniPlayer(
             }
         }
         TransportButtons(current, monitor, CompactArt, CompactIcon)
+    }
+}
+
+/**
+ * Narrow vertical music controls sized for [VideoRideScreen]'s 128 dp right pillarbox gutter,
+ * tucked directly beneath the Music button so active playback controls never overlap YouTube's
+ * embedded player.
+ */
+@Composable
+fun GutterMiniPlayer(
+    modifier: Modifier = Modifier,
+    monitor: NowPlayingMonitor? = LocalNowPlaying.current,
+    surface: MusicSurface = MusicSurface.VIDEO_RIDE,
+) {
+    if (monitor == null) return
+    val openApp = rememberOpenPlayingApp(monitor, surface)
+    val tracker = LocalContext.current.appContainer.rideTelemetryTracker
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { monitor.refresh() }
+    val current by monitor.nowPlaying.collectAsState()
+    val playing = current ?: return
+
+    fun controlled(action: () -> Unit): () -> Unit = {
+        tracker.markMusicControl()
+        action()
+    }
+
+    GutterMiniPlayerCard(
+        playing = playing,
+        onOpenApp = openApp,
+        onPrevious = controlled(monitor::previous),
+        onPlayPause = controlled(monitor::playPause),
+        onNext = controlled(monitor::next),
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun GutterMiniPlayerCard(
+    playing: NowPlaying,
+    onOpenApp: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(GutterWidth)
+            .clip(OrShapes.Small)
+            .background(OrColors.Surface)
+            .border(1.dp, OrColors.Outline, OrShapes.Small)
+            .padding(GutterPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(GutterPadding),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(OrShapes.Small)
+                .clickable(onClickLabel = "Open the music app", onClick = onOpenApp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (playing.art != null || playing.artUri != null) {
+                AlbumArt(playing, GutterArt)
+            } else {
+                ArtPlaceholder(GutterArt)
+            }
+            ScrollingText(
+                text = playing.title,
+                style = OrType.Caption.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                color = OrColors.OnBackground,
+            )
+            if (playing.artist.isNotBlank()) {
+                ScrollingText(
+                    text = playing.artist,
+                    style = OrType.Caption.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = OrColors.OnSurfaceMuted,
+                )
+            }
+        }
+        IconButton(
+            onClick = onPlayPause,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(GutterButtonHeight)
+                .clip(OrShapes.Small)
+                .background(OrColors.SurfaceRaised),
+        ) {
+            Icon(
+                imageVector = if (playing.isPlaying) OrIcons.Pause else OrIcons.Play,
+                contentDescription = if (playing.isPlaying) "Pause" else "Play",
+                tint = OrColors.OnBackground,
+                modifier = Modifier.size(GutterIcon),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GutterPadding),
+        ) {
+            IconButton(
+                onClick = onPrevious,
+                enabled = playing.canPrevious,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(GutterButtonHeight)
+                    .clip(OrShapes.Small)
+                    .background(OrColors.SurfaceRaised),
+            ) {
+                Icon(
+                    imageVector = OrIcons.SkipPrevious,
+                    contentDescription = "Previous",
+                    tint = if (playing.canPrevious) OrColors.OnBackground else OrColors.Outline,
+                    modifier = Modifier.size(GutterNavIcon),
+                )
+            }
+            IconButton(
+                onClick = onNext,
+                enabled = playing.canNext,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(GutterButtonHeight)
+                    .clip(OrShapes.Small)
+                    .background(OrColors.SurfaceRaised),
+            ) {
+                Icon(
+                    imageVector = OrIcons.SkipNext,
+                    contentDescription = "Next",
+                    tint = if (playing.canNext) OrColors.OnBackground else OrColors.Outline,
+                    modifier = Modifier.size(GutterNavIcon),
+                )
+            }
+        }
     }
 }
 
@@ -407,6 +541,14 @@ fun openMusicAccessSettings(context: Context, listener: ComponentName) {
 private val CompactWidth = 440.dp
 private val CompactArt = 56.dp
 private val CompactIcon = 32.dp
+
+/** Video-ride right pillarbox gutter: 104 dp wide, 48 dp tall sweaty-thumb controls. */
+private val GutterWidth = 104.dp
+private val GutterArt = 56.dp
+private val GutterPadding = 4.dp
+private val GutterButtonHeight = 48.dp
+private val GutterIcon = 24.dp
+private val GutterNavIcon = 22.dp
 
 /**
  * Just Ride: 392 dp from the left gutter ends clear of the output and its widest line under it
