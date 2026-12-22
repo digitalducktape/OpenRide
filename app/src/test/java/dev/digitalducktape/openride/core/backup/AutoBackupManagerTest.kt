@@ -135,6 +135,9 @@ class AutoBackupManagerTest {
         val changes = MutableStateFlow(0)
         val store = FakeStore(json(snapshot()))
         manager(store, changes).start()
+        // It starts watching for changes only once its start-up restore is over. A profile saved
+        // before then could be wiped by that restore, and the backup would never be written.
+        awaitUntil("the start-up restore is over") { changes.subscriptionCount.value > 0 }
 
         profileRepository.createProfile(
             Profile(name = "Later", avatarEmoji = "⚡", avatarColor = 3, weightKg = null, ftp = null),
