@@ -37,11 +37,11 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var pendingRideLifecycleInstallTime: Long? = null
     private val rideLifecyclePermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) {
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { answers ->
         val installTime = pendingRideLifecycleInstallTime
         pendingRideLifecycleInstallTime = null
-        if (installTime != null) {
+        if (installTime != null && RideLifecyclePermissionHelper.wasAnswered(answers)) {
             RideLifecyclePermissionHelper.recordPrompted(this, installTime)
         }
     }
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         if (installTime != null) {
             pendingRideLifecycleInstallTime = installTime
             rideLifecyclePermissionLauncher.launch(
-                AndroidRideLifecycleBroadcaster.PERMISSION_PUBLISH_RIDE_LIFECYCLE,
+                arrayOf(AndroidRideLifecycleBroadcaster.PERMISSION_PUBLISH_RIDE_LIFECYCLE),
             )
         }
     }

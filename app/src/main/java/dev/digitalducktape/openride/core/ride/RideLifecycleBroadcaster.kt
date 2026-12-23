@@ -128,6 +128,14 @@ object RideLifecyclePermissionHelper {
         }
     }
 
+    /**
+     * Whether the rider tapped Allow or Deny. When the dialog goes away without an answer (another
+     * app covers it), Android reports no permissions at all, so the prompt may be shown again.
+     * Asking for a single permission would report that as a Deny.
+     */
+    fun wasAnswered(answers: Map<String, Boolean>): Boolean =
+        AndroidRideLifecycleBroadcaster.PERMISSION_PUBLISH_RIDE_LIFECYCLE in answers
+
     /** Records that the rider has seen the permission prompt for the given Grupetto install. */
     fun recordPrompted(context: Context, grupettoInstallTime: Long) {
         context.applicationContext
