@@ -105,6 +105,7 @@ class MusicSetupTest {
         show()
         tap(MusicSetupLabels.SET_UP)
         compose.onNodeWithText(MusicSetupLabels.PICK_FIRST).assertIsDisplayed()
+        compose.onNodeWithText(MusicSetupLabels.MISSING_APP).assertIsDisplayed()
         snapshot("music-pick")
         tap("Spotify")
         compose.onNodeWithText(MusicSetupLabels.ACCESS_TITLE).assertIsDisplayed()
@@ -185,6 +186,7 @@ class MusicSetupTest {
         show()
         tap(MusicSetupLabels.SET_UP)
         compose.onNodeWithText(MusicSetupLabels.NO_APPS).assertIsDisplayed()
+        compose.onNodeWithText(MusicSetupLabels.MISSING_APP).assertIsDisplayed()
         snapshot("music-no-apps")
         tap("Open Aurora Store")
         assertEquals("com.aurora.store", shadowOf(context as android.app.Application).nextStartedActivity.component?.packageName)
@@ -209,6 +211,18 @@ class MusicSetupTest {
             val node = compose.onNodeWithText(text).assertIsDisplayed()
             assertTrue("$text ${node.getBoundsInRoot()}", node.getBoundsInRoot().bottom < BikeWindow.Height - 16.dp)
         }
+    }
+
+    @Test
+    fun `the picker fits on the bike's screen with nine apps`() {
+        for (i in 1..9) install("music.app$i", "Music $i")
+        show()
+        tap(MusicSetupLabels.SET_UP)
+        for (text in listOf("Music 9", MusicSetupLabels.MISSING_APP, "Cancel")) {
+            val node = compose.onNodeWithText(text).assertIsDisplayed()
+            assertTrue("$text ${node.getBoundsInRoot()}", node.getBoundsInRoot().bottom < BikeWindow.Height - 16.dp)
+        }
+        snapshot("music-nine-apps")
     }
 
     @Test

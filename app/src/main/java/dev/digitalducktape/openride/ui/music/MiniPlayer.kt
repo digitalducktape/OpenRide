@@ -712,6 +712,7 @@ fun MusicAppPicker(
                     repeat(PickerColumns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
+            Text(MusicSetupLabels.MISSING_APP, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(OrSpacing.md, Alignment.End),

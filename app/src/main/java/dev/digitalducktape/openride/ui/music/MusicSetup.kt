@@ -53,7 +53,10 @@ object MusicSetupLabels {
     const val CHOOSE = "Choose music app"
     const val PICK_FIRST = "Which app do you play music with? OpenRide opens it for you."
     const val PICK = "OpenRide opens it for you to pick music. What it plays shows in the ride."
-    const val NO_APPS = "There's no music app on this tablet yet. Install one, then come back here."
+    const val NO_APPS = "OpenRide can't find a music app on this tablet. Install one, then come back here."
+
+    /** Metrolist, for one, can't be found until its welcome steps are done. */
+    const val MISSING_APP = "Don't see your app? Open it and finish its setup, then come back."
 
     const val ACCESS_TITLE = "Show your music in OpenRide"
     const val ACCESS_INTRO = "See the song and skip tracks without leaving your ride. Android has to allow it:"

@@ -286,7 +286,8 @@ kept for when nothing plays).
   music* and *Music*, gave no hint that both were needed. *Set up music* now picks the app, says
   what to do on Android's Notification access page, then opens it. A rider who chooses *Just open*
   isn't asked again; **Settings → Music** has both choices. With no music app installed, the
-  picker opens the tablet's app store (bikes have Aurora Store, not the Play Store).
+  picker opens the tablet's app store (bikes have Aurora Store, not the Play Store). It also says
+  to finish an app's own setup if it isn't listed: Metrolist can't be found until then.
 - **Controls are media-button events**, the way a headset sends them: SiriusXM ignored another
   app's direct play/pause, and Spotify doesn't offer a plain "play".
 - **Where:** a compact card in the top bar of every tab, and a larger panel in Just Ride, left
