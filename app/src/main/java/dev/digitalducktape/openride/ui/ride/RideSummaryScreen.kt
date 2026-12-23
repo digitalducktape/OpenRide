@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +86,12 @@ fun RideSummaryRoute(
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
 
+    val dismiss = {
+        viewModel.dismiss()
+        onDismiss()
+    }
+    BackHandler(enabled = !confirmDelete, onBack = dismiss)
+
     LaunchedEffect(Unit) { viewModel.load() }
 
     RideSummaryScreen(
@@ -101,10 +108,7 @@ fun RideSummaryRoute(
         },
         onApplyFtp = { scope.launch { viewModel.applySuggestedFtp() } },
         onDelete = { confirmDelete = true },
-        onDone = {
-            viewModel.dismiss()
-            onDismiss()
-        },
+        onDone = dismiss,
         modifier = modifier,
     )
 

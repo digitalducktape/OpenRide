@@ -90,6 +90,7 @@ class RideSessionManager(
     private val onRideSaved: suspend (Ride) -> Unit = {},
     private val maxHeartRateBpm: suspend (profileId: Long, rideStartEpochMs: Long) -> Int? = { _, _ -> null },
     private val onLifecycleEvent: RideLifecycleSink = RideLifecycleSink { _, _ -> },
+    private val onClassEnded: (elapsedSec: Long, finished: Boolean) -> Unit = { _, _ -> },
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<RideSessionState>(RideSessionState.Idle)
@@ -152,13 +153,43 @@ class RideSessionManager(
     private val _autoPaused = MutableStateFlow(false)
     val autoPaused: StateFlow<Boolean> = _autoPaused.asStateFlow()
 
+    private val _activeSession = MutableStateFlow<ActiveSessionInfo?>(null)
+    val activeSession: StateFlow<ActiveSessionInfo?> = _activeSession.asStateFlow()
+
+    /**
+     * Requests a non-game workout. Returning to the existing workout preserves its recording
+     * and pause state. A different workout needs an explicit decision before it may start.
+     */
+    fun requestRide(
+        profileId: Long,
+        videoId: String? = null,
+        entry: RideEntry,
+        route: Boolean,
+    ): RideEntryResult {
+        if (start(profileId, videoId, entry = entry, route = route)) {
+            return RideEntryResult.Started(checkNotNull(activeSession.value))
+        }
+        return when (val current = state.value) {
+            is RideSessionState.Finished -> RideEntryResult.Finished(current.ride.id)
+            RideSessionState.Active, RideSessionState.Paused -> {
+                val session = activeSession.value ?: return RideEntryResult.Rejected
+                if (session.profileId == profileId && session.videoId == videoId && !session.isGameRide) {
+                    RideEntryResult.Existing(session)
+                } else {
+                    RideEntryResult.Conflict(session)
+                }
+            }
+            RideSessionState.Idle -> RideEntryResult.Rejected
+        }
+    }
+
     private var profileId: Long = 0
     private var videoId: String? = null
     private var gamePlan: String? = null
     private var rideType: RideType = RideType.JUST_RIDE
 
     /** Whether the current ride belongs to a Games hub visit (#35), which owns its controls. */
-    val isGameRide: Boolean get() = gamePlan != null
+    val isGameRide: Boolean get() = activeSession.value?.isGameRide == true
     private var rideStartEpochMs: Long = 0
     private var currentLifecycleRideId: Int = 0
     private var tickerJob: Job? = null
@@ -221,6 +252,7 @@ class RideSessionManager(
         resetFreewheelTracking()
         classPlayback.clear()
 
+        _activeSession.value = ActiveSessionInfo(profileId, videoId, gamePlan != null)
         _state.value = RideSessionState.Active
         _isRideActive.value = true
         setKeepAwake(true)
@@ -271,6 +303,7 @@ class RideSessionManager(
         val current = _state.value
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
         this.gamePlan = gamePlan
+        _activeSession.value = _activeSession.value?.copy(isGameRide = gamePlan != null)
     }
 
     /**
@@ -336,16 +369,16 @@ class RideSessionManager(
     /**
      * Stops the ride, computes final aggregates, and persists the ride + samples in one
      * transaction (via [RideRepository.saveRide]). Concurrent calls await the same save,
-     * owned by [scope]. Returns the persisted [Ride], or `null` if no ride is running or saving.
+     * owned by [scope]; the first caller's [classFinished] is the one reported. Returns the persisted [Ride], or `null` if no ride is running or saving.
      */
-    suspend fun stop(): Ride? {
+    suspend fun stop(classFinished: Boolean = false): Ride? {
         val save = synchronized(sessionLock) {
             saveInFlight?.takeUnless { it.isCompleted }?.let { return@synchronized it }
             val current = _state.value
             if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return null
 
             // Publish the shared save before any caller can start it.
-            val pending = scope.async(start = CoroutineStart.LAZY) { saveRide() }
+            val pending = scope.async(start = CoroutineStart.LAZY) { saveRide(classFinished) }
             saveInFlight = pending
             tickerJob?.cancel()
             tickerJob = null
@@ -360,7 +393,7 @@ class RideSessionManager(
         return save.await()
     }
 
-    private suspend fun saveRide(): Ride {
+    private suspend fun saveRide(classFinished: Boolean): Ride {
         val savedSamples = synchronized(sessionLock) { sampleBuffer.toList() }
         val aggregates = _liveAggregates.value
         val outputKj = aggregates.outputKj
@@ -405,6 +438,7 @@ class RideSessionManager(
             }
         }
         synchronized(sessionLock) {
+            if (videoId != null) runCatching { onClassEnded(savedRide.durationSec.toLong(), classFinished) }
             _state.value = RideSessionState.Finished(savedRide)
             emitLifecycle(RideLifecycleSignal.FINISHED)
             reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
@@ -439,6 +473,8 @@ class RideSessionManager(
         sampleBuffer.clear()
         _goal.value = RideGoal.None
         classPlayback.clear()
+        if (videoId != null) runCatching { onClassEnded(activeSec.toLong(), false) }
+        _activeSession.value = null
         _state.value = RideSessionState.Idle
         emitLifecycle(RideLifecycleSignal.DISCARDED)
         reportEnd(RideOutcome.DISCARDED, reason, activeSec)
@@ -485,6 +521,7 @@ class RideSessionManager(
         sampleBuffer.clear()
         _goal.value = RideGoal.None
         classPlayback.clear()
+        _activeSession.value = null
         _state.value = RideSessionState.Idle
     }
 
@@ -495,11 +532,8 @@ class RideSessionManager(
 
                 synchronized(sessionLock) {
                     if (!isActive) return@launch
-                    val metrics = if (bikeDataSource.connectionState.value == ConnectionState.Connected) {
-                        bikeDataSource.metrics.value
-                    } else {
-                        BikeMetrics.ZERO
-                    }
+                    val connected = bikeDataSource.connectionState.value == ConnectionState.Connected
+                    val metrics = if (connected) bikeDataSource.metrics.value else BikeMetrics.ZERO
                     // Before the elapsed tick, so a screen that wakes on elapsedSec reads this second's distance.
                     _distanceMiles.value += metrics.speedMph / SECONDS_PER_HOUR
 
@@ -542,7 +576,8 @@ class RideSessionManager(
                     } else if (metrics.cadenceRpm > 0) {
                         hasPedaledThisStretch = true
                         zeroCadenceStreak = 0
-                    } else if (hasPedaledThisStretch) {
+                    } else if (connected && hasPedaledThisStretch) {
+                        // A dropped sensor's zeros say nothing about the pedals, so they don't count.
                         zeroCadenceStreak++
                         if (autoPauseThresholdSec > 0 && autoPauseEnabled() && zeroCadenceStreak >= autoPauseThresholdSec) {
                             autoPause()

@@ -1,6 +1,8 @@
 package dev.digitalducktape.openride.ui.home
 
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.ActiveSessionInfo
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.RideGoal
 
 /**
@@ -13,7 +15,25 @@ import dev.digitalducktape.openride.core.ride.RideGoal
 data class HomeUiState(
     val profile: Profile? = null,
     val goal: RideGoal = RideGoal.None,
+    val sessionState: RideSessionState = RideSessionState.Idle,
+    val activeSession: ActiveSessionInfo? = null,
 ) {
+    val goalEditingEnabled: Boolean get() = sessionState == RideSessionState.Idle
+
+    val classInProgress: Boolean get() =
+        activeSession?.videoId != null &&
+            (sessionState == RideSessionState.Active || sessionState == RideSessionState.Paused)
+
+    val rideActionLabel: String get() = when (sessionState) {
+        RideSessionState.Active, RideSessionState.Paused -> {
+            // A game keeps its own pause; any other ride resumes as the rider goes back to it.
+            val resumes = sessionState == RideSessionState.Paused && activeSession?.isGameRide != true
+            (if (resumes) "Resume " else "Return to ") + if (classInProgress) "class" else "ride"
+        }
+        is RideSessionState.Finished -> "View ride summary"
+        RideSessionState.Idle -> "Start ride"
+    }
+
     /** The greeting's name; "Rider" until a profile is loaded. */
     val riderName: String get() = profile?.name ?: "Rider"
 

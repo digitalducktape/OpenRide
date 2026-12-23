@@ -139,6 +139,7 @@ class InRideViewModel(
     )
 
     val uiState: Flow<InRideUiState> = feed.uiState
+    val sessionState = rideSessionManager.state
 
     /** The class's bookmark and current player, which outlive this screen with the ride. */
     val classPlayback: ClassPlaybackTracker get() = rideSessionManager.classPlayback
@@ -183,7 +184,7 @@ class InRideViewModel(
      * dismissed, so [RideSessionState.Finished] survives long enough for that screen (T8) to
      * rely on it if needed.
      */
-    suspend fun endRide(): Ride? = feed.endRide()
+    suspend fun endRide(classFinished: Boolean = false): Ride? = feed.endRide(classFinished)
 
     companion object {
         private const val PEDALED_RECENTLY_SEC = 10
@@ -317,7 +318,7 @@ class LiveRideFeed(
     fun resume() = rideSessionManager.resume()
 
     /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
-    suspend fun endRide(): Ride? = rideSessionManager.stop()
+    suspend fun endRide(classFinished: Boolean = false): Ride? = rideSessionManager.stop(classFinished)
 
     private data class ProfileTargets(
         val ftp: Int?,

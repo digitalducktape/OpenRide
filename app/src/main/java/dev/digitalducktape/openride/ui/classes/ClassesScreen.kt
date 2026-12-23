@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.content.ChannelSection
 import dev.digitalducktape.openride.core.content.ContentCategory
 import dev.digitalducktape.openride.core.content.Video
@@ -40,13 +41,13 @@ import kotlinx.coroutines.launch
 /**
  * Classes tab, connected to its [ClassesViewModel] (the Route half of the Route/Screen split):
  * refreshes the catalog on entry, shows the view model's one-off messages as toasts, and only
- * navigates to a video ride when the view model actually started one. Random ride lives in the
+ * navigates once the requested workout is resolved. Random ride lives in the
  * shared top bar (`MainScaffold`).
  */
 @Composable
 fun ClassesRoute(
     viewModel: ClassesViewModel,
-    onStartVideoRide: (videoId: String) -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
     onOpenCreator: (sourceId: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -72,7 +73,7 @@ fun ClassesRoute(
         onSortSelected = viewModel::setSort,
         onLengthSelected = viewModel::setLength,
         onHideTakenToggled = viewModel::setHideTaken,
-        onVideoSelected = { video -> if (viewModel.startRideForVideo(video)) onStartVideoRide(video.id) },
+        onVideoSelected = { video -> onRideRequest { viewModel.startRideForVideo(video) } },
         onOpenCreator = onOpenCreator,
         onRetry = { scope.launch { viewModel.refresh() } },
         modifier = modifier,

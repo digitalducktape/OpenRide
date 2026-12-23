@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -64,6 +65,56 @@ class RideSessionManagerTest {
         assertEquals(0, manager.elapsedSec.value)
         assertEquals(LiveAggregates(), manager.liveAggregates.value)
         assertTrue(!manager.isRideActive.value)
+    }
+
+    @Test
+    fun `session metadata persists across pause and finish and clears on reset or discard`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        assertNull(manager.activeSession.value)
+        manager.start(profileId, videoId = "classA", entry = RideEntry.CLASSES, route = false)
+        val info = ActiveSessionInfo(profileId, "classA", false)
+        assertEquals(info, manager.activeSession.value)
+        manager.pause()
+        assertEquals(info, manager.activeSession.value)
+        manager.stop()
+        assertEquals(info, manager.activeSession.value)
+        manager.reset()
+        assertNull(manager.activeSession.value)
+        manager.start(profileId, gamePlan = "game", entry = RideEntry.GAMES, route = false)
+        assertEquals(ActiveSessionInfo(profileId, null, true), manager.activeSession.value)
+        manager.discard(DiscardReason.TOO_SHORT)
+        assertNull(manager.activeSession.value)
+    }
+
+    @Test
+    fun `returning to a class does not end telemetry and saving ends it once`() = runTest {
+        val ended = mutableListOf<Pair<Long, Boolean>>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            onClassEnded = { elapsed, finished -> ended.add(elapsed to finished) },
+        )
+        manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Existing)
+        manager.pause()
+        assertTrue(ended.isEmpty())
+        manager.stop(classFinished = true)
+        manager.stop()
+        assertEquals(listOf(2L to true), ended)
+    }
+
+    @Test
+    fun `conflicting class preserves original until saved and new class starts after reset`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false)
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Conflict)
+        val saved = manager.stop()
+        assertEquals("classA", saved?.videoId)
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Finished)
+        manager.reset()
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Started)
+        assertEquals("classB", manager.activeSession.value?.videoId)
     }
 
     // --- Distance (#100: kept by the manager, so a view opened mid-ride sees all of it) ------
@@ -479,7 +530,7 @@ class RideSessionManagerTest {
     }
 
     @Test
-    fun `disconnected stale metrics are zero samples and cannot auto resume`() = runTest {
+    fun `a sensor dropout records zeros and never auto-pauses the rider`() = runTest {
         val manager = RideSessionManager(
             fakeBikeDataSource, rideRepository, backgroundScope,
             autoPauseThresholdSec = 2,
@@ -488,21 +539,58 @@ class RideSessionManagerTest {
         fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
         advanceTimeBy(1_000)
         runCurrent()
+        // The last reading stays put while the link is down: the rider may well still be pedaling.
         fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        assertFalse(manager.autoPaused.value)
+        assertEquals(6, manager.elapsedSec.value)
+        assertEquals(0.15, manager.liveAggregates.value.outputKj, 0.0)
+
+        // Back online with nobody pedaling: only now do the zeros count, from the start.
+        fakeBikeDataSource.setMetrics(0, 40, 0)
+        fakeBikeDataSource.setConnectionState(ConnectionState.Connected)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(manager.autoPaused.value)
+
+        val ride = requireNotNull(manager.stop())
+        val samples = rideRepository.getSamples(ride.id)
+        assertEquals(8, samples.size)
+        assertTrue(samples.drop(1).all { it.cadence == 0 && it.power == 0 })
+        assertEquals(0.005, manager.distanceMiles.value, 1e-9)
+        assertEquals(0.15, ride.outputKj, 0.0)
+    }
+
+    @Test
+    fun `stale metrics from a dead sensor cannot auto resume`() = runTest {
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            autoPauseThresholdSec = 2,
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(0, 40, 0)
         advanceTimeBy(2_000)
         runCurrent()
-        assertEquals(RideSessionState.Paused, manager.state.value)
         assertTrue(manager.autoPaused.value)
-        assertEquals(0.15, manager.liveAggregates.value.outputKj, 0.0)
+
+        fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
         advanceTimeBy(3_000)
         runCurrent()
         assertEquals(RideSessionState.Paused, manager.state.value)
-        val ride = requireNotNull(manager.stop())
-        val samples = rideRepository.getSamples(ride.id)
-        assertEquals(3, samples.size)
-        assertTrue(samples.drop(1).all { it.cadence == 0 && it.power == 0 && it.resistance == 0 })
-        assertEquals(0.005, manager.distanceMiles.value, 1e-9)
-        assertEquals(0.15, ride.outputKj, 0.0)
+
+        fakeBikeDataSource.setConnectionState(ConnectionState.Connected)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
     }
 
     // --- reset() ---------------------------------------------------------------------------

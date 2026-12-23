@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.content.PlaylistSummary
 import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.ui.classes.VideoShelf
@@ -34,13 +35,12 @@ import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
 /**
  * A creator's page, connected to its [CreatorViewModel] (the Route half of the Route/Screen
- * split): loads the creator on entry and only navigates to a video ride when the view model
- * actually started one.
+ * split): loads the creator on entry and resolves class entry through the shared ride handler.
  */
 @Composable
 fun CreatorRoute(
     viewModel: CreatorViewModel,
-    onStartVideoRide: (videoId: String) -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -52,7 +52,7 @@ fun CreatorRoute(
     CreatorScreen(
         uiState = uiState,
         takenVideos = takenVideos,
-        onVideoSelected = { video -> if (viewModel.startRideForVideo(video.id)) onStartVideoRide(video.id) },
+        onVideoSelected = { video -> onRideRequest { viewModel.startRideForVideo(video.id) } },
         onPlaylistVisible = { playlistId -> viewModel.loadPlaylist(playlistId) },
         onBack = onBack,
         modifier = modifier,
