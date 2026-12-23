@@ -1,13 +1,13 @@
 OpenRide 1.6 adds heart rate zones and a live graph of your ride, and your numbers no longer cover the class video.
 
-* See your heart rate zone while you ride. Put your birth year or max heart rate in Settings, Edit profile. The summary shows how long you spent in each zone.
-* In a class, your numbers sit in a bar under the video. You can also see how much time is left, and in fullscreen your music controls are beside the picture.
-* Just Ride has the same bar. Tap cadence, output, resistance or heart rate and it graphs the last two and a half minutes.
-* Set an FTP and you'll get a power zone gauge too.
-* Grupetto and OpenRide can now read the bike at the same time. OpenRide can also show heart rate from a watch paired through Grupetto.
-* OpenRide asks once if you want your numbers over other apps. You can change your mind later in Settings.
-* Backups no longer pile up after a reinstall.
-* On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
+• See your heart rate zone while you ride. Put your birth year or max heart rate in Settings, Edit profile. The summary shows how long you spent in each zone.
+• In a class, your numbers sit in a bar under the video. You can also see how much time is left, and in fullscreen your music controls are beside the picture.
+• Just Ride has the same bar. Tap cadence, output, resistance or heart rate and it graphs the last two and a half minutes.
+• Set an FTP and you'll get a power zone gauge too.
+• Grupetto and OpenRide can now read the bike at the same time. OpenRide can also show heart rate from a watch paired through Grupetto.
+• OpenRide asks once if you want your numbers over other apps. You can change your mind later in Settings.
+• Backups no longer pile up after a reinstall.
+• On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
 
 Got a regular Bike with Peloton's newer tablet (Android 13)? OpenRide should now get its numbers, but none of us has one to try. Please open an issue on GitHub and tell us either way. If you see nothing, start a ride in Peloton's app and come back.
 
