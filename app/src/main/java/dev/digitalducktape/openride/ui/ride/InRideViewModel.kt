@@ -25,6 +25,7 @@ import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -185,6 +186,12 @@ class InRideViewModel(
      * rely on it if needed.
      */
     suspend fun endRide(classFinished: Boolean = false): Ride? = feed.endRide(classFinished)
+
+    /** Throws the ride away. `false` if it is still there, because a save had already begun. */
+    fun discardRide(): Boolean {
+        rideSessionManager.discard(DiscardReason.TOO_SHORT)
+        return rideSessionManager.state.value == RideSessionState.Idle
+    }
 
     companion object {
         private const val PEDALED_RECENTLY_SEC = 10

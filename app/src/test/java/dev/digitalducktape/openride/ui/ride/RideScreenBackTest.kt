@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,11 +110,46 @@ class RideScreenBackTest {
             }
             compose.runOnIdle { owner.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText("End ride").performClick()
-            compose.onNodeWithText("This will stop and save your ride.").assertIsDisplayed()
+            compose.onNodeWithText("This ride is under a minute. Save it or discard it?").assertIsDisplayed()
             assertEquals(RideSessionState.Active, manager.state.value) // a mis-tap ends nothing
-            compose.onNodeWithText("End ride").performClick()
+            compose.onNodeWithText("Save ride").performClick()
             compose.waitUntil(5_000) { summaryFor != null }
             assertEquals(videoId, runBlocking { rides.getRide(summaryFor!!) }?.videoId)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun aShortJustRideCanBeDiscarded() =
+        discardFromBack(videoId = null) { vm, leave -> InRideScreen(vm, onRideEnded = { error("saved") }, onMinimize = leave) }
+
+    @Test
+    fun aShortClassCanBeDiscarded() = discardFromBack(videoId = "abcdefghijk") { vm, leave ->
+        VideoRideScreen(vm, "abcdefghijk", onRideEnded = { error("saved") }, onMinimize = leave)
+    }
+
+    private fun discardFromBack(videoId: String?, screen: @Composable (InRideViewModel, () -> Unit) -> Unit) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val bike = FakeBikeDataSource()
+            val profiles = ProfileRepository(database.db.profileDao())
+            val rides = RideRepository(database.db, database.db.rideDao())
+            val manager = RideSessionManager(bike, rides, scope)
+            manager.start(1, videoId = videoId, entry = RideEntry.CLASSES, route = false)
+            val vm = InRideViewModel(manager, bike, profiles, ActiveProfileHolder(ApplicationProvider.getApplicationContext()))
+            var left = 0
+            compose.setContent {
+                CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
+                    OpenRideTheme { screen(vm) { left++ } }
+                }
+            }
+            compose.runOnIdle { owner.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("End ride").performClick()
+            compose.onNodeWithText("Discard ride").performClick()
+            compose.runOnIdle {
+                assertEquals(1, left)
+                assertEquals(RideSessionState.Idle, manager.state.value)
+            }
+            assertEquals(0, runBlocking { rides.observeHistory(1).first() }.size)
         } finally { scope.cancel() }
     }
 

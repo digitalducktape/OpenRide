@@ -6,6 +6,9 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -75,6 +78,33 @@ class LeaveRideDialogTest {
         compose.onNodeWithText("End ride").assertIsDisplayed()
         compose.onNodeWithText("Leave it paused").performClick()
         assertEquals(true, left)
+    }
+
+    @Test
+    fun `a ride under a minute can be discarded, and the choice holds while the clock runs on`() {
+        var elapsed by mutableStateOf(SHORT_RIDE_SEC - 1)
+        var action = ""
+        compose.setContent {
+            OpenRideTheme {
+                EndRideDialog(elapsed, onSave = { action = "save" }, onDiscard = { action = "discard" }, onDismiss = {})
+            }
+        }
+        snapshot("end-short-ride")
+        elapsed = SHORT_RIDE_SEC + 1
+        compose.onNodeWithText("Discard ride").performClick()
+        assertEquals("discard", action)
+        compose.onNodeWithText("Save ride").performClick()
+        assertEquals("save", action)
+    }
+
+    @Test
+    fun `a longer ride is only ever saved`() {
+        compose.setContent {
+            OpenRideTheme { EndRideDialog(SHORT_RIDE_SEC, onSave = {}, onDiscard = {}, onDismiss = {}) }
+        }
+        compose.onNodeWithText("This will stop and save your ride.").assertIsDisplayed()
+        compose.onNodeWithText("End ride").assertIsDisplayed()
+        compose.onNodeWithText("Discard ride").assertDoesNotExist()
     }
 
     @Test
