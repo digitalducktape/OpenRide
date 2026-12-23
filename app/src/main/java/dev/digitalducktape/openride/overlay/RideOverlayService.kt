@@ -401,7 +401,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * past the touch slop (moving the window by the finger's raw screen movement) or a second
      * finger comes down (pinching the card bigger or smaller).
      */
-    private class DragFrame(
+    internal class DragFrame(
         context: Context,
         private val onDragStart: () -> Unit,
         /** The finger's travel since it went down, in whole pixels (not per event: rounding each lost ~40 %). */
