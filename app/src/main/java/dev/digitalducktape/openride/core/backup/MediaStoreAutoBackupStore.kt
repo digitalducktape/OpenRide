@@ -28,10 +28,18 @@ import android.provider.MediaStore
  * silently gets `openride-autobackup (1).json` instead, so the backups become
  * indistinguishable from each other. One file per package keeps each build's history its own
  * and still stable across that package's reinstalls.
+ *
+ * Renamed copies: after a reinstall the previous install's row is hidden from us, so inserting
+ * the canonical name makes MediaStore auto-rename ours to `<base> (1).json`. An exact-name
+ * lookup would then never find our own row again and every launch would insert another copy
+ * ((2), (3), ...). [findExisting] therefore also accepts `<base> (N).json` (see
+ * [isOwnBackupName]) and picks the most recently modified, so writes overwrite that row and
+ * [readLatest] can restore from it.
  */
 class MediaStoreAutoBackupStore(context: Context) : AutoBackupStore {
     private val resolver = context.applicationContext.contentResolver
-    private val fileName = fileNameFor(context.applicationContext.packageName)
+    private val packageName = context.applicationContext.packageName
+    private val fileName = fileNameFor(packageName)
 
     override fun write(json: String): Boolean = runCatching {
         val uri = findExisting() ?: insertNew() ?: return false
@@ -50,17 +58,27 @@ class MediaStoreAutoBackupStore(context: Context) : AutoBackupStore {
         }
     }.getOrNull()
 
-    private fun findExisting(): Uri? = resolver.query(
-        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-        arrayOf(MediaStore.Downloads._ID),
-        "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-        arrayOf(fileName),
-        null,
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0))
-        } else {
-            null
+    /**
+     * The app's own backup row: the exact [fileName] or a MediaStore-renamed `name (N).json`
+     * variant, newest first. Names are post-filtered with [isOwnBackupName] so a sibling
+     * package's file can never match.
+     */
+    private fun findExisting(): Uri? {
+        val base = fileName.removeSuffix(".json")
+        return resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
+            "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+            arrayOf(RELATIVE_PATH, "$base%"),
+            "${MediaStore.Downloads.DATE_MODIFIED} DESC, ${MediaStore.Downloads._ID} DESC",
+        )?.use { cursor ->
+            var found: Uri? = null
+            while (found == null && cursor.moveToNext()) {
+                if (isOwnBackupName(cursor.getString(1), packageName)) {
+                    found = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0))
+                }
+            }
+            found
         }
     }
 
@@ -79,5 +97,15 @@ class MediaStoreAutoBackupStore(context: Context) : AutoBackupStore {
 
         /** Backup file name for [packageName] — see the class doc for why it's namespaced. */
         fun fileNameFor(packageName: String) = "openride-autobackup-$packageName.json"
+
+        /**
+         * True if [name] is [packageName]'s backup: the exact [fileNameFor] or MediaStore's
+         * `<base> (<digits>).json` rename. Strict full match, so `<pkg>.beta` never matches `<pkg>`.
+         */
+        fun isOwnBackupName(name: String?, packageName: String): Boolean {
+            if (name == null) return false
+            val base = Regex.escape(fileNameFor(packageName).removeSuffix(".json"))
+            return Regex("$base( \\(\\d+\\))?\\.json").matches(name)
+        }
     }
 }
