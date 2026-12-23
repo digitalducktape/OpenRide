@@ -344,7 +344,7 @@ class ClassesViewModelTest {
 
         assertNull(viewModel.gridVideos.value)
 
-        viewModel.setLength(LengthFilter.Over45)
+        viewModel.setLength(LengthFilter.About60)
 
         assertNotNull(viewModel.gridVideos.value)
     }
