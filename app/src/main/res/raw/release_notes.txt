@@ -15,6 +15,7 @@ OpenRide can read heart rate from a watch paired through Grupetto, and can tell 
 Fixes
 * Hide class captions now works from the start of a class.
 * The first tap after starting a ride is no longer lost.
+* Settings fits on one screen again, with no scrolling.
 * On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
 
 Thanks to jimbasilio, who built most of this release.
