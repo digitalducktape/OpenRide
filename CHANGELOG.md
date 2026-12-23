@@ -25,6 +25,7 @@ Not released yet. [Release candidates](https://github.com/digitalducktape/openri
 
 ### Fixed
 
+- The floating card goes back to where you put it after you open and close the full card. It used to stay in the middle of the screen, over the video.
 - OpenRide can read the sensors through Grupetto when both are installed, so they don't compete for the bike's USB connection. ([#111](https://github.com/digitalducktape/openride/pull/111))
 - **Hide class captions** also catches captions that load late, at the start of a class. ([#112](https://github.com/digitalducktape/openride/pull/112))
 - On a Bike+ with Grupetto or AfferFree installed, resistance and output could drop to 0 when the apps competed for the bike's USB connection. OpenRide now has permission to share their connection and backs off when another app is using it. If Android refuses, a notice says how to fix it. ([#123](https://github.com/digitalducktape/openride/pull/123))
