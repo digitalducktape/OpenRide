@@ -143,6 +143,7 @@ fun MainScaffold(
 
     // null until the shared rule first answers: the dot stays neutral rather than claiming "connected".
     val sensorsOffline by appContainer.sensorsOffline.collectAsState()
+    val sensorProviderPermissionBlocked by appContainer.sensorProviderPermissionBlocked.collectAsState()
     val heartRateState by appContainer.heartRateManager.connectionState.collectAsState()
     val heartRateBpm by appContainer.heartRateManager.bpm.collectAsState()
     val availableUpdate by appContainer.updateAvailability.collectAsState()
@@ -209,6 +210,7 @@ fun MainScaffold(
         )
         AppNotices(
             sensorsOffline = sensorsOffline == true,
+            sensorOfflineText = if (sensorProviderPermissionBlocked) SensorProviderPermissionText else SensorOfflineText,
             updateVersionName = availableUpdate?.versionName?.takeUnless { updateBannerDismissed },
             onOpenUpdate = { outerNavController.navigate(Destinations.AppUpdate) },
             onDismissUpdate = { appContainer.dismissUpdateBanner() },

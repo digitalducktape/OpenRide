@@ -6,7 +6,12 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +43,7 @@ class DirectBikeDataSource internal constructor(
     private val scope: CoroutineScope,
     private val wanted: Flow<Boolean>,
     private val io: CoroutineContext,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
     /** The link for this bike, or null when it has no board OpenRide can read. */
     private val newLink: (mayAskForUsb: () -> Boolean) -> BikeBoardLink?,
 ) : BoundBikeDataSource {
@@ -59,6 +65,9 @@ class DirectBikeDataSource internal constructor(
     override var framesReceived: Long = 0L
         private set
 
+    private val ioFailures = AtomicInteger(0)
+    override val consecutiveIoFailures: Int get() = ioFailures.get()
+
     private val failure = BindFailure(TAG)
     override val bindFailure: String? get() = failure.reason
 
@@ -66,10 +75,16 @@ class DirectBikeDataSource internal constructor(
 
     override fun start() {
         if (job?.isActive == true) return
+        ioFailures.set(0)
         failure.pending()
         job = scope.launch {
             wanted.distinctUntilChanged().collectLatest { wanted ->
-                if (wanted) keepReading() else Log.i(TAG, "in the background with no ride: board released")
+                if (wanted) {
+                    keepReading()
+                } else {
+                    ioFailures.set(0)
+                    Log.i(TAG, "in the background with no ride: board released")
+                }
             }
         }
     }
@@ -77,6 +92,7 @@ class DirectBikeDataSource internal constructor(
     override fun stop() {
         job?.cancel()
         job = null
+        ioFailures.set(0)
         _connectionState.value = ConnectionState.Unavailable
     }
 
@@ -88,17 +104,25 @@ class DirectBikeDataSource internal constructor(
             val link = newLink { !asked.also { asked = true } }
             if (link == null) {
                 failure.record("no board this app can read directly")
+                ioFailures.set(0)
             } else {
-                val before = framesReceived
+                var stable = false
                 try {
-                    readFrom(link)
+                    readFrom(link) { reading ->
+                        if (!stable && reading >= STABLE_SESSION) {
+                            stable = true
+                            ioFailures.set(0)
+                            retryMs = RETRY_MIN_MS
+                        }
+                    }
                 } catch (e: UsbPermissionNeeded) {
                     failure.record("${e.message}")
+                    ioFailures.set(0)
                     retryMs = RETRY_MIN_MS
                 } catch (e: IOException) {
                     failure.record("${link.name}: ${e.message}")
+                    if (stable) ioFailures.set(1) else ioFailures.incrementAndGet()
                 }
-                if (framesReceived != before) retryMs = RETRY_MIN_MS
             }
             delay(retryMs)
             retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
@@ -106,7 +130,8 @@ class DirectBikeDataSource internal constructor(
     }
 
     /** Opens [link] and publishes its readings until it fails or the reader is cancelled. */
-    private suspend fun readFrom(link: BikeBoardLink) {
+    private suspend fun readFrom(link: BikeBoardLink, onReading: (sinceFirst: Duration) -> Unit) {
+        var first: TimeMark? = null
         try {
             runInterruptible(io) { link.open() }
             while (true) {
@@ -118,6 +143,7 @@ class DirectBikeDataSource internal constructor(
                     failure.clear()
                     _connectionState.value = ConnectionState.Connected
                 }
+                onReading((first ?: timeSource.markNow().also { first = it }).elapsedNow())
                 delay(READ_INTERVAL_MS)
             }
         } finally {
@@ -132,6 +158,14 @@ class DirectBikeDataSource internal constructor(
         const val READ_INTERVAL_MS = 50L
         const val RETRY_MIN_MS = 1_000L
         const val RETRY_MAX_MS = 8_000L
+
+        /**
+         * How long a link must keep reading before it counts as a stable session that resets retry
+         * backoff and [consecutiveIoFailures]. Prevents a USB fight from sneaking one frame through
+         * and hammering the port every [RETRY_MIN_MS]. Time, not frames: the original Bike gives
+         * about 2.5 readings a second, the Bike+ many more.
+         */
+        val STABLE_SESSION = 5.seconds
 
         private fun linkFor(context: Context, mayAsk: () -> Boolean): BikeBoardLink? {
             val usb = context.getSystemService(UsbManager::class.java)
