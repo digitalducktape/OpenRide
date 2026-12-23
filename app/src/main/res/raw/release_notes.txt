@@ -12,6 +12,9 @@ Classes and Just Ride share the same bar. It graphs your last two and a half min
 Grupetto and Apple Watch
 OpenRide can read heart rate from a watch paired through Grupetto, and can tell Grupetto when a ride starts, pauses or ends.
 
+Numbers over other apps
+OpenRide now asks once if you want your ride numbers over other apps. The switch stays in Settings.
+
 Fixes
 * Hide class captions now works from the start of a class.
 * The first tap after starting a ride is no longer lost.

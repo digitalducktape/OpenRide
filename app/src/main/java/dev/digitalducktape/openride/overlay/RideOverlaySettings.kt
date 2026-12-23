@@ -12,10 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * The floating metrics overlay's settings (#100), kept between rides: whether it shows at all,
  * and the mode, scale, row of metrics and position the rider last left it in.
  *
+ * @param asked the rider has answered the one-time question about allowing the card.
  * @param x the card's left edge in screen pixels, or [UNPLACED] before the rider first moves it.
  */
 data class RideOverlayPrefs(
     val enabled: Boolean = true,
+    val asked: Boolean = false,
     val mode: FloatingMode = FloatingMode.Compact,
     val scale: Float = FloatingScale.DEFAULT,
     val row: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW,
@@ -26,6 +28,9 @@ data class RideOverlayPrefs(
     val x: Int = UNPLACED,
     val y: Int = UNPLACED,
 ) {
+    /** Ask once, and only a rider who still needs Android's permission and hasn't turned the card off. */
+    fun shouldAsk(permitted: Boolean): Boolean = enabled && !asked && !permitted
+
     companion object {
         const val UNPLACED = Int.MIN_VALUE
     }
@@ -57,6 +62,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         if (next == state.value) return
         store.edit()
             .putBoolean(KEY_ENABLED, next.enabled)
+            .putBoolean(KEY_ASKED, next.asked)
             .putString(KEY_MODE, next.mode.name)
             .putFloat(KEY_SCALE, next.scale)
             .putString(KEY_ROW, FloatingMetricId.encode(next.row))
@@ -70,6 +76,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
 
     private fun read() = RideOverlayPrefs(
         enabled = store.getBoolean(KEY_ENABLED, true),
+        asked = store.getBoolean(KEY_ASKED, false),
         mode = enumOr(store.getString(KEY_MODE, null), FloatingMode.Compact),
         scale = FloatingScale.clamp(store.getFloat(KEY_SCALE, FloatingScale.DEFAULT)),
         row = FloatingMetricId.decode(store.getString(KEY_ROW, null)),
@@ -84,6 +91,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
 
     private companion object {
         const val KEY_ENABLED = "enabled"
+        const val KEY_ASKED = "asked"
         const val KEY_MODE = "mode"
         const val KEY_SCALE = "scale"
         const val KEY_ROW = "row"

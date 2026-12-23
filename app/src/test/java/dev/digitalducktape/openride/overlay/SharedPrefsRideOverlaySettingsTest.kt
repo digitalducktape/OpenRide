@@ -23,6 +23,7 @@ class SharedPrefsRideOverlaySettingsTest {
     fun `what the rider sets survives a restart`() {
         val wanted = RideOverlayPrefs(
             enabled = false,
+            asked = true,
             mode = FloatingMode.Expanded,
             scale = 1.35f,
             row = listOf(FloatingMetricId.Output, FloatingMetricId.Distance),

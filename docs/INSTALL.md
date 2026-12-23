@@ -162,9 +162,10 @@ A Just Ride or class ride keeps recording when you switch to another app (a vide
 browser): OpenRide runs a foreground service for the whole ride, and the ride is saved to
 History as usual. Ending it from the floating card, or back in OpenRide, both save it.
 
-To see your live metrics over the other app, allow **Display over other apps** for OpenRide:
-turn on **Settings → Display OpenRide in other apps** and allow it on the Android page that opens. If the tablet's settings don't offer that
-page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
+To see your live metrics over the other app, allow **Display over other apps** for OpenRide. It asks
+once after you pick a rider; later, use **Settings → Display OpenRide in other apps**. Allow it on
+the Android page that opens (choose OpenRide first if you see a list of apps). If the tablet's
+settings don't offer that page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
 the sensor build):
 
 ```bash
