@@ -69,6 +69,7 @@ import dev.digitalducktape.openride.ui.music.FullscreenRailMusicControls
 import dev.digitalducktape.openride.ui.music.GutterMiniPlayer
 import dev.digitalducktape.openride.ui.music.GutterMusicSetupCard
 import dev.digitalducktape.openride.ui.music.LocalNowPlaying
+import dev.digitalducktape.openride.ui.music.MusicAccessDialog
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import dev.digitalducktape.openride.ui.music.openMusicAccessSettings
 import kotlinx.coroutines.delay
@@ -134,6 +135,7 @@ fun VideoRideScreen(
     var pendingMusicControl by rememberSaveable { mutableStateOf(false) }
     var fullscreenMusicOpen by remember { mutableStateOf(false) }
     var pickingMusicApp by remember { mutableStateOf(false) }
+    var explainingMusicAccess by remember { mutableStateOf(false) }
     // The ride's clock when the bookmark's position was last confirmed on this screen.
     var anchorElapsedSec by remember(videoId) { mutableIntStateOf(uiState.elapsedSec) }
     val nowPlayingMonitor = LocalNowPlaying.current
@@ -399,10 +401,7 @@ fun VideoRideScreen(
                     } else if (musicSetupVisible) {
                         GutterMusicSetupCard(
                             musicAppLabel = musicAppToOpen?.label,
-                            onEnableControls = {
-                                pendingMusicControl = true
-                                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
-                            },
+                            onEnableControls = { explainingMusicAccess = true },
                             onOpenApp = {
                                 musicSetupOpen = false
                                 pendingMusicControl = false
@@ -460,6 +459,17 @@ fun VideoRideScreen(
                 }
             }
         }
+    }
+
+    if (explainingMusicAccess) {
+        MusicAccessDialog(
+            onContinue = {
+                explainingMusicAccess = false
+                pendingMusicControl = true
+                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
+            },
+            onDismiss = { explainingMusicAccess = false },
+        )
     }
 
     if (pickingMusicApp) {

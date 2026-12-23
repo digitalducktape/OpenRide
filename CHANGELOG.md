@@ -10,6 +10,8 @@ What changed in each OpenRide release, newest first. The APKs are on the [Releas
 
 ### Changed
 
+- Music has one **Set up music** button that walks you through picking an app and turning on the controls. Both settings are now together under **Settings → Music**. ([#130](https://github.com/digitalducktape/openride/pull/130))
+
 ### Fixed
 
 - The floating card goes back to where you put it after you open and close the full card. It used to stay in the middle of the screen, over the video. ([#129](https://github.com/digitalducktape/openride/pull/129))
