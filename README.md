@@ -10,7 +10,7 @@ You install it on the bike's own tablet with [OpenPelo](https://github.com/douda
 
 <p align="center">
   <img src="docs/screenshots/class.png" width="49%" alt="A class: the video, with time elapsed and remaining on the left, buttons on the right, and cadence, output, a live graph, resistance and heart rate below" />
-  <img src="docs/screenshots/live_ride.png" width="49%" alt="Just Ride: a large output number with its power zone, above the same metrics bar" />
+  <img src="docs/screenshots/live_ride.png" width="49%" alt="Just Ride: a large output number with its power zone, above the same metrics bar with heart rate on the graph" />
 </p>
 
 [Install](#getting-the-app) · [What's new](CHANGELOG.md) · [Features](#what-it-does) · [Mini-games](#mini-games-beta) · [Get help](#help-and-feedback) · [Support the project](#support-openride)
@@ -26,15 +26,20 @@ You install it on the bike's own tablet with [OpenPelo](https://github.com/douda
 - The ride pauses when you stop pedaling. You can turn that off in Settings.
 - Load a GPX route and follow your progress along it.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="49%" alt="The Home tab: start a ride, set a goal or enter the games" />
+  <img src="docs/screenshots/edit_profile.png" width="49%" alt="Edit profile: weight, FTP, birth year and max heart rate, with the five heart rate zones they give" />
+</p>
+
 ### Take a class
 
 The **Classes** tab collects free cycling videos from YouTube, both coached workouts and scenic rides. Filter them by type or length, hide the ones you've finished, or tap **Random ride**. You can add your own channels and playlists in **Settings → Content sources**.
 
-Your numbers and the buttons sit around the video and never cover it. The screen shows the time left in the class, and tapping the timers hides them. You can also mute the class and ride to your own music.
+Your numbers and the buttons sit around the video and never cover it. The screen shows the time left in the class, and tapping the timers hides them. Fullscreen gives the video the room the numbers used, and keeps your music controls beside it. You can also mute the class and ride to your own music.
 
 <p align="center">
   <img src="docs/screenshots/classes.png" width="49%" alt="The Classes tab: rows of cycling videos with filters for type and length" />
-  <img src="docs/screenshots/history.png" width="49%" alt="The History tab: lifetime totals, personal records, past rides and a calendar" />
+  <img src="docs/screenshots/class_fullscreen.png" width="49%" alt="A fullscreen class, with buttons for music and leaving fullscreen beside the video" />
 </p>
 
 ### Look back at your rides
@@ -46,14 +51,19 @@ Your numbers and the buttons sit around the video and never cover it. The screen
 - Send each ride to Home Assistant or your own server with a [ride webhook](docs/WEBHOOK.md).
 - OpenRide saves a backup on the bike after every ride. **Settings → Back up** makes a copy to keep somewhere else.
 
+<p align="center">
+  <img src="docs/screenshots/history.png" width="49%" alt="The History tab: lifetime totals, personal records, past rides and a calendar" />
+  <img src="docs/screenshots/ride_summary.png" width="49%" alt="A ride summary: heart rate over the ride, and the time spent in each zone" />
+</p>
+
 ### Use other apps while you ride
 
 Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. Turn it on with **Settings → Display OpenRide in other apps**.
 
 <p align="center">
   <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
-  <img src="docs/screenshots/overlay_compact.png" width="32%" alt="The row: time, output, cadence, resistance and distance in one line over the video" />
-  <img src="docs/screenshots/overlay_expanded.png" width="32%" alt="The full card: output, cadence and resistance with a live graph, averages, bests, and Pause and End buttons" />
+  <img src="docs/screenshots/overlay_compact.png" width="32%" alt="The row: time, output, cadence, resistance, heart rate and distance in one line over the video" />
+  <img src="docs/screenshots/overlay_expanded.png" width="32%" alt="The full card: output, cadence and resistance with a live graph, averages, bests, heart rate zone, and Pause and End buttons" />
 </p>
 
 ### Play your own music
@@ -63,6 +73,14 @@ OpenRide shows the song playing in your music app, with its cover and buttons fo
 To set it up, open **Settings**, choose your app under **Set music app**, then turn on **Enable music now playing notifications**. Android will ask you to give OpenRide access to notifications, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
 
 You still pick songs and playlists in the music app itself. If the player disappears after a long pause, press play in the music app to bring it back.
+
+### Set it up your way
+
+Everything is on one **Settings** page: miles or kilometers, auto-pause, class captions, backups and what OpenRide is allowed to do on the tablet.
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="70%" alt="The Settings tab: rider, classes and music, permissions, data and other settings on one page" />
+</p>
 
 ## Mini-games (BETA)
 
