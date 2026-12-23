@@ -22,6 +22,9 @@ fun OrConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = true,
+    /** A second way to say yes, between Cancel and the main one; `null` for the usual two buttons. */
+    alternativeText: String? = null,
+    onAlternative: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -32,6 +35,7 @@ fun OrConfirmDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
                 OrSecondaryButton(text = "Cancel", onClick = onDismiss)
+                alternativeText?.let { OrSecondaryButton(text = it, onClick = onAlternative) }
                 if (destructive) {
                     OrDangerButton(text = confirmText, onClick = onConfirm)
                 } else {

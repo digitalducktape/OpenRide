@@ -40,7 +40,6 @@ import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
 import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
@@ -89,16 +88,16 @@ fun InRideScreen(
     )
 
     if (showEndConfirmation) {
-        OrConfirmDialog(
-            title = "End ride?",
-            text = "This will stop and save your ride.",
-            confirmText = "End ride",
-            // The rider's colour, not red (rider's ask, 2026-10-21).
-            destructive = false,
-            onConfirm = {
+        EndRideDialog(
+            elapsedSec = uiState.elapsedSec,
+            onSave = {
                 showEndConfirmation = false
                 // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
                 scope.launch { viewModel.endRide() }
+            },
+            onDiscard = {
+                showEndConfirmation = false
+                if (viewModel.discardRide()) onMinimize()
             },
             onDismiss = { showEndConfirmation = false },
         )

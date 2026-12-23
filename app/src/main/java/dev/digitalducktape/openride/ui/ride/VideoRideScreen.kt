@@ -64,7 +64,6 @@ import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.ui.classes.YouTubeEmbed
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
-import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.music.FullscreenRailMusicControls
 import dev.digitalducktape.openride.ui.music.GutterMiniPlayer
 import dev.digitalducktape.openride.ui.music.GutterMusicSetupCard
@@ -314,7 +313,8 @@ fun VideoRideScreen(
             } else ClassPlayer(
                 videoId = videoId,
                 playback = classPlayback,
-                paused = uiState.isPaused,
+                // A discarded ride is no longer paused; don't let the class play on as the screen leaves.
+                paused = uiState.isPaused || minimizing,
                 muted = classMuted,
                 hideCaptions = hideCaptions,
                 onVideoEnded = ended@{
@@ -493,15 +493,18 @@ fun VideoRideScreen(
     }
 
     if (showEndConfirmation) {
-        OrConfirmDialog(
-            title = "End ride?",
-            text = "This will stop and save your ride.",
-            confirmText = "End ride",
-            // The rider's colour, not red (rider's ask, 2026-10-21).
-            destructive = false,
-            onConfirm = {
+        EndRideDialog(
+            elapsedSec = uiState.elapsedSec,
+            onSave = {
                 showEndConfirmation = false
                 endRideAndShowSummary(false)
+            },
+            onDiscard = {
+                showEndConfirmation = false
+                if (viewModel.discardRide()) {
+                    minimizing = true
+                    onMinimize()
+                }
             },
             onDismiss = { showEndConfirmation = false },
         )
