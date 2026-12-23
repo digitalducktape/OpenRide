@@ -211,6 +211,8 @@ Check for updates**. (Because the check hits GitHub's public API unauthenticated
    `app/src/main/res/raw/release_notes.txt` (starting `OpenRide <major.minor>`), commit, and tag.
    **Settings → About & support** shows that file as the installed version's notes, offline;
    `AboutLabelsTest` fails if it names another version.
+   List every change under the version in [CHANGELOG.md](../CHANGELOG.md) too; the in-app notes and
+   the release body stay short.
 2. Build the bike APK: `./gradlew :app:assembleDebugReal`.
 3. Create a GitHub release for the tag and attach the APK **named exactly**
    `openride-real-<versionCode>.apk` — e.g. `openride-real-2.apk`. Put the changelog in the
