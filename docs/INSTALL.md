@@ -139,6 +139,10 @@ reads: OpenRide has no way to move the Bike+ resistance motor. It is based on
 [AfferFree](https://github.com/doudar/AfferFree), an independent open-source app that does the same
 job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
 
+**If you add AfferFree or Grupetto after OpenRide**, install OpenRide again over itself (don't
+uninstall it). Android only lets OpenRide share the sensors with an app that was there when
+OpenRide was installed. OpenRide shows a notice if it runs into this.
+
 ## 4. In-app settings shortcuts
 
 Once OpenRide is the launcher, the stock Settings app icon may not be one tap away anymore.
