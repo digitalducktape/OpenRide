@@ -8,6 +8,8 @@ What changed in each OpenRide release, newest first. The APKs are on the [Releas
 
 ### Changed
 
+- Music has one **Set up music** button that walks you through picking an app and turning on the controls. Both settings are now together under **Settings → Music**. ([#130](https://github.com/digitalducktape/openride/pull/130))
+
 ### Fixed
 
 ## 1.6.0 (2026-12-23)
@@ -28,7 +30,6 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio). T
 
 ### Changed
 
-- Music has one **Set up music** button that walks you through picking an app and turning on the controls. Both settings are now together under **Settings → Music**.
 - In a class, your numbers and the buttons sit around the video and no longer cover it. ([#113](https://github.com/digitalducktape/openride/pull/113))
 - Just Ride uses the same metrics bar and the same Pause and End buttons as a class. ([#119](https://github.com/digitalducktape/openride/pull/119), [#122](https://github.com/digitalducktape/openride/pull/122))
 
