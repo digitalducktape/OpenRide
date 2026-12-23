@@ -78,6 +78,7 @@ fun RideSummaryRoute(
     val ride by viewModel.ride.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
     val suggestedFtp by viewModel.suggestedFtp.collectAsStateWithLifecycle()
+    val currentFtp by viewModel.currentFtp.collectAsStateWithLifecycle()
     val ftpApplied by viewModel.ftpApplied.collectAsStateWithLifecycle()
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
@@ -95,7 +96,7 @@ fun RideSummaryRoute(
     LaunchedEffect(Unit) { viewModel.load() }
 
     RideSummaryScreen(
-        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, ftpApplied, hrZoneSummary),
+        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary),
         onExportTcx = {
             val id = ride?.id
             viewModel.tcxContent()?.let { tcx ->
@@ -221,6 +222,7 @@ fun RideSummaryScreen(
                     uiState.suggestedFtp?.let { ftp ->
                         FtpSuggestionCard(
                             suggestedFtp = ftp,
+                            currentFtp = uiState.currentFtp,
                             applied = uiState.ftpApplied,
                             onApply = onApplyFtp,
                             modifier = Modifier.fillMaxWidth(),
@@ -348,12 +350,13 @@ private fun GameResultsList(rows: List<GameLabels.ResultRow>, modifier: Modifier
 }
 
 /**
- * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3): 95% of the
- * ride's best 20-minute average power, offered as an FTP update for the rider who logged it.
+ * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3) and beats the
+ * rider's FTP: 95% of the ride's best 20-minute average power, offered as an FTP update.
  */
 @Composable
 private fun FtpSuggestionCard(
     suggestedFtp: Int,
+    currentFtp: Int?,
     applied: Boolean,
     onApply: () -> Unit,
     modifier: Modifier = Modifier,
@@ -364,7 +367,7 @@ private fun FtpSuggestionCard(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             OrLabel(text = "Estimated FTP: $suggestedFtp W", style = OrType.Subtitle, color = OrColors.OnBackground)
-            Text(text = "95% of your best 20 minutes", style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+            Text(text = RideSummaryUiState.ftpBasis(currentFtp), style = OrType.Caption, color = OrColors.OnSurfaceMuted)
         }
         if (applied) {
             OrLabel(text = "FTP updated", style = OrType.Button, color = OrColors.Success)
@@ -395,6 +398,7 @@ private fun RideSummaryScreenPreview() {
                     GameLabels.ResultRow("Safe Cracker", "Recovery · Easy · 860", 3, skipped = false),
                 ),
                 suggestedFtp = 214,
+                currentFtp = 200,
             ),
             onExportTcx = {},
             onExportCsv = {},
