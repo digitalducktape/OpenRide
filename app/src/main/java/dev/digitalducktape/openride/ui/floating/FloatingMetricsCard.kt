@@ -572,7 +572,7 @@ private fun FloatingPowerGauge(ride: InRideUiState) {
             trackBackground = OrColors.Background,
             inactiveSegmentAlpha = 1f,
         )
-        ride.currentZone?.let { zone -> ZoneMarker(zone.number, zoneColor(zone)) }
+        ride.currentZone?.let { zone -> ZoneMarker(zone.number, zoneColor(zone), Modifier.align(Alignment.TopCenter)) }
     }
 }
 
@@ -590,15 +590,15 @@ private fun FloatingHrGauge(ride: InRideUiState) {
             trackBackground = OrColors.Background,
             inactiveSegmentAlpha = 1f,
         )
-        ride.currentHrZone?.let { zone -> ZoneMarker(zone.number, hrZoneColor(zone)) }
+        ride.currentHrZone?.let { zone -> ZoneMarker(zone.number, hrZoneColor(zone), Modifier.align(Alignment.TopCenter)) }
     }
 }
 
-/** The same neutral-text, dark-backed zone marker for power and HR, left of the rising effects. */
+/** The same neutral-text, dark-backed zone marker centered over either gauge. */
 @Composable
-private fun ZoneMarker(number: Int, color: Color) {
+private fun ZoneMarker(number: Int, color: Color, modifier: Modifier) {
     Row(
-        Modifier.background(OrColors.Background, OrShapes.Pill)
+        modifier.background(OrColors.Background, OrShapes.Pill)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .clearAndSetSemantics {}, // The gauge announces this zone, so TalkBack only reads it once.
         verticalAlignment = Alignment.CenterVertically,
