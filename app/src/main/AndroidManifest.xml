@@ -65,6 +65,8 @@
     <uses-permission android:name="org.afferfree.permission.BIKE" />
     <uses-permission android:name="com.spop.poverlay.permission.AFFERFREE" />
     <uses-permission android:name="com.spop.poverlay.beta.permission.AFFERFREE" />
+    <!-- Peloton's workout service (a normal permission): lets OpenRide listen to its numbers. -->
+    <uses-permission android:name="com.onepeloton.permission.METRICS_SERVICE" />
 
     <!-- Companion ride lifecycle broadcast to Grupetto (user-granted dangerous permission):
          allows Grupetto's BLE bridge to notify paired watches when a ride starts, pauses, or ends. -->
@@ -103,6 +105,8 @@
         <!-- The service that reads the original Bike's board, and the one that may hold it. -->
         <package android:name="com.peloton.service.SensorData" />
         <package android:name="com.onepeloton.affernetservice" />
+        <!-- Peloton's workout service: its numbers are the fallback on a regular Bike with the newer tablet. -->
+        <package android:name="com.onepeloton.workoutservices.app" />
     </queries>
 
     <application

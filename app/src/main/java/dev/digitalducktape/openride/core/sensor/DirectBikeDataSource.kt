@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,7 +32,8 @@ import kotlinx.coroutines.runInterruptible
  * explains there how the two share a tablet: the board should have one reader at a time.
  *
  * The original Bike is read through Peloton's `SensorData` service ([SensorDataLink]), the Bike+
- * over USB ([BikePlusUsbLink]). Both only ever ask for readings.
+ * over USB ([BikePlusUsbLink]). Both only ever ask for readings. A regular Bike with Peloton's
+ * newer tablet falls back to the numbers Peloton's workout service publishes ([WorkoutMetricsLink]).
  *
  * While this holds the board, Peloton's own app can't read it. So it lets go whenever [wanted]
  * is false (OpenRide in the background with no ride recording) and takes it up again after.
@@ -173,8 +175,21 @@ class DirectBikeDataSource internal constructor(
             return when {
                 usb != null && bikePlus != null -> BikePlusUsbLink(context, usb, bikePlus, mayAsk)
                 SensorDataLink.isOriginalBike(Build.MODEL) -> SensorDataLink(context)
+                isOriginalBikeOnNewTablet(context) ->
+                    FallbackLink(SensorDataLink(context), WorkoutMetricsLink(context))
                 else -> null
             }
+        }
+
+        /** Only when USB could be checked and has no Bike+ board on it. */
+        fun isOriginalBikeOnNewTablet(context: Context): Boolean {
+            val usb = context.getSystemService(UsbManager::class.java) ?: return false
+            return BikePlusUsbLink.find(usb) == null && SensorDataLink.isOriginalBikeOnNewTablet(
+                model = Build.MODEL,
+                device = Build.DEVICE,
+                platform = { Settings.Global.getString(context.contentResolver, "peloton_platform") },
+                readsBikes = { SensorDataLink.readsBikes(context) },
+            )
         }
 
         /**
