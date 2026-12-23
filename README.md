@@ -58,7 +58,7 @@ Your numbers and the buttons sit around the video and never cover it. The screen
 
 ### Use other apps while you ride
 
-Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. Turn it on with **Settings → Display OpenRide in other apps**.
+Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. OpenRide asks once if you want this. You can change it later with **Settings → Display OpenRide in other apps**.
 
 <p align="center">
   <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />

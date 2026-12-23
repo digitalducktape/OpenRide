@@ -4,7 +4,7 @@ What changed in each OpenRide release, newest first. The APKs are on the [Releas
 
 ## 1.6.0 (in testing)
 
-Not released yet. The second [release candidate](https://github.com/digitalducktape/openride/releases/tag/v1.6.0-rc.2) is being tested on the Bike and Bike+. Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
+Not released yet. [Release candidates](https://github.com/digitalducktape/openride/releases) are being tested on the Bike and Bike+. Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
 
 ### Added
 
@@ -16,6 +16,8 @@ Not released yet. The second [release candidate](https://github.com/digitalduckt
 - Heart rate from a watch paired through [Grupetto](https://github.com/doudar/grupetto). A paired strap takes priority. ([#114](https://github.com/digitalducktape/openride/pull/114))
 - OpenRide can tell Grupetto 0.0.81 or newer when a ride starts, pauses or ends, so a paired watch can follow along. Android asks for permission once. ([#120](https://github.com/digitalducktape/openride/pull/120))
 
+- OpenRide asks once if you want your numbers over other apps, so you no longer have to find the switch in **Settings** first. The switch is still there. ([#124](https://github.com/digitalducktape/openride/issues/124))
+
 ### Changed
 
 - In a class, your numbers and the buttons sit around the video and no longer cover it. ([#113](https://github.com/digitalducktape/openride/pull/113))
@@ -26,6 +28,7 @@ Not released yet. The second [release candidate](https://github.com/digitalduckt
 - OpenRide can read the sensors through Grupetto when both are installed, so they don't compete for the bike's USB connection. ([#111](https://github.com/digitalducktape/openride/pull/111))
 - **Hide class captions** also catches captions that load late, at the start of a class. ([#112](https://github.com/digitalducktape/openride/pull/112))
 - On a Bike+ with Grupetto or AfferFree installed, resistance and output could drop to 0 when the apps competed for the bike's USB connection. OpenRide now has permission to share their connection and backs off when another app is using it. If Android refuses, a notice says how to fix it. ([#123](https://github.com/digitalducktape/openride/pull/123))
+- Automatic backups no longer pile up, or stop altogether, after OpenRide is reinstalled. ([#126](https://github.com/digitalducktape/openride/pull/126))
 - The first tap after starting a ride is no longer lost.
 - **Settings** fits on one screen again, with no scrolling.
 - The keyboard no longer covers the field you're typing in on **Edit profile**.
