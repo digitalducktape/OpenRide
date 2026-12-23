@@ -77,7 +77,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * was restarted. While our binding keeps the one service alive it doesn't probe again, and an
  * Affernet with no callback registered leaves the port alone, so the reader works next to it.
  * Only if the reader gets nothing that way within [READER_TRIAL_MS] is the binding closed and
- * Affernet asked to stop, in case that firmware does hold the port.
+ * Affernet asked to stop, in case that firmware does hold the port. Never on a regular Bike with
+ * the newer tablet: Peloton's workout service gets its numbers from Affernet, and they may be the
+ * only ones there are ([WorkoutMetricsLink]).
  *
  * ## Both answering
  *
@@ -123,7 +125,8 @@ class AffernetBikeDataSource(
     private val telemetry: Telemetry = NoOpTelemetry,
     private val afferFree: BoundBikeDataSource? = null,
     private val direct: BoundBikeDataSource? = null,
-    private val stopAffernet: () -> Unit = {},
+    /** Null where Affernet must be left running: it feeds the reader's own fallback. */
+    private val stopAffernet: (() -> Unit)? = {},
 ) : BikeDataSource {
 
     /**
@@ -142,7 +145,11 @@ class AffernetBikeDataSource(
         telemetry = telemetry,
         afferFree = AfferFreeBikeDataSource(context),
         direct = DirectBikeDataSource(context, scope, boardWanted),
-        stopAffernet = { DirectBikeDataSource.stopAffernet(context) },
+        stopAffernet = if (DirectBikeDataSource.isOriginalBikeOnNewTablet(context)) {
+            null
+        } else {
+            { DirectBikeDataSource.stopAffernet(context) }
+        },
     )
 
     private val affernetPaths = listOf(PATH_V1 to v1, PATH_BIKE to bikeInterface)
@@ -279,7 +286,7 @@ class AffernetBikeDataSource(
             if (waitForAffernetProbe) {
                 delay(READER_TRIAL_MS)
                 if (directYielded.get()) return@launch
-                if (direct.framesReceived == 0L && activePath == null) {
+                if (stopAffernet != null && direct.framesReceived == 0L && activePath == null) {
                     Log.w(TAG, "no reading next to Affernet; closing the bindings and asking it to stop")
                     affernetPaths.forEach { (_, source) -> source.stop() }
                     stopAffernet()

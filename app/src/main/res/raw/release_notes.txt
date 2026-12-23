@@ -15,6 +15,9 @@ OpenRide can read heart rate from a watch paired through Grupetto, and can tell 
 Numbers over other apps
 OpenRide now asks once if you want your ride numbers over other apps. The switch stays in Settings.
 
+Regular Bike with the newer tablet (new, please test)
+OpenRide can now use the numbers Peloton's own workout service sends out. We don't have this tablet, so tell us on GitHub if it works for you. If your numbers don't show, start a ride in Peloton's app, then come back to OpenRide.
+
 Fixes
 * Hide class captions now works from the start of a class.
 * The first tap after starting a ride is no longer lost.

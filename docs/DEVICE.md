@@ -20,6 +20,14 @@ from a unit we have tested ourselves. On that tablet the sensor service refuses 
 `IBikeInterface` streams live cadence, power and resistance; OpenRide's interface fallback picks
 that up with no device-specific code (see "Board arbitration" in `docs/SENSOR_PROTOCOL.md`).
 
+**The same tablet also comes on a regular Bike** (manual resistance knob, sensor cable in the 3.5 mm
+socket), and nothing in the model name tells the two apart. Peloton's own setting does:
+`adb shell settings get global peloton_platform` says `v1` on a regular Bike. A rider's report
+([doudar/grupetto#148](https://github.com/doudar/grupetto/issues/148), December 2026, build
+`TA.260520.I`, AffernetService 3.6.2) shows no TITAN board and no `SensorData` service on it. OpenRide
+then listens to Peloton's workout service instead (see "Regular Bike with the newer tablet" in
+`docs/SENSOR_PROTOCOL.md`). We don't have this tablet, so that has not been tried on one.
+
 **Known caveat on the `g700` (reported, not fixed):** a few minutes after boot the stock Peloton
 app draws a full-screen overlay (for example a "subscription cancelled" banner) over the home
 screen, even with OpenRide set as home. It is a system overlay window, not a launcher, so

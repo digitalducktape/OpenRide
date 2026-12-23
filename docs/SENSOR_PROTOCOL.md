@@ -176,6 +176,24 @@ The path also goes out in the opt-in `bike_sensor` telemetry event (`iv1_interfa
 diagnostic. The debug-only `SensorFaultReceiver` simulates silence and dropouts on the mock
 build only; the fallback itself is covered by the unit tests above.
 
+### Regular Bike with the newer tablet
+
+Applies only when the model or device is a `g700` or `PLTN-ATR`, no TITAN board is on USB, and the
+global setting `peloton_platform` is `v1` (or is blank while `SensorData` offers to read a bike).
+After Affernet has turned OpenRide away, the built-in reader tries `SensorData` first. If that is
+missing or stops answering, it subscribes to the numbers Peloton's workout service publishes:
+
+| | |
+|---|---|
+| **Package / action** | `com.onepeloton.workoutservices.app` / `com.onepeloton.workoutservices.metrics.IMetricsServiceInterface` |
+| **Permission** | `com.onepeloton.permission.METRICS_SERVICE` (protection level normal) |
+| **Calls** | 3 registers a callback, 4 removes it. OpenRide makes no others |
+| **Callback** | `IMetricsServiceCallback`, transaction 1: a `Bundle` whose `metrics_bike_map` holds `power`, `cadence` and `resistance`, each with a `current` value |
+
+Events of another `metrics_callback_type_name` (such as `HEART_RATE_ZONE`) are ignored, and so is a
+reading with a missing or impossible number. Affernet is never asked to stop on these tablets,
+because the workout service gets its numbers from it. The approach is AfferFree 0.3.3's.
+
 ## `BikeData` payload layout
 
 The Parcelable is large; only the first fields matter to OpenRide and they sit at the very front

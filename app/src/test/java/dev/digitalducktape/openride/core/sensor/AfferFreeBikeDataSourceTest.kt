@@ -9,6 +9,7 @@ import org.afferfree.client.IAfferFree
 import org.afferfree.client.IMetricsListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -107,6 +108,17 @@ class AfferFreeBikeDataSourceTest {
             "SensorData sample older than 1000ms must be rejected",
             AfferFreeBikeDataSource.decodeAfferFreeSample(sample, nowElapsedRealtimeMs = 11_100L),
         )
+    }
+
+    @Test
+    fun `accepts workout metrics up to 2500ms old, as AfferFree 0_3_3 does`() {
+        val sample = bikeSample(
+            machine = AfferFreeBikeDataSource.MACHINE_BIKE,
+            source = AfferFreeBikeDataSource.SOURCE_METRICS_SERVICE,
+            receivedMs = 10_000L,
+        )
+        assertNotNull(AfferFreeBikeDataSource.decodeAfferFreeSample(sample, nowElapsedRealtimeMs = 12_400L))
+        assertNull(AfferFreeBikeDataSource.decodeAfferFreeSample(sample, nowElapsedRealtimeMs = 12_600L))
     }
 
     @Test

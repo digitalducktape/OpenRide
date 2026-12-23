@@ -136,10 +136,17 @@ a ride running, and Peloton's own app can use it again.
 This reader is new. It has shown live numbers on an original Bike (`PLTN-RB1VQ`, Android 11) with the
 update itself (3.6.2). That bike showed none at first, and neither did Peloton's own sensor service,
 until the tablet was restarted. On a Bike+ it lost readings while Grupetto was also reading the
-bike, so OpenRide now shares Grupetto's or AfferFree's connection when one of them is running. It has
-not been confirmed on a Bike+ on its own yet. It only reads: OpenRide has no way to move the Bike+
+bike, so OpenRide now shares Grupetto's or AfferFree's connection when one of them is running. A
+tester has since ridden a Bike+ with 1.6 both ways, with Grupetto and with neither app, and the numbers
+stayed steady. It only reads: OpenRide has no way to move the Bike+
 resistance motor. It is based on [AfferFree](https://github.com/doudar/AfferFree), an independent
 open-source app that does the same job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
+
+**Regular Bike with the newer tablet** (`g700`, Android 13): OpenRide uses the numbers Peloton's own
+workout service publishes. We don't have that tablet, so please
+[tell us](https://github.com/digitalducktape/openride/issues) how it goes. If the numbers don't show,
+start a ride in Peloton's own app, then go back to OpenRide. If that doesn't help, install Grupetto
+0.0.84 or newer, then install OpenRide again over itself.
 
 **If you add AfferFree or Grupetto after OpenRide**, install OpenRide again over itself (don't
 uninstall it). Android only lets OpenRide share the sensors with an app that was there when

@@ -404,10 +404,12 @@ class AfferFreeBikeDataSource(
         const val MACHINE_BIKE = "bike"
         const val MACHINE_BIKE_PLUS = "bike_plus"
         const val SOURCE_SENSOR_DATA = "sensor_data"
+        const val SOURCE_METRICS_SERVICE = "metrics_service"
 
-        /** Matches AfferFree.MAX_AGE_MS / AfferFree.SENSOR_DATA_MAX_AGE_MS (v0.3.0). */
+        /** Match AfferFree.maxAgeMs (v0.3.3); workout metrics arrive about once a second. */
         const val USB_MAX_AGE_MS = 500L
         const val SENSOR_DATA_MAX_AGE_MS = 1_000L
+        const val METRICS_MAX_AGE_MS = 2_500L
 
         /**
          * Decodes a fresh bike sample from an AfferFree `Bundle`, or returns `null` if the bundle
@@ -417,10 +419,10 @@ class AfferFreeBikeDataSource(
             if (sample == null || !sample.containsKey(KEY_RECEIVED_MS)) return null
 
             val ageMs = nowElapsedRealtimeMs - sample.getLong(KEY_RECEIVED_MS)
-            val maxAgeMs = if (sample.getString(KEY_SOURCE) == SOURCE_SENSOR_DATA) {
-                SENSOR_DATA_MAX_AGE_MS
-            } else {
-                USB_MAX_AGE_MS
+            val maxAgeMs = when (sample.getString(KEY_SOURCE)) {
+                SOURCE_SENSOR_DATA -> SENSOR_DATA_MAX_AGE_MS
+                SOURCE_METRICS_SERVICE -> METRICS_MAX_AGE_MS
+                else -> USB_MAX_AGE_MS
             }
             if (ageMs < 0L || ageMs > maxAgeMs) return null
 
