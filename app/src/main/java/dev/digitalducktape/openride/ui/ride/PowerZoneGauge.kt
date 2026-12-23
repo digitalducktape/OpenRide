@@ -187,10 +187,12 @@ fun PowerZoneGauge(
         val count = PowerZone.entries.size
         val gapPx = gap.toPx()
         val trackWidth = size.width.coerceAtLeast(1f)
+        val backed = trackBackground.alpha > 0f
+        val trackInset = if (backed) ZoneGaugeTrackPadding.toPx() else 0f
         val totalGap = gapPx * (count - 1)
-        val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
+        val segWidth = ((trackWidth - 2 * trackInset - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
-        val baselineY = size.height - 2.dp.toPx()
+        val baselineY = size.height - if (backed) trackInset else 2.dp.toPx()
         val cornerPx = 2.dp.toPx()
         val z7Start = (count - 1).toFloat() / count.toFloat()
         val z7Ramp = if (hasLiveSignal) ((animatedPos - z7Start) / (1f - z7Start)).coerceIn(0f, 1f) else 0f
@@ -202,19 +204,19 @@ fun PowerZoneGauge(
             PowerMatchStage.Blaze -> baseBarHeight + 4.5.dp.toPx()
         }
 
-        if (trackBackground.alpha > 0f) {
-            // Keep the spectrum readable over bright or moving video without tinting its colours.
-            val trackTop = baselineY - baseBarHeight - 6.dp.toPx()
-            drawRoundRect(
+        if (backed) {
+            drawZoneGaugeTrack(
                 color = trackBackground,
-                topLeft = Offset(0f, trackTop),
-                size = Size(trackWidth, size.height - trackTop),
-                cornerRadius = CornerRadius(3.dp.toPx()),
+                trackWidth = trackWidth,
+                baselineY = baselineY,
+                segmentHeight = baseBarHeight,
+                lastSegmentHeight = z7Height,
+                lastSegmentLeft = trackInset + (count - 1) * (segWidth + gapPx),
             )
         }
 
         for (i in 0 until count) {
-            val left = i * (segWidth + gapPx)
+            val left = trackInset + i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
             val isZ7Seg = i == count - 1
             val segHeight = if (isZ7Seg && (effectiveStage != PowerMatchStage.Normal || z7Ramp > 0f)) {
@@ -245,14 +247,15 @@ fun PowerZoneGauge(
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
             val outlinePx = 1.dp.toPx()
             val markerW = 3.dp.toPx()
-            val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val minX = if (showMatchstick) {
-                (count - 1) * (segWidth + gapPx) + 3.5.dp.toPx()
+            val rawX = trackInset + segIdx * (segWidth + gapPx) + localFrac * segWidth
+            val peakInset = minOf(3.5.dp.toPx(), segWidth / 2f)
+            val rightInset = if (showMatchstick) peakInset else markerW / 2f + outlinePx
+            val minX = trackInset + if (showMatchstick) {
+                (count - 1) * (segWidth + gapPx) + peakInset
             } else {
-                markerW / 2f + outlinePx
+                rightInset
             }
-            val rightInset = if (showMatchstick) 3.5.dp.toPx() else (markerW / 2f + outlinePx)
-            val maxX = (trackWidth - rightInset).coerceAtLeast(minX)
+            val maxX = (trackWidth - trackInset - rightInset).coerceAtLeast(minX)
             val centerX = rawX.coerceIn(minX, maxX)
 
             if (showMatchstick) {

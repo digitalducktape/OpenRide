@@ -336,13 +336,17 @@ private fun Expanded(
 
             Spacer(Modifier.height(OrSpacing.md))
             // Equal-size live readings, including HR when a strap is paired or streaming.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+            ) {
                 FloatingMetricsLabels.primary(ride).forEach { metric ->
                     MetricStat(
                         metric = metric,
                         ride = ride,
                         valueStyle = PrimaryValue,
-                        modifier = Modifier.weight(1f).padding(end = OrSpacing.sm),
+                        modifier = Modifier.weight(1f),
                         swatch = graphSwatch(metric.id, ride),
                     )
                 }
@@ -523,8 +527,8 @@ private fun Stat(
     minimumValue: String? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier) {
-        Box {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center) {
             if (minimumValue != null) {
                 StatValue(minimumValue, unit, valueStyle, valueColor, Modifier.spaceOnly())
             }
@@ -537,7 +541,10 @@ private fun Stat(
             }
             Text(label, style = Label.onCard(), color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        footer?.invoke()
+        if (footer != null) {
+            Spacer(Modifier.height(OrSpacing.xs))
+            footer()
+        }
     }
 }
 
