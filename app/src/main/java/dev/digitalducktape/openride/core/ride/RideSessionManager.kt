@@ -5,6 +5,8 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.sensor.BikeDataSource
+import dev.digitalducktape.openride.core.sensor.BikeMetrics
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
@@ -20,7 +22,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +51,7 @@ private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow(
  * series via [RideRepository] in one transaction, then transitions to
  * [RideSessionState.Finished].
  *
- * @param scope coroutine scope the 1 Hz ticker runs on. Pass a `TestScope`'s
+ * @param scope coroutine scope the 1 Hz ticker and persistence run on. Pass a `TestScope`'s
  *   `backgroundScope` in tests to drive the simulation with virtual time.
  * @param heartRateBpm live bpm from whichever strap is currently paired (PRD P1-4, T17) —
  *   sampled into each [RideSample.heartRateBpm] alongside cadence/resistance/power. Defaults
@@ -147,7 +152,10 @@ class RideSessionManager(
     // Freewheel tracking for the current Active stretch (reset on every entry into Active).
     private var zeroCadenceStreak: Int = 0
     private var hasPedaledThisStretch: Boolean = false
-    private val sampleBufferLock = Any()
+    // Serializes session transitions with a complete recording tick and stop admission.
+    private val sessionLock = Any()
+    private var saveInFlight: Deferred<Ride>? = null
+    private val isSaving: Boolean get() = saveInFlight?.isCompleted == false
     private val sampleBuffer = mutableListOf<RideSample>()
 
     private var sumCadence: Long = 0
@@ -172,7 +180,7 @@ class RideSessionManager(
         gamePlan: String? = null,
         entry: RideEntry,
         route: Boolean,
-    ): Boolean {
+    ): Boolean = synchronized(sessionLock) {
         if (_state.value != RideSessionState.Idle) return false
 
         this.profileId = profileId
@@ -185,10 +193,8 @@ class RideSessionManager(
         } else {
             candidateRideId
         }
-        synchronized(sampleBufferLock) {
-            sampleBuffer.clear()
-            _recentSamples.value = emptyList()
-        }
+        sampleBuffer.clear()
+        _recentSamples.value = emptyList()
         sumCadence = 0
         sumPower = 0
         sumResistance = 0
@@ -224,7 +230,7 @@ class RideSessionManager(
      * Every ride starts with it on.
      */
     var autoPauseAllowed: Boolean = true
-        set(value) {
+        set(value) = synchronized(sessionLock) {
             if (field == value) return
             field = value
             if (!value) {
@@ -244,7 +250,8 @@ class RideSessionManager(
      * visit starts its ride with its first plan's id and switches to `visit` once it plays a
      * second plan. No-op unless [RideSessionState.Active] or [RideSessionState.Paused].
      */
-    fun setGamePlan(gamePlan: String?) {
+    fun setGamePlan(gamePlan: String?) = synchronized(sessionLock) {
+        if (isSaving) return
         val current = _state.value
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
         this.gamePlan = gamePlan
@@ -255,7 +262,7 @@ class RideSessionManager(
      * [RideSessionState.Idle] — a goal is a pre-ride decision, not something that changes
      * mid-ride — so this is a no-op once [start] has moved past Idle.
      */
-    fun setGoal(goal: RideGoal) {
+    fun setGoal(goal: RideGoal) = synchronized(sessionLock) {
         if (_state.value != RideSessionState.Idle) return
         _goal.value = goal
     }
@@ -267,7 +274,8 @@ class RideSessionManager(
      * can be pressed while freewheeling, #35); otherwise it is a no-op unless
      * [RideSessionState.Active].
      */
-    fun pause() {
+    fun pause() = synchronized(sessionLock) {
+        if (isSaving) return
         if (_state.value == RideSessionState.Paused && _autoPaused.value) {
             resumeWatcherJob?.cancel()
             resumeWatcherJob = null
@@ -290,7 +298,8 @@ class RideSessionManager(
      * auto-pause). No-op unless [RideSessionState.Paused]. Cancels any freewheel resume-watcher
      * and starts the current Active stretch's freewheel tracking fresh.
      */
-    fun resume() {
+    fun resume() = synchronized(sessionLock) {
+        if (isSaving) return
         if (_state.value != RideSessionState.Paused) return
 
         val wasAutoPaused = _autoPaused.value
@@ -308,25 +317,34 @@ class RideSessionManager(
 
     /**
      * Stops the ride, computes final aggregates, and persists the ride + samples in one
-     * transaction (via [RideRepository.saveRide]). Returns the persisted [Ride], or `null`
-     * if called outside [RideSessionState.Active]/[RideSessionState.Paused].
+     * transaction (via [RideRepository.saveRide]). Concurrent calls await the same save,
+     * owned by [scope]. Returns the persisted [Ride], or `null` if no ride is running or saving.
      */
     suspend fun stop(): Ride? {
-        val current = _state.value
-        if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return null
+        val save = synchronized(sessionLock) {
+            saveInFlight?.takeUnless { it.isCompleted }?.let { return@synchronized it }
+            val current = _state.value
+            if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return null
 
-        tickerJob?.cancel()
-        tickerJob = null
-        resumeWatcherJob?.cancel()
-        resumeWatcherJob = null
-        _autoPaused.value = false
-        _isRideActive.value = false
+            // Publish the shared save before any caller can start it.
+            val pending = scope.async(start = CoroutineStart.LAZY) { saveRide() }
+            saveInFlight = pending
+            tickerJob?.cancel()
+            tickerJob = null
+            resumeWatcherJob?.cancel()
+            resumeWatcherJob = null
+            _autoPaused.value = false
+            _isRideActive.value = false
+            pending
+        }
+        save.start()
+        return save.await()
+    }
 
+    private suspend fun saveRide(): Ride {
+        val savedSamples = synchronized(sessionLock) { sampleBuffer.toList() }
         val aggregates = _liveAggregates.value
-        val savedSamples = synchronized(sampleBufferLock) { sampleBuffer.toList() }
-        // Each sample represents one second, so power (watts = joules/sec) summed across
-        // samples is total joules; /1000 converts to kilojoules.
-        val outputKj = savedSamples.sumOf { it.power } / 1000.0
+        val outputKj = aggregates.outputKj
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
         // human mechanical efficiency without needing rider weight for this formula).
         val calories = (outputKj * KCAL_PER_KJ).roundToInt()
@@ -367,9 +385,11 @@ class RideSessionManager(
                 Log.w(TAG, "Couldn't queue the ride webhook: ${e.javaClass.simpleName}")
             }
         }
-        _state.value = RideSessionState.Finished(savedRide)
-        emitLifecycle(RideLifecycleSignal.FINISHED)
-        reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
+        synchronized(sessionLock) {
+            _state.value = RideSessionState.Finished(savedRide)
+            emitLifecycle(RideLifecycleSignal.FINISHED)
+            reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
+        }
         return savedRide
     }
 
@@ -378,7 +398,8 @@ class RideSessionManager(
      * mini-games (#35) for sessions too short or empty to belong in History. No-op unless
      * [RideSessionState.Active]/[RideSessionState.Paused]. [reason] only feeds `ride_end` telemetry.
      */
-    fun discard(reason: DiscardReason) {
+    fun discard(reason: DiscardReason) = synchronized(sessionLock) {
+        if (isSaving) return
         val current = _state.value
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
 
@@ -394,10 +415,8 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
-        synchronized(sampleBufferLock) {
-            _recentSamples.value = emptyList()
-            sampleBuffer.clear()
-        }
+        _recentSamples.value = emptyList()
+        sampleBuffer.clear()
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
         emitLifecycle(RideLifecycleSignal.DISCARDED)
@@ -430,9 +449,10 @@ class RideSessionManager(
     }
 
     /** Returns to [RideSessionState.Idle], ready for another ride. No-op unless [RideSessionState.Finished]. */
-    fun reset() {
+    fun reset() = synchronized(sessionLock) {
         if (_state.value !is RideSessionState.Finished) return
 
+        saveInFlight = null
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
         _autoPaused.value = false
@@ -440,10 +460,8 @@ class RideSessionManager(
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
-        synchronized(sampleBufferLock) {
-            _recentSamples.value = emptyList()
-            sampleBuffer.clear()
-        }
+        _recentSamples.value = emptyList()
+        sampleBuffer.clear()
         _goal.value = RideGoal.None
         _state.value = RideSessionState.Idle
     }
@@ -453,14 +471,18 @@ class RideSessionManager(
             while (isActive) {
                 delay(TICK_INTERVAL_MS)
 
-                val metrics = bikeDataSource.metrics.value
-                // Before the elapsed tick, so a screen that wakes on elapsedSec reads this second's distance.
-                _distanceMiles.value += metrics.speedMph / SECONDS_PER_HOUR
-
-                val newElapsed = _elapsedSec.value + 1
-                _elapsedSec.value = newElapsed
-                val n = synchronized(sampleBufferLock) {
+                synchronized(sessionLock) {
                     if (!isActive) return@launch
+                    val metrics = if (bikeDataSource.connectionState.value == ConnectionState.Connected) {
+                        bikeDataSource.metrics.value
+                    } else {
+                        BikeMetrics.ZERO
+                    }
+                    // Before the elapsed tick, so a screen that wakes on elapsedSec reads this second's distance.
+                    _distanceMiles.value += metrics.speedMph / SECONDS_PER_HOUR
+
+                    val newElapsed = _elapsedSec.value + 1
+                    _elapsedSec.value = newElapsed
                     sampleBuffer.add(
                         RideSample(
                             rideId = 0L, // resolved to the real generated id by RideRepository.saveRide
@@ -473,35 +495,37 @@ class RideSessionManager(
                     )
                     val windowStart = (sampleBuffer.size - RECENT_SAMPLE_WINDOW_SEC).coerceAtLeast(0)
                     _recentSamples.value = sampleBuffer.subList(windowStart, sampleBuffer.size).toList()
-                    sampleBuffer.size
-                }
+                    val n = sampleBuffer.size
 
-                sumCadence += metrics.cadenceRpm
-                sumPower += metrics.powerWatts
-                sumResistance += metrics.resistancePercent
-                maxCadenceSeen = max(maxCadenceSeen, metrics.cadenceRpm)
-                maxPowerSeen = max(maxPowerSeen, metrics.powerWatts)
+                    sumCadence += metrics.cadenceRpm
+                    sumPower += metrics.powerWatts
+                    sumResistance += metrics.resistancePercent
+                    maxCadenceSeen = max(maxCadenceSeen, metrics.cadenceRpm)
+                    maxPowerSeen = max(maxPowerSeen, metrics.powerWatts)
 
-                _liveAggregates.value = LiveAggregates(
-                    avgCadence = (sumCadence / n).toInt(),
-                    maxCadence = maxCadenceSeen,
-                    avgPower = (sumPower / n).toInt(),
-                    maxPower = maxPowerSeen,
-                    avgResistance = (sumResistance / n).toInt(),
-                )
+                    _liveAggregates.value = LiveAggregates(
+                        avgCadence = (sumCadence / n).toInt(),
+                        maxCadence = maxCadenceSeen,
+                        avgPower = (sumPower / n).toInt(),
+                        maxPower = maxPowerSeen,
+                        avgResistance = (sumResistance / n).toInt(),
+                        // Each 1 Hz power sample represents one second of energy.
+                        outputKj = sumPower / 1000.0,
+                    )
 
-                // Freewheel detection (PRD #20/T20): once the rider has actually pedaled this
-                // stretch, a run of zero-cadence seconds past the threshold auto-pauses.
-                if (!autoPauseAllowed) {
-                    // Setting up a game: sitting still is expected, and doesn't count later.
-                } else if (metrics.cadenceRpm > 0) {
-                    hasPedaledThisStretch = true
-                    zeroCadenceStreak = 0
-                } else if (hasPedaledThisStretch) {
-                    zeroCadenceStreak++
-                    if (autoPauseThresholdSec > 0 && autoPauseEnabled() && zeroCadenceStreak >= autoPauseThresholdSec) {
-                        autoPause()
-                        return@launch
+                    // Freewheel detection (PRD #20/T20): once the rider has actually pedaled this
+                    // stretch, a run of zero-cadence seconds past the threshold auto-pauses.
+                    if (!autoPauseAllowed) {
+                        // Setting up a game: sitting still is expected, and doesn't count later.
+                    } else if (metrics.cadenceRpm > 0) {
+                        hasPedaledThisStretch = true
+                        zeroCadenceStreak = 0
+                    } else if (hasPedaledThisStretch) {
+                        zeroCadenceStreak++
+                        if (autoPauseThresholdSec > 0 && autoPauseEnabled() && zeroCadenceStreak >= autoPauseThresholdSec) {
+                            autoPause()
+                            return@launch
+                        }
                     }
                 }
             }
@@ -532,15 +556,19 @@ class RideSessionManager(
         resumeWatcherJob = scope.launch {
             while (isActive) {
                 delay(TICK_INTERVAL_MS)
-                if (_state.value != RideSessionState.Paused || !_autoPaused.value) return@launch
-                if (bikeDataSource.metrics.value.cadenceRpm > 0) {
-                    resumeWatcherJob = null
-                    _autoPaused.value = false
-                    resetFreewheelTracking()
-                    _state.value = RideSessionState.Active
-                    _isRideActive.value = true
-                    startTicker()
-                    return@launch
+                synchronized(sessionLock) {
+                    if (!isActive || _state.value != RideSessionState.Paused || !_autoPaused.value) return@launch
+                    if (bikeDataSource.connectionState.value == ConnectionState.Connected &&
+                        bikeDataSource.metrics.value.cadenceRpm > 0
+                    ) {
+                        resumeWatcherJob = null
+                        _autoPaused.value = false
+                        resetFreewheelTracking()
+                        _state.value = RideSessionState.Active
+                        _isRideActive.value = true
+                        startTicker()
+                        return@launch
+                    }
                 }
             }
         }

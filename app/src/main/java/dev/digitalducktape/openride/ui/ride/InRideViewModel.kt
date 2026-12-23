@@ -93,13 +93,8 @@ data class InRideUiState(
     /** Whether the paired strap is actually live right now (vs. paired but not yet connected). */
     val heartRateConnected: Boolean get() = heartRateConnectionState == ConnectionState.Connected
 
-    /**
-     * Live running output in kilojoules. `avgPower * elapsedSec` reconstructs the summed
-     * joules exactly (avgPower is already `sum / elapsedSec`), matching
-     * [RideSessionManager.stop]'s own `outputKj` math without needing a second running sum
-     * threaded through the manager.
-     */
-    val liveOutputKj: Double get() = aggregates.avgPower * elapsedSec / 1000.0
+    /** Live running output in kilojoules, from the same accumulated energy used by [RideSessionManager.stop]. */
+    val liveOutputKj: Double get() = aggregates.outputKj
 
     /** The live power zone (PRD P1-3), or `null` while sensors are down or FTP is unset. */
     val currentZone: PowerZone? get() = if (sensorsAvailable) PowerZone.forPower(metrics.powerWatts, ftp) else null

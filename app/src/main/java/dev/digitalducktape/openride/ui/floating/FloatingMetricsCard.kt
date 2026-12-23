@@ -758,7 +758,7 @@ private fun FloatingMetricsCardPreview() {
         elapsedSec = 754,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 42, powerWatts = 186, speedMph = 19.4),
-        aggregates = LiveAggregates(avgCadence = 84, maxCadence = 102, avgPower = 161, maxPower = 244, avgResistance = 39),
+        aggregates = LiveAggregates(avgCadence = 84, maxCadence = 102, avgPower = 161, maxPower = 244, avgResistance = 39, outputKj = 121.394),
         distanceMiles = 3.92,
         ftp = 210,
         heartRatePaired = true,
