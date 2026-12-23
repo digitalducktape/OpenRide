@@ -1,25 +1,16 @@
-OpenRide 1.6: Heart rate zones, a roomier class screen, and a live effort graph on every ride.
+OpenRide 1.6 adds heart rate zones and a live graph of your ride, and your numbers no longer cover the class video.
 
-Heart rate zones
-Add your birth year or max heart rate under Settings, Edit profile, and your heart rate shows its zone on the ride screens and the floating card. The ride summary adds your time in each zone.
+• See your heart rate zone while you ride. Put your birth year or max heart rate in Settings, Edit profile. The summary shows how long you spent in each zone.
+• In a class, your numbers sit in a bar under the video. You can also see how much time is left, and in fullscreen your music controls are beside the picture.
+• Just Ride has the same bar. Tap cadence, output, resistance or heart rate and it graphs the last two and a half minutes.
+• Set an FTP and you'll get a power zone gauge too.
+• Grupetto and OpenRide can now read the bike at the same time. OpenRide can also show heart rate from a watch paired through Grupetto.
+• OpenRide asks once if you want your numbers over other apps. You can change your mind later in Settings.
+• Backups no longer pile up after a reinstall.
+• On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
 
-A clearer class screen
-Your numbers now sit in a bar below the video, so they no longer cover it. The screen also shows the time left in the class, and in fullscreen you can control your music beside the video.
+Got a regular Bike with Peloton's newer tablet (Android 13)? OpenRide should now get its numbers, but none of us has one to try. Please open an issue on GitHub and tell us either way. If you see nothing, start a ride in Peloton's app and come back.
 
-Effort graph and power zones
-Classes and Just Ride share the same bar. It graphs your last two and a half minutes: tap cadence, output, resistance or heart rate to choose what it shows. With an FTP set, a gauge shows your power zone.
+Think you might go back to 1.5? Tap Settings, Back up before you update. 1.5 can't open your rides once 1.6 has upgraded them.
 
-Grupetto and Apple Watch
-OpenRide can read heart rate from a watch paired through Grupetto, and can tell Grupetto when a ride starts, pauses or ends.
-
-Numbers over other apps
-OpenRide now asks once if you want your ride numbers over other apps. The switch stays in Settings.
-
-Fixes
-* Hide class captions now works from the start of a class.
-* The first tap after starting a ride is no longer lost.
-* Settings fits on one screen again, with no scrolling.
-* Automatic backups no longer pile up or stop working after OpenRide is reinstalled.
-* On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
-
-Thanks to jimbasilio, who built most of this release.
+jimbasilio built most of this release and rode the test builds on a Bike+. Thank you!

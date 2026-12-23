@@ -614,6 +614,24 @@ class AffernetBikeDataSourceTest {
     }
 
     @Test
+    fun `where affernet feeds the reader's fallback it is never closed or stopped (g700)`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val direct = FakeSource()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, direct = direct, stopAffernet = null)
+        source.start()
+        v1.turnAway()
+        bike.deny("null binding")
+        advanceTimeBy(120_000)
+        assertEquals(1, direct.startCount)
+        assertEquals("the refused binding keeps affernet running", 0, v1.stopCount)
+
+        direct.push(gen2Frame)
+        advanceTimeBy(300)
+        assertEquals("direct", source.activePath)
+    }
+
+    @Test
     fun `one interface refused by the board and the other turned away still counts (g700)`() = runTest {
         val v1 = FakeSource()
         val bike = FakeSource()

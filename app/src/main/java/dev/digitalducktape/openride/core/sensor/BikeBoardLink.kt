@@ -190,6 +190,29 @@ internal class SensorDataLink(private val context: Context) : BikeBoardLink, Ser
 
         fun isOriginalBike(model: String?): Boolean = model != null && ORIGINAL_BIKE.matches(model)
 
+        /**
+         * Whether this is one of the newer tablets (G700, PLTN-ATR) on a regular Bike. Peloton puts
+         * the same tablets on the Bike+ and other machines, so [platform], Peloton's own setting,
+         * has to say "v1", or say nothing while the tablet's `SensorData` offers to read a bike.
+         */
+        fun isOriginalBikeOnNewTablet(
+            model: String?,
+            device: String?,
+            platform: () -> String?,
+            readsBikes: () -> Boolean,
+        ): Boolean {
+            val newTablet = listOfNotNull(model, device).any {
+                it.contains("G700", ignoreCase = true) || it.startsWith("PLTN-ATR", ignoreCase = true)
+            }
+            if (!newTablet) return false
+            val name = platform()?.trim().orEmpty()
+            return if (name.isEmpty()) readsBikes() else name.equals("v1", ignoreCase = true)
+        }
+
+        /** Whether the stock service on this tablet says it reads a bike's board. */
+        fun readsBikes(context: Context): Boolean =
+            context.packageManager.resolveService(intent().setComponent(null).setPackage(SERVICE_PACKAGE), 0) != null
+
         fun intent(): Intent = Intent("android.intent.action.peloton.SensorData")
             .addCategory("com.peloton.sensor.category.BIKE")
             .setComponent(ComponentName(SERVICE_PACKAGE, "com.peloton.sensor.SensorService"))
