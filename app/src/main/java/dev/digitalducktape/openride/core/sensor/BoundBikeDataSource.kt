@@ -27,6 +27,13 @@ interface BoundBikeDataSource : BikeDataSource {
      */
     val accessDenied: Boolean get() = false
 
+    /**
+     * Consecutive I/O failures on a hardware link without a sustained healthy session, or `0` when
+     * not applicable (binder-backed sources) or healthy. Used by [AffernetBikeDataSource] to
+     * recognise active USB contention when an installed AfferFree provider denied bind permission.
+     */
+    val consecutiveIoFailures: Int get() = 0
+
     /** Opens the binding. Must never throw, on any device. */
     fun start()
 

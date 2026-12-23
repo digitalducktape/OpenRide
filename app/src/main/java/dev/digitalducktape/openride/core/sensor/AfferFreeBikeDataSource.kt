@@ -31,7 +31,12 @@ import kotlin.math.roundToInt
  *
  * - **Bind**: `Intent("org.afferfree.client.EQUIPMENT").setPackage(pkg)` tried in priority order
  *   across [CANDIDATE_PACKAGES] (`org.afferfree` → `com.spop.poverlay` → `com.spop.poverlay.beta`).
- * - **Permission**: normal permission `org.afferfree.permission.BIKE` (declared in the manifest).
+ * - **Permissions**: normal permissions declared in the manifest (`org.afferfree.permission.BIKE`
+ *   for standalone AfferFree; `com.spop.poverlay.permission.AFFERFREE` and
+ *   `com.spop.poverlay.beta.permission.AFFERFREE` for Grupetto's embedded provider). Because
+ *   Android grants custom normal permissions only at install time, installing a provider after
+ *   OpenRide causes `bindService` to throw `SecurityException` until the OpenRide APK is installed
+ *   again over the existing app.
  * - **Model**: callback / push via [IAfferFree.subscribe] with an [IMetricsListener], plus an
  *   initial snapshot read via [IAfferFree.getLatest] if a fresh bike reading is already available.
  * - **Sample fields** (`Bundle`): `machine` (`"bike"` / `"bike_plus"` / `"tread"`), `source`
@@ -58,8 +63,19 @@ class AfferFreeBikeDataSource(
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Unavailable)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    private val stateLock = Any()
+
+    @Volatile
     private var service: IAfferFree? = null
     private var candidateIndex: Int = 0
+    private var activeConnectionGen: Long = 0L
+    private var activeConnection: ServiceConnection? = null
+
+    /** Outcomes collected across the current candidate pass (sync + async callbacks). */
+    private val deniedCandidates = mutableListOf<Pair<String, SecurityException>>()
+    private val nullBindingPackages = mutableListOf<String>()
+    private val diedPackages = mutableListOf<String>()
+    private var lastOtherError: String? = null
 
     /** Package currently bound (or being bound), if any. */
     @Volatile
@@ -81,6 +97,7 @@ class AfferFreeBikeDataSource(
     private val failure = BindFailure(TAG)
 
     override val bindFailure: String? get() = failure.reason
+    override val accessDenied: Boolean get() = failure.denied
 
     private val listener = object : IMetricsListener.Stub() {
         override fun onMetrics(sample: Bundle?) {
@@ -93,97 +110,207 @@ class AfferFreeBikeDataSource(
         }
     }
 
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            Log.i(TAG, "AfferFree service connected: $name")
-            val iface = IAfferFree.Stub.asInterface(binder)
-            if (iface == null) {
-                failure.record("service connected with a null binder")
-                _connectionState.value = ConnectionState.Unavailable
-                return
+    private fun newConnection(generation: Long, pkg: String): ServiceConnection =
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (!isCurrentAttempt(generation)) return
+                Log.i(TAG, "AfferFree service connected: $name")
+                val iface = IAfferFree.Stub.asInterface(binder)
+                if (iface == null) {
+                    failure.record("service connected with a null binder")
+                    _connectionState.value = ConnectionState.Unavailable
+                    return
+                }
+                service = iface
+                try {
+                    iface.subscribe(listener)
+                    if (!isCurrentAttempt(generation)) {
+                        runCatching { iface.unsubscribe(listener) }
+                        if (service === iface) service = null
+                        unbindQuietly(this)
+                        return
+                    }
+                    rebinder.reset()
+                    failure.clear()
+                    synchronized(stateLock) { resetPassOutcomesLocked() }
+                    runCatching { iface.latest }.getOrNull()?.let { handleSample(it) }
+                    // Stay Unavailable until a fresh bike sample arrives.
+                } catch (e: RemoteException) {
+                    if (!isCurrentAttempt(generation)) return
+                    failure.record("subscribe failed ($pkg): $e", e)
+                    _connectionState.value = ConnectionState.Unavailable
+                } catch (e: SecurityException) {
+                    if (!isCurrentAttempt(generation)) return
+                    val permNote = CANDIDATE_PERMISSIONS[pkg]?.let { " (requires $it)" }.orEmpty()
+                    failure.record(
+                        "subscribe denied ($pkg$permNote): $e; $REINSTALL_HINT",
+                        e,
+                    )
+                    _connectionState.value = ConnectionState.Unavailable
+                }
             }
-            service = iface
-            try {
-                iface.subscribe(listener)
-                rebinder.reset()
-                failure.clear()
-                runCatching { iface.latest }.getOrNull()?.let { handleSample(it) }
-                // Stay Unavailable until a fresh bike sample arrives.
-            } catch (e: RemoteException) {
-                failure.record("subscribe failed: $e", e)
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (!isCurrentAttempt(generation)) return
+                Log.w(TAG, "AfferFree service disconnected: $name")
+                service = null
+                _connectionState.value = ConnectionState.Disconnected
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                val stillStarted = synchronized(stateLock) {
+                    if (generation != activeConnectionGen) return
+                    activeConnection = null
+                    diedPackages += pkg
+                    started
+                }
+                service = null
+                boundPackage = null
                 _connectionState.value = ConnectionState.Unavailable
-            } catch (e: SecurityException) {
-                failure.record("subscribe denied: $e", e)
+                unbindQuietly(this)
+                if (stillStarted && bindNextCandidate()) return
+                scheduleRebind()
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                val stillStarted = synchronized(stateLock) {
+                    if (generation != activeConnectionGen) return
+                    activeConnection = null
+                    nullBindingPackages += pkg
+                    started
+                }
+                service = null
+                boundPackage = null
                 _connectionState.value = ConnectionState.Unavailable
+                unbindQuietly(this)
+                if (stillStarted && bindNextCandidate()) return
+                scheduleRebind()
             }
         }
 
-        override fun onServiceDisconnected(name: ComponentName?) {
-            Log.w(TAG, "AfferFree service disconnected: $name")
-            service = null
-            _connectionState.value = ConnectionState.Disconnected
-        }
+    private fun isCurrentAttempt(generation: Long): Boolean = synchronized(stateLock) {
+        started && generation == activeConnectionGen
+    }
 
-        override fun onBindingDied(name: ComponentName?) {
-            service = null
-            boundPackage = null
-            _connectionState.value = ConnectionState.Unavailable
-            unbindQuietly()
-            if (started && bindNextCandidate()) return
-            failure.record("binding died")
-            scheduleRebind()
-        }
-
-        override fun onNullBinding(name: ComponentName?) {
-            service = null
-            boundPackage = null
-            _connectionState.value = ConnectionState.Unavailable
-            unbindQuietly()
-            if (started && bindNextCandidate()) return
-            failure.record("service returned a null binding")
-            scheduleRebind()
-        }
+    private fun resetPassOutcomesLocked() {
+        deniedCandidates.clear()
+        nullBindingPackages.clear()
+        diedPackages.clear()
+        lastOtherError = null
     }
 
     override fun start() {
-        started = true
-        candidateIndex = 0
+        val oldConn: ServiceConnection?
+        synchronized(stateLock) {
+            started = true
+            candidateIndex = 0
+            activeConnectionGen++
+            oldConn = activeConnection
+            activeConnection = null
+            resetPassOutcomesLocked()
+        }
+        oldConn?.let(::unbindQuietly)
+        service = null
         boundPackage = null
         failure.pending()
         bindNextCandidate()
     }
 
     private fun bindNextCandidate(): Boolean {
-        var lastError: String? = null
-        while (candidateIndex < candidatePackages.size) {
-            val pkg = candidatePackages[candidateIndex++]
+        while (true) {
+            val next = synchronized(stateLock) {
+                if (!started || candidateIndex >= candidatePackages.size) {
+                    null
+                } else {
+                    val pkg = candidatePackages[candidateIndex++]
+                    val gen = ++activeConnectionGen
+                    pkg to gen
+                }
+            } ?: break
+
+            val (pkg, gen) = next
+            val conn = newConnection(gen, pkg)
             val intent = Intent(SERVICE_ACTION).apply { setPackage(pkg) }
             try {
-                val bound = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+                val bound = context.bindService(intent, conn, Context.BIND_AUTO_CREATE)
                 if (bound) {
+                    val keep = synchronized(stateLock) {
+                        if (started && activeConnectionGen == gen) {
+                            activeConnection = conn
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (!keep) {
+                        unbindQuietly(conn)
+                        return false
+                    }
                     boundPackage = pkg
                     Log.d(TAG, "binding $SERVICE_ACTION in $pkg")
                     return true
                 }
-                unbindQuietly()
+                unbindQuietly(conn)
             } catch (e: SecurityException) {
-                lastError = "bind denied ($pkg): $e"
-                Log.w(TAG, lastError, e)
+                unbindQuietly(conn)
+                val permNote = CANDIDATE_PERMISSIONS[pkg]?.let { " (requires $it)" }.orEmpty()
+                Log.i(TAG, "bind denied for $pkg$permNote: $e; trying remaining candidates")
+                synchronized(stateLock) { deniedCandidates += (pkg to e) }
             } catch (e: Exception) {
-                lastError = "bind failed ($pkg): $e"
-                Log.w(TAG, lastError, e)
+                unbindQuietly(conn)
+                val err = "bind failed ($pkg): $e"
+                Log.w(TAG, err, e)
+                synchronized(stateLock) { lastOtherError = err }
             }
         }
         boundPackage = null
-        failure.record(
-            lastError ?: "bindService refused (no AfferFree provider installed: ${candidatePackages.joinToString()})",
-        )
+        if (!started) return false
+        recordPassFailure()
         _connectionState.value = ConnectionState.Unavailable
         return false
     }
 
+    private fun recordPassFailure() {
+        val denied: List<Pair<String, SecurityException>>
+        val nullPkgs: List<String>
+        val diedPkgs: List<String>
+        val otherError: String?
+        synchronized(stateLock) {
+            if (!started) return
+            denied = deniedCandidates.toList()
+            nullPkgs = nullBindingPackages.toList()
+            diedPkgs = diedPackages.toList()
+            otherError = lastOtherError
+        }
+        when {
+            denied.isNotEmpty() -> {
+                val details = denied.joinToString(", ") { (pkg, _) ->
+                    val perm = CANDIDATE_PERMISSIONS[pkg]
+                    if (perm != null) "$pkg requires $perm" else pkg
+                }
+                val nullNote = if (nullPkgs.isNotEmpty()) {
+                    "; ${nullPkgs.joinToString()} returned null binding"
+                } else {
+                    ""
+                }
+                val lastEx = denied.last().second
+                failure.record("bind denied ($details)$nullNote: $lastEx; $REINSTALL_HINT", lastEx)
+            }
+            otherError != null -> failure.record(otherError)
+            diedPkgs.isNotEmpty() -> failure.record("binding died (${diedPkgs.joinToString()})")
+            nullPkgs.isNotEmpty() -> failure.record("service returned a null binding (${nullPkgs.joinToString()})")
+            else -> failure.record(
+                "bindService refused (no AfferFree provider installed: ${candidatePackages.joinToString()})",
+            )
+        }
+    }
+
     private fun scheduleRebind() {
-        unbindQuietly()
+        val conn = synchronized(stateLock) {
+            activeConnectionGen++
+            activeConnection.also { activeConnection = null }
+        }
+        conn?.let(::unbindQuietly)
         if (!started) return
         val delayMs = rebinder.schedule()
         Log.d(TAG, "rebinding $SERVICE_ACTION in ${delayMs}ms")
@@ -191,26 +318,37 @@ class AfferFreeBikeDataSource(
 
     private fun rebind() {
         if (!started) return
-        candidateIndex = 0
+        synchronized(stateLock) {
+            candidateIndex = 0
+            resetPassOutcomesLocked()
+        }
         if (!bindNextCandidate()) scheduleRebind()
     }
 
-    private fun unbindQuietly() {
+    private fun unbindQuietly(conn: ServiceConnection) {
         try {
-            context.unbindService(serviceConnection)
+            context.unbindService(conn)
         } catch (_: IllegalArgumentException) {
             // Not currently bound — already released, or never bound.
         }
     }
 
     override fun stop() {
-        started = false
+        val conn: ServiceConnection?
+        synchronized(stateLock) {
+            started = false
+            candidateIndex = 0
+            activeConnectionGen++
+            conn = activeConnection
+            activeConnection = null
+            resetPassOutcomesLocked()
+        }
         rebinder.cancel()
-        runCatching { service?.unsubscribe(listener) }
-        unbindQuietly()
+        val currentService = service
         service = null
+        runCatching { currentService?.unsubscribe(listener) }
+        conn?.let(::unbindQuietly)
         boundPackage = null
-        candidateIndex = 0
         _connectionState.value = ConnectionState.Unavailable
     }
 
@@ -227,6 +365,16 @@ class AfferFreeBikeDataSource(
         const val TAG = "AfferFreeBikeSource"
         const val SERVICE_PACKAGE = "org.afferfree"
         const val SERVICE_ACTION = "org.afferfree.client.EQUIPMENT"
+        const val GRUPETTO_PACKAGE = "com.spop.poverlay"
+        const val GRUPETTO_BETA_PACKAGE = "com.spop.poverlay.beta"
+
+        const val PERMISSION_AFFERFREE = "org.afferfree.permission.BIKE"
+        const val PERMISSION_GRUPETTO = "com.spop.poverlay.permission.AFFERFREE"
+        const val PERMISSION_GRUPETTO_BETA = "com.spop.poverlay.beta.permission.AFFERFREE"
+
+        const val REINSTALL_HINT =
+            "Android only grants custom permissions at install time; install the OpenRide APK " +
+                "again over the existing app after installing AfferFree or Grupetto"
 
         /**
          * Packages checked in priority order for `org.afferfree.client.EQUIPMENT`:
@@ -235,8 +383,15 @@ class AfferFreeBikeDataSource(
          */
         val CANDIDATE_PACKAGES: List<String> = listOf(
             SERVICE_PACKAGE,
-            "com.spop.poverlay",
-            "com.spop.poverlay.beta",
+            GRUPETTO_PACKAGE,
+            GRUPETTO_BETA_PACKAGE,
+        )
+
+        /** Normal permission protecting each candidate provider's `EQUIPMENT` service. */
+        val CANDIDATE_PERMISSIONS: Map<String, String> = mapOf(
+            SERVICE_PACKAGE to PERMISSION_AFFERFREE,
+            GRUPETTO_PACKAGE to PERMISSION_GRUPETTO,
+            GRUPETTO_BETA_PACKAGE to PERMISSION_GRUPETTO_BETA,
         )
 
         const val KEY_MACHINE = "machine"
