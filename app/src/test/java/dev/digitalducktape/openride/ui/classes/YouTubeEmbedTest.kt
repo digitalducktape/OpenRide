@@ -161,4 +161,19 @@ class YouTubeEmbedTest {
         assertTrue(html.contains("clearCaptionTimers()"))
         assertTrue(html.contains("hasPlayed = true;"))
     }
+
+    @Test
+    fun `a reopened class is built at its bookmark, already paused when the ride is`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ", startPaused = true, startSec = 886.7)
+
+        assertTrue(html.contains("function onYouTubeIframeAPIReady() { buildPlayer(886); }"))
+        assertTrue(html.contains("var wantPaused = true;"))
+    }
+
+    @Test
+    fun `an unusable start position falls back to the beginning`() {
+        listOf(Double.NaN, Double.POSITIVE_INFINITY, -3.0).forEach {
+            assertTrue(YouTubeEmbed.html("dQw4w9WgXcQ", startSec = it).contains("{ buildPlayer(0); }"))
+        }
+    }
 }

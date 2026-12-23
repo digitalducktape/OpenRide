@@ -6,6 +6,7 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
@@ -25,6 +26,7 @@ import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
 import dev.digitalducktape.openride.core.units.UnitSystem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -119,8 +121,8 @@ data class InRideUiState(
  * A thin [ViewModel] over [LiveRideFeed], which the floating metrics overlay (#100) shares.
  */
 class InRideViewModel(
-    rideSessionManager: RideSessionManager,
-    bikeDataSource: BikeDataSource,
+    private val rideSessionManager: RideSessionManager,
+    private val bikeDataSource: BikeDataSource,
     profileRepository: ProfileRepository,
     activeProfileHolder: ActiveProfileHolder,
     heartRateManager: HeartRateManager? = null,
@@ -138,6 +140,39 @@ class InRideViewModel(
 
     val uiState: Flow<InRideUiState> = feed.uiState
 
+    /** The class's bookmark and current player, which outlive this screen with the ride. */
+    val classPlayback: ClassPlaybackTracker get() = rideSessionManager.classPlayback
+
+    /**
+     * The ride as it stands, for the first frame before [uiState] emits. A reopened class builds
+     * its player in that frame, so it must already know the ride is paused.
+     */
+    fun currentRide(): InRideUiState = InRideUiState(
+        elapsedSec = rideSessionManager.elapsedSec.value,
+        sessionState = rideSessionManager.state.value,
+    )
+
+    /** Whether the rider has turned the pedals in the last few recorded seconds. */
+    fun pedaledRecently(): Boolean =
+        rideSessionManager.recentSamples.value.takeLast(PEDALED_RECENTLY_SEC).any { it.cadence > 0 }
+
+    /**
+     * Returns once the rider has been off the pedals for [IDLE_BEFORE_SAVE_SEC] in a row. A pause
+     * they pressed themselves doesn't count: they mean to come back. A dead sensor does, as its last
+     * reading says nothing about now.
+     */
+    suspend fun awaitRiderStopped() {
+        var idleSec = 0
+        while (idleSec < IDLE_BEFORE_SAVE_SEC) {
+            delay(1_000)
+            val pedaling = bikeDataSource.connectionState.value == ConnectionState.Connected &&
+                bikeDataSource.metrics.value.cadenceRpm > 0
+            val pausedByRider = rideSessionManager.state.value == RideSessionState.Paused &&
+                !rideSessionManager.autoPaused.value
+            idleSec = if (pedaling || pausedByRider) 0 else idleSec + 1
+        }
+    }
+
     fun pause() = feed.pause()
 
     fun resume() = feed.resume()
@@ -149,6 +184,11 @@ class InRideViewModel(
      * rely on it if needed.
      */
     suspend fun endRide(): Ride? = feed.endRide()
+
+    companion object {
+        private const val PEDALED_RECENTLY_SEC = 10
+        const val IDLE_BEFORE_SAVE_SEC = 60
+    }
 }
 
 /**

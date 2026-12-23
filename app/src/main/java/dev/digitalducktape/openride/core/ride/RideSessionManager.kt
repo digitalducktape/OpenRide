@@ -121,13 +121,27 @@ class RideSessionManager(
     val goal: StateFlow<RideGoal> = _goal.asStateFlow()
 
     /**
-     * `true` only while [RideSessionState.Active] — a UI-agnostic signal the activity maps
-     * to `FLAG_KEEP_SCREEN_ON` (PRD P0-10). Deliberately `false` while
-     * [RideSessionState.Paused]: the "screen flag set only while ride active" acceptance
-     * criterion is about the Active state specifically.
+     * `true` only while [RideSessionState.Active], i.e. recording. Deliberately `false` while
+     * [RideSessionState.Paused]; [keepAwake] is the one that covers a short break too.
      */
     private val _isRideActive = MutableStateFlow(false)
     val isRideActive: StateFlow<Boolean> = _isRideActive.asStateFlow()
+
+    /**
+     * `true` while the ride needs the display and the sensors: all of
+     * [RideSessionState.Active] and the first [PAUSE_AWAKE_GRACE_MS] of a pause, so a drink or a
+     * towel doesn't cost the screen or the readings that auto-resume waits for. The activity and
+     * the floating overlay map it to `FLAG_KEEP_SCREEN_ON` (PRD P0-10), and the USB board and HR
+     * strap are held by it. Bounded, so a bike left paused still sleeps. Kept here so that leaving
+     * and reopening a screen can't restart the grace.
+     */
+    private val _keepAwake = MutableStateFlow(false)
+    val keepAwake: StateFlow<Boolean> = _keepAwake.asStateFlow()
+    private val awakeLock = Any()
+    private var pauseGraceJob: Job? = null
+
+    /** What the ride remembers about its class, and which player may speak for it. */
+    val classPlayback = ClassPlaybackTracker()
 
     /**
      * `true` while the ride is paused *because the rider stopped pedaling* (PRD #20/T20), as
@@ -205,9 +219,11 @@ class RideSessionManager(
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
         resetFreewheelTracking()
+        classPlayback.clear()
 
         _state.value = RideSessionState.Active
         _isRideActive.value = true
+        setKeepAwake(true)
         startTicker()
         rideType = when {
             videoId != null -> RideType.CLASS
@@ -290,6 +306,7 @@ class RideSessionManager(
         _autoPaused.value = false
         _state.value = RideSessionState.Paused
         _isRideActive.value = false
+        startPauseGrace()
         emitLifecycle(RideLifecycleSignal.PAUSED)
     }
 
@@ -309,6 +326,7 @@ class RideSessionManager(
         resetFreewheelTracking()
         _state.value = RideSessionState.Active
         _isRideActive.value = true
+        setKeepAwake(true)
         startTicker()
         if (!wasAutoPaused) {
             emitLifecycle(RideLifecycleSignal.ACTIVE)
@@ -335,6 +353,7 @@ class RideSessionManager(
             resumeWatcherJob = null
             _autoPaused.value = false
             _isRideActive.value = false
+            setKeepAwake(false)
             pending
         }
         save.start()
@@ -411,6 +430,7 @@ class RideSessionManager(
         resumeWatcherJob = null
         _autoPaused.value = false
         _isRideActive.value = false
+        setKeepAwake(false)
         resetFreewheelTracking()
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
@@ -418,6 +438,7 @@ class RideSessionManager(
         _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
+        classPlayback.clear()
         _state.value = RideSessionState.Idle
         emitLifecycle(RideLifecycleSignal.DISCARDED)
         reportEnd(RideOutcome.DISCARDED, reason, activeSec)
@@ -463,6 +484,7 @@ class RideSessionManager(
         _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
+        classPlayback.clear()
         _state.value = RideSessionState.Idle
     }
 
@@ -544,6 +566,7 @@ class RideSessionManager(
         _autoPaused.value = true
         _state.value = RideSessionState.Paused
         _isRideActive.value = false
+        startPauseGrace()
         startResumeWatcher()
     }
 
@@ -566,11 +589,29 @@ class RideSessionManager(
                         resetFreewheelTracking()
                         _state.value = RideSessionState.Active
                         _isRideActive.value = true
+                        setKeepAwake(true)
                         startTicker()
                         return@launch
                     }
                 }
             }
+        }
+    }
+
+    /** Settles [keepAwake] now, ending any pause grace. */
+    private fun setKeepAwake(awake: Boolean) = synchronized(awakeLock) {
+        pauseGraceJob?.cancel()
+        pauseGraceJob = null
+        _keepAwake.value = awake
+    }
+
+    /** Leaves [keepAwake] on for a while after a pause begins. */
+    private fun startPauseGrace() = synchronized(awakeLock) {
+        pauseGraceJob?.cancel()
+        pauseGraceJob = scope.launch {
+            delay(PAUSE_AWAKE_GRACE_MS)
+            // Under the lock, so a resume at this very moment can't be overruled.
+            synchronized(awakeLock) { if (isActive) _keepAwake.value = false }
         }
     }
 
@@ -588,6 +629,8 @@ class RideSessionManager(
     companion object {
         private const val TAG = "RideSessionManager"
         private const val TICK_INTERVAL_MS = 1000L
+        /** How long a pause keeps the screen and sensors on ([keepAwake]). */
+        const val PAUSE_AWAKE_GRACE_MS = 2 * 60_000L
         /** Rolling window length (seconds at 1 Hz) exposed via [recentSamples] for live charts. */
         const val RECENT_SAMPLE_WINDOW_SEC = 150
         private const val KCAL_PER_KJ = 0.96

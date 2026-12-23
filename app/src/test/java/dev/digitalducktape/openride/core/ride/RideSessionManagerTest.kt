@@ -907,4 +907,104 @@ class RideSessionManagerTest {
         assertTrue(manager.stop() != null)
         assertTrue(manager.state.value is RideSessionState.Finished)
     }
+
+    // --- Keeping the screen and sensors on through short pauses -----------------------------
+
+    @Test
+    fun `a manual pause keeps the display awake for two minutes, then lets it sleep`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        assertTrue(!manager.keepAwake.value)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(manager.keepAwake.value)
+
+        manager.pause()
+        assertTrue(!manager.isRideActive.value)
+        advanceTimeBy(119_999)
+        runCurrent()
+        assertTrue(manager.keepAwake.value)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(!manager.keepAwake.value)
+
+        manager.resume()
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `an auto-pause gets the same grace, and pedaling again cancels it`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(2_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertTrue(manager.autoPaused.value)
+        assertTrue(manager.keepAwake.value)
+
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(200_000) // well past when the abandoned grace would have run out
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `each pause gets its own full grace`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        advanceTimeBy(110_000)
+        manager.resume()
+        manager.pause()
+        advanceTimeBy(110_000)
+        runCurrent()
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `ending or discarding a paused ride lets the display sleep at once`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        manager.stop()
+        assertTrue(!manager.keepAwake.value)
+        manager.reset()
+
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        manager.discard(DiscardReason.TOO_SHORT)
+        assertTrue(!manager.keepAwake.value)
+    }
+
+    // --- Class playback belongs to the ride ---------------------------------------------------
+
+    @Test
+    fun `a class bookmark survives pausing and resuming, and is gone with the ride`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        manager.classPlayback.setPosition("classAAAAAA", 886.0)
+        manager.pause()
+        manager.resume()
+        // Selecting a class while one is running changes nothing.
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        assertEquals(886.0, manager.classPlayback.bookmark("classAAAAAA").positionSec, 0.0)
+
+        manager.stop()
+        manager.reset()
+        assertEquals(0.0, manager.classPlayback.bookmark("classAAAAAA").positionSec, 0.0)
+    }
+
+    @Test
+    fun `a player left over from the last ride cannot speak for the next one`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        val player = manager.classPlayback.attachPlayer()
+        manager.discard(DiscardReason.TOO_SHORT)
+
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+
+        assertTrue(!manager.classPlayback.owns(player))
+    }
 }

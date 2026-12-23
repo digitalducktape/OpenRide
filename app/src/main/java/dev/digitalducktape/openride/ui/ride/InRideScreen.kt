@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
  * timer top-left with the goal hairline across the top edge, the huge zone-colored
  * current-output numeral in the middle, and the shared [RideMetricsDock] pinned along the bottom
  * edge. Keep-screen-on is driven from [dev.digitalducktape.openride.MainActivity] observing
- * [dev.digitalducktape.openride.core.ride.RideSessionManager.isRideActive] directly, not
+ * [dev.digitalducktape.openride.core.ride.RideSessionManager.keepAwake] directly, not
  * from this screen, so the flag can't be left dangling across navigation/recomposition.
  */
 @Composable
