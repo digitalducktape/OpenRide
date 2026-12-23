@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -14,6 +15,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.digitalducktape.openride.AppContainer
 import dev.digitalducktape.openride.BuildConfig
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.games.session.VisitDestination
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.ui.creator.CreatorRoute
@@ -40,8 +42,19 @@ import dev.digitalducktape.openride.ui.ride.RideSummaryRoute
 import dev.digitalducktape.openride.ui.ride.RideSummaryViewModel
 
 /**
+ * Where the app opens: on "Who's riding?", or straight on the tabs when a ride is still recording
+ * or paused. Android can close the screen and keep the ride; asking who's riding then would let
+ * someone else's targets and heart-rate strap onto a ride that saves to the first rider.
+ */
+internal fun startDestinationFor(ride: RideSessionState, activeProfileId: Long?): String {
+    val riding = ride == RideSessionState.Active || ride == RideSessionState.Paused
+    return if (riding && activeProfileId != null) Destinations.Main else Destinations.ProfileSelect
+}
+
+/**
  * The app's single outer [androidx.navigation.NavHost] (T11). Start destination is profile
- * select (PRD P0-8: fresh launch always lands there). [Destinations.Main] hosts its own
+ * select (PRD P0-8: fresh launch always lands there), unless a ride is still going
+ * ([startDestinationFor]). [Destinations.Main] hosts its own
  * nested tab graph (see [MainScaffold]) so starting/ending a ride and switching riders can
  * push/pop that whole tabbed section as one unit.
  */
@@ -61,9 +74,14 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         appContainer.visitNavigator.consume(destination)
     }
 
+    // Asked once per screen: the graph's start mustn't move while the rider is using it.
+    val startDestination = rememberSaveable {
+        startDestinationFor(appContainer.rideSessionManager.state.value, appContainer.activeProfileHolder.activeProfileId.value)
+    }
+
     NavHost(
         navController = navController,
-        startDestination = Destinations.ProfileSelect,
+        startDestination = startDestination,
         // No transitions anywhere, as in the tabs (MainScaffold).
         enterTransition = { EnterTransition.None },
         exitTransition = { ExitTransition.None },
@@ -238,6 +256,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             )
             InRideScreen(
                 viewModel = viewModel,
+                onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
                         popUpTo(Destinations.Main) { inclusive = false }
@@ -277,6 +296,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         launchSingleTop = true
                     }
                 },
+                onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
             )
         }
 
@@ -301,9 +321,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             )
             CreatorRoute(
                 viewModel = viewModel,
-                onStartVideoRide = { videoId ->
-                    navController.navigate(Destinations.videoRide(videoId))
-                },
+                onRideRequest = rememberRideEntryHandler(appContainer.rideSessionManager, navController),
                 onBack = { navController.popBackStack() },
             )
         }

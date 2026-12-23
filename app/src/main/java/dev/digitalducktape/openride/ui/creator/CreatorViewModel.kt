@@ -5,6 +5,7 @@ import dev.digitalducktape.openride.core.content.CreatorContent
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.ClassSource
@@ -126,13 +127,11 @@ class CreatorViewModel(
     }
 
     /** Same contract as [dev.digitalducktape.openride.ui.classes.ClassesViewModel.startRideForVideo]. */
-    fun startRideForVideo(videoId: String): Boolean {
-        val profileId = activeProfileHolder.activeProfileId.value ?: return false
-        // A ride already running is left alone (start is a no-op), and so is its class_start.
-        if (rideSessionManager.start(profileId, videoId, entry = RideEntry.CREATOR, route = routeLoaded())) {
-            reportClassStart()
-        }
-        return true
+    fun startRideForVideo(videoId: String): RideEntryResult {
+        val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
+        val result = rideSessionManager.requestRide(profileId, videoId, entry = RideEntry.CREATOR, route = routeLoaded())
+        if (result is RideEntryResult.Started) reportClassStart()
+        return result
     }
 
     /**

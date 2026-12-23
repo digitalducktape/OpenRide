@@ -220,7 +220,8 @@ class VideoRideLifecycleTest {
     }
 
     private fun awaitSummary() {
-        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); summaryFor != null }
+        // The save runs on the session's own clock, not the screen's.
+        compose.waitUntil(5_000) { rideTime.runCurrent(); shadowOf(Looper.getMainLooper()).idle(); summaryFor != null }
         assertTrue(manager.state.value is RideSessionState.Finished)
     }
 

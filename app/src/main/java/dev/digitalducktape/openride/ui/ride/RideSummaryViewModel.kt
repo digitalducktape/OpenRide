@@ -11,6 +11,7 @@ import dev.digitalducktape.openride.core.ride.FtpEstimator
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.RideSessionManager
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
 import dev.digitalducktape.openride.core.telemetry.ExportFormat
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -121,16 +122,16 @@ class RideSummaryViewModel(
         type?.let { telemetry.trackSafely { RideDeleted(it) } }
         _ride.value = null
         _samples.value = emptyList()
-        rideSessionManager.reset()
+        dismiss()
     }
 
     /**
      * Returns to [dev.digitalducktape.openride.core.ride.RideSessionState.Idle] if it was
      * sitting in [dev.digitalducktape.openride.core.ride.RideSessionState.Finished] (the
-     * just-stopped-this-ride path) — a no-op otherwise (e.g. viewing an older ride from
-     * history), since [RideSessionManager.reset] only acts on `Finished`.
+     * just-stopped-this-ride path). A historical summary cannot dismiss a different finished ride.
      */
     fun dismiss() {
-        rideSessionManager.reset()
+        val finished = rideSessionManager.state.value as? RideSessionState.Finished
+        if (finished?.ride?.id == rideId) rideSessionManager.reset()
     }
 }

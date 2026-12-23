@@ -54,10 +54,23 @@ fun InRideScreen(
     viewModel: InRideViewModel,
     onRideEnded: (rideId: Long) -> Unit,
     modifier: Modifier = Modifier,
+    onMinimize: () -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
+    val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val scope = rememberCoroutineScope()
     var showEndConfirmation by remember { mutableStateOf(false) }
+    RideBackHandler(
+        isPaused = uiState.isPaused,
+        dismissTransient = {
+            if (showEndConfirmation) {
+                showEndConfirmation = false
+                true
+            } else false
+        },
+        onPause = viewModel::pause,
+        onMinimize = onMinimize,
+        onEnd = { showEndConfirmation = true },
+    )
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
     InRideContent(

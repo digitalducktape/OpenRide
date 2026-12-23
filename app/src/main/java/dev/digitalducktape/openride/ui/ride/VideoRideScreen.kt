@@ -54,7 +54,6 @@ import dev.digitalducktape.openride.core.ride.ClassPlayback
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassPlayerToken
 import dev.digitalducktape.openride.core.ride.ClassStage
-import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
@@ -114,12 +113,14 @@ fun VideoRideScreen(
     classTelemetry: ClassRideTelemetry = remember { ClassRideTelemetry(NoOpTelemetry) },
     /** The rider's "hide class captions" setting, read when the class starts. */
     hideCaptions: Boolean = false,
+    onMinimize: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val classPlayback = viewModel.classPlayback
     val bookmarks by classPlayback.bookmarks.collectAsState()
     val bookmark = bookmarks[videoId] ?: ClassPlayback(videoId)
     val scope = rememberCoroutineScope()
+    var minimizing by remember { mutableStateOf(false) }
     var overlayVisible by remember { mutableStateOf(true) }
     var timersCollapsed by rememberSaveable { mutableStateOf(false) }
     var showEndConfirmation by remember { mutableStateOf(false) }
@@ -214,38 +215,49 @@ fun VideoRideScreen(
         classTelemetry.muteState(classMuted)
         classPlayback.setMuted(videoId, classMuted)
     }
-    // Any other way the class ends still closes it out, once (ClassRideTelemetry.end is idempotent):
-    // the ride finishing or stopping without our buttons (sensor-driven or elsewhere), and the
-    // screen being left (back, navigation). Disposal during a configuration change is
-    // recreation, not leaving, so it is skipped; the new composition carries on with the same
-    // ride and the same ClassRideTelemetry.
-    val activity = context as? android.app.Activity
-    var sawLive by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.sessionState) {
-        when (uiState.sessionState) {
-            RideSessionState.Active, RideSessionState.Paused -> sawLive = true
-            is RideSessionState.Finished -> classTelemetry.end(currentElapsedSec.toLong(), false)
-            RideSessionState.Idle -> if (sawLive) classTelemetry.end(currentElapsedSec.toLong(), false)
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            if (activity?.isChangingConfigurations != true) {
-                classTelemetry.end(currentElapsedSec.toLong(), false)
+    RideBackHandler(
+        isPaused = uiState.isPaused,
+        dismissTransient = {
+            when {
+                pickingMusicApp -> {
+                    pickingMusicApp = false
+                    true
+                }
+                showEndConfirmation -> {
+                    showEndConfirmation = false
+                    true
+                }
+                musicSetupVisible -> {
+                    musicSetupOpen = false
+                    true
+                }
+                musicCardVisible && overlayVisible -> {
+                    musicPanelOpen = false
+                    true
+                }
+                !overlayVisible -> {
+                    overlayVisible = true
+                    true
+                }
+                else -> false
             }
-        }
-    }
+        },
+        onPause = viewModel::pause,
+        onMinimize = {
+            minimizing = true
+            onMinimize()
+        },
+        onEnd = { showEndConfirmation = true },
+    )
     var ending by remember { mutableStateOf(false) }
     val endRideAndShowSummary: (finished: Boolean) -> Unit = end@{ finished ->
         // One save at a time: a second tap, or the idle save below, mustn't start another.
-        if (ending) return@end
+        // class_end follows from the session manager, however and wherever the ride ends.
+        if (ending || minimizing) return@end
         ending = true
-        // class_end fires once however the ride ends (End ride button, or the video finishing):
-        // ClassRideTelemetry ignores the second call.
-        classTelemetry.end(currentElapsedSec.toLong(), finished)
         scope.launch {
             try {
-                viewModel.endRide()
+                viewModel.endRide(classFinished = finished)
             } finally {
                 ending = false
             }
@@ -303,7 +315,8 @@ fun VideoRideScreen(
                 paused = uiState.isPaused,
                 muted = classMuted,
                 hideCaptions = hideCaptions,
-                onVideoEnded = {
+                onVideoEnded = ended@{
+                    if (minimizing) return@ended
                     if (viewModel.pedaledRecently()) {
                         // The class is over even though the ride isn't.
                         classTelemetry.end(currentElapsedSec.toLong(), true)
@@ -312,8 +325,8 @@ fun VideoRideScreen(
                         endRideAndShowSummary(true)
                     }
                 },
-                onPlayerPaused = viewModel::pause,
-                onPlayerResumed = viewModel::resume,
+                onPlayerPaused = { if (!minimizing) viewModel.pause() },
+                onPlayerResumed = { if (!minimizing) viewModel.resume() },
                 onPlayerMutedChanged = { mutedNow ->
                     classMuted = mutedNow
                     if (!mutedNow) {

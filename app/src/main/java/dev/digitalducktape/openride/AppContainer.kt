@@ -259,6 +259,7 @@ class AppContainer(private val applicationContext: Context) {
                 profile?.effectiveMaxHeartRateBpm(rideYear)
             },
             onLifecycleEvent = AndroidRideLifecycleBroadcaster(applicationContext),
+            onClassEnded = { elapsed, finished -> classRideTelemetry.end(elapsed, finished) },
         )
     }
 
