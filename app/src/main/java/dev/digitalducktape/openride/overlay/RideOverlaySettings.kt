@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * @param asked the rider has answered the one-time question about allowing the card.
  * @param x the card's left edge in screen pixels, or [UNPLACED] before the rider first moves it.
+ * @param width the card's width when the rider put it there, or 0 if not known; see [OverlaySpot].
  */
 data class RideOverlayPrefs(
     val enabled: Boolean = true,
@@ -27,7 +28,18 @@ data class RideOverlayPrefs(
     val seeThrough: Boolean = false,
     val x: Int = UNPLACED,
     val y: Int = UNPLACED,
+    val width: Int = 0,
+    val height: Int = 0,
 ) {
+    /**
+     * The saved [OverlaySpot], or the unplaced corner, for a card now [width] x [height], if the
+     * rider never moved it. One saved by an earlier version has no size.
+     */
+    fun spot(unplacedX: Int, unplacedY: Int, width: Int, height: Int): OverlaySpot = when {
+        x == UNPLACED || y == UNPLACED -> OverlaySpot(unplacedX, unplacedY, width, height)
+        else -> OverlaySpot(x, y, this.width, this.height)
+    }
+
     /** Ask once, and only a rider who still needs Android's permission and hasn't turned the card off. */
     fun shouldAsk(permitted: Boolean): Boolean = enabled && !asked && !permitted
 
@@ -70,6 +82,8 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
             .putBoolean(KEY_SEE_THROUGH, next.seeThrough)
             .putInt(KEY_X, next.x)
             .putInt(KEY_Y, next.y)
+            .putInt(KEY_WIDTH, next.width)
+            .putInt(KEY_HEIGHT, next.height)
             .apply()
         state.value = next
     }
@@ -84,6 +98,8 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         seeThrough = store.getBoolean(KEY_SEE_THROUGH, false),
         x = store.getInt(KEY_X, RideOverlayPrefs.UNPLACED),
         y = store.getInt(KEY_Y, RideOverlayPrefs.UNPLACED),
+        width = store.getInt(KEY_WIDTH, 0),
+        height = store.getInt(KEY_HEIGHT, 0),
     )
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
@@ -99,5 +115,7 @@ class SharedPrefsRideOverlaySettings(context: Context) : RideOverlaySettings {
         const val KEY_SEE_THROUGH = "see_through"
         const val KEY_X = "x"
         const val KEY_Y = "y"
+        const val KEY_WIDTH = "width"
+        const val KEY_HEIGHT = "height"
     }
 }
