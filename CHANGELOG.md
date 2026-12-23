@@ -2,9 +2,17 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
-## 1.6.0 (in testing)
+## Unreleased
 
-Not released yet. [Release candidates](https://github.com/digitalducktape/openride/releases) are being tested on the Bike and Bike+. Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
+### Added
+
+### Changed
+
+### Fixed
+
+## 1.6.0 (2026-12-23)
+
+Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
 
 ### Added
 
@@ -15,8 +23,8 @@ Not released yet. [Release candidates](https://github.com/digitalducktape/openri
 - Music controls beside a fullscreen class, and a way to turn on music access without leaving the class. ([#118](https://github.com/digitalducktape/openride/pull/118), [#121](https://github.com/digitalducktape/openride/pull/121))
 - Heart rate from a watch paired through [Grupetto](https://github.com/doudar/grupetto). A paired strap takes priority. ([#114](https://github.com/digitalducktape/openride/pull/114))
 - OpenRide can tell Grupetto 0.0.81 or newer when a ride starts, pauses or ends, so a paired watch can follow along. Android asks for permission once. ([#120](https://github.com/digitalducktape/openride/pull/120))
-
 - OpenRide asks once if you want your numbers over other apps, so you no longer have to find the switch in **Settings** first. The switch is still there. ([#124](https://github.com/digitalducktape/openride/issues/124))
+- Support for a regular Bike with Peloton's newer tablet (`g700`, Android 13), based on [AfferFree](https://github.com/doudar/AfferFree) 0.3.3. It hasn't been tried on that tablet yet.
 
 ### Changed
 

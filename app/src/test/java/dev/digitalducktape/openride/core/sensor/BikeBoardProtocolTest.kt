@@ -127,4 +127,23 @@ class BikeBoardProtocolTest {
             assertEquals("$model", false, SensorDataLink.isOriginalBike(model))
         }
     }
+
+    @Test
+    fun `a newer tablet is a regular Bike only when Peloton's setting or its own service says so`() {
+        fun regular(model: String?, platform: String?, readsBikes: Boolean = false, device: String? = null) =
+            SensorDataLink.isOriginalBikeOnNewTablet(model, device, { platform }, { readsBikes })
+
+        assertEquals(true, regular("G700", "v1"))
+        assertEquals(true, regular("PLTN-ATR01", " V1 "))
+        assertEquals(true, regular("PLTN-RTR01", "v1", device = "g700"))
+        // Nothing set: only if the tablet's own service offers to read a bike.
+        assertEquals(true, regular("G700", null, readsBikes = true))
+        assertEquals(false, regular("G700", " "))
+        // A Bike+ or another machine on the same tablet, whatever the service offers.
+        listOf("titan", "tread", "row", "v2").forEach { assertEquals(it, false, regular("G700", it, readsBikes = true)) }
+        // Other tablets keep the path they had.
+        listOf(null, "", "PLTN-RB1VQ", "PLTN-TTR01", "Pixel 8").forEach {
+            assertEquals("$it", false, regular(it, "v1", readsBikes = true, device = "topaz"))
+        }
+    }
 }
