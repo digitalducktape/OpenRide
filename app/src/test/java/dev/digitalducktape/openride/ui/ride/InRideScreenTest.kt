@@ -1,11 +1,22 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
@@ -16,6 +27,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +40,7 @@ class InRideScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `Just Ride renders OutputHero, PowerZoneGauge, and unified RideMetricsDock with effort graph`() {
+    fun `Just Ride shows the three primary metrics large, above the bar it shares with classes`() {
         var pauses = 0
         var ends = 0
         val samples = List(20) { i ->
@@ -53,21 +65,26 @@ class InRideScreenTest {
                     uiState = state,
                     onPauseResume = { pauses++ },
                     onEndRide = { ends++ },
+                    onStayPaused = {},
                 )
             }
         }
 
         compose.onNodeWithText("10:15").assertIsDisplayed()
         compose.onNodeWithText("Zone 3 · Tempo").assertIsDisplayed()
-        compose.onNodeWithText("OUTPUT · Z3").assertIsDisplayed()
-        compose.onNodeWithText("CADENCE · RPM").assertIsDisplayed()
-        compose.onNodeWithText("84").assertIsDisplayed()
-        compose.onNodeWithText("47").assertIsDisplayed()
+        compose.onNodeWithText("OUTPUT (W)").assertIsDisplayed()
+        compose.onNodeWithText("CADENCE (RPM)").assertIsDisplayed()
         compose.onNodeWithText("144").assertIsDisplayed()
-
-        // Tapping CADENCE switches the unified dock's effort graph metric cleanly.
+        compose.onNodeWithText("RESISTANCE (%)").assertIsDisplayed()
+        // Large in the middle, and again in the bar it shares with classes.
+        for (value in listOf("179", "84", "47")) compose.onAllNodesWithText(value).assertCountEquals(2)
+        compose.onNodeWithText("168").assertIsDisplayed()
+        compose.onNodeWithText("3.25").assertIsDisplayed()
+        compose.onNodeWithText("103").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Power zone 3, Tempo").assertCountEquals(2)
+        compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric").assertIsDisplayed()
         compose.onNodeWithText("CADENCE · RPM").performClick()
-        compose.onNodeWithText("CADENCE").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Effort graph showing Cadence, tap to switch metric").assertIsDisplayed()
 
         compose.onNodeWithText("Pause").performClick()
         compose.onNodeWithText("End").performClick()
@@ -76,13 +93,50 @@ class InRideScreenTest {
     }
 
     @Test
-    fun `Just Ride displays single inline auto-pause notice in dock without duplicate top banner`() {
+    fun `music panel and route progress have separate space from the active dashboard`() {
+        val state = InRideUiState(
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(84, 47, 179, 19.2),
+            ftp = 200,
+            routePosition = RoutePosition(
+                distanceAlongMeters = 1_609.34,
+                totalDistanceMeters = 4_828.02,
+                elevationMeters = 120.0,
+                gradePercent = 3.5,
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {},
+                    // The real panel reserves 392 dp × (128 dp art + two 16 dp insets).
+                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                )
+            }
+        }
+
+        val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val route = compose.onNodeWithText("+3.5% grade  •  2.00 mi to go")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("CADENCE (RPM)", "OUTPUT (W)", "RESISTANCE (%)", "Zone 3 · Tempo")) {
+            val metric = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$label is to the right of music", metric.left >= music.right)
+            assertTrue("$label is above the route", metric.bottom <= route.top)
+        }
+    }
+
+    @Test
+    fun `Just Ride makes auto pause central and allows staying paused`() {
+        var staysPaused = 0
         val state = InRideUiState(
             elapsedSec = 120,
             sessionState = RideSessionState.Paused,
             autoPaused = true,
             metrics = BikeMetrics(cadenceRpm = 0, resistancePercent = 35, powerWatts = 0, speedMph = 0.0),
             aggregates = LiveAggregates(avgCadence = 75, maxCadence = 88, avgPower = 140, maxPower = 180, avgResistance = 38, outputKj = 16.8),
+            heartRateBpm = 138,
+            heartRateConnectionState = ConnectionState.Connected,
+            ftp = 200,
         )
 
         compose.setContent {
@@ -91,23 +145,59 @@ class InRideScreenTest {
                     uiState = state,
                     onPauseResume = {},
                     onEndRide = {},
+                    onStayPaused = { staysPaused++ },
                 )
             }
         }
 
-        compose.onNodeWithText("Resume").assertIsDisplayed()
+        compose.onNodeWithText("Stay paused").assertIsDisplayed().performClick()
+        assertEquals(1, staysPaused)
         compose.onNodeWithText("End").assertIsDisplayed()
         compose.onNodeWithText("AUTO-PAUSED").assertIsDisplayed()
         compose.onNodeWithText("Pedal to resume").assertIsDisplayed()
-        compose.onAllNodesWithText("Auto-paused. Pedal to resume").assertCountEquals(0)
+        compose.onNodeWithText("02:00").assertIsDisplayed()
+        compose.onNodeWithText("♥ 138 BPM").assertIsDisplayed()
+        compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
+        compose.onAllNodesWithText("Zone 1 · Active Recovery").assertCountEquals(0)
     }
 
     @Test
-    fun `Just Ride displays sensors-offline notice in dock and route progress above dock`() {
+    fun `manual pause stays prominent while pedaling and Resume invokes ride action`() {
+        var resumes = 0
+        var state by mutableStateOf(
+            InRideUiState(
+                elapsedSec = 615,
+                sessionState = RideSessionState.Paused,
+                metrics = BikeMetrics(cadenceRpm = 84, resistancePercent = 47, powerWatts = 179, speedMph = 19.2),
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(state, onPauseResume = { resumes++ }, onEndRide = {}, onStayPaused = {})
+            }
+        }
+
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithText("10:15").assertIsDisplayed()
+        compose.onNodeWithText("Ride time stopped").assertIsDisplayed()
+        compose.onNodeWithText("Still paused · Tap Resume to record").assertIsDisplayed()
+        compose.onNodeWithText("Resume").performClick()
+        assertEquals(1, resumes)
+        compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
+
+        state = state.copy(metrics = BikeMetrics.ZERO)
+        compose.onNodeWithText("Still paused · Tap Resume to record").assertDoesNotExist()
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Just Ride displays recorded totals with offline notice and route progress`() {
         val state = InRideUiState(
             elapsedSec = 300,
             sessionState = RideSessionState.Active,
             sensorsOffline = true,
+            distanceMiles = 3.25,
+            aggregates = LiveAggregates(avgPower = 168, outputKj = 50.4),
             routePosition = RoutePosition(
                 distanceAlongMeters = 1_609.34,
                 totalDistanceMeters = 4_828.02,
@@ -123,12 +213,17 @@ class InRideScreenTest {
                     uiState = state,
                     onPauseResume = {},
                     onEndRide = {},
+                    onStayPaused = {},
                 )
             }
         }
 
-        compose.onNodeWithText("BIKE SENSORS OFFLINE").assertIsDisplayed()
-        compose.onNodeWithText("Check bike connection").assertIsDisplayed()
+        compose.onNodeWithText("BIKE CONNECTION LOST").assertIsDisplayed()
+        compose.onNodeWithText("Your recorded ride is intact").assertIsDisplayed()
+        compose.onNodeWithText("05:00").assertIsDisplayed()
+        compose.onNodeWithText("3.25 mi  ·  50 kJ").assertIsDisplayed()
+        compose.onNodeWithText("Reconnecting to bike…").assertIsDisplayed()
+        compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
         compose.onNodeWithText("+3.5% grade  •  2.00 mi to go").assertIsDisplayed()
     }
 }

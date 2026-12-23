@@ -174,6 +174,13 @@ class VideoRideHudSnapshots {
             ),
             Shot("video-hud-hidden", liveHr, hudVisible = false),
             Shot(
+                "video-hud-hidden-manual-paused",
+                liveHr.copy(sessionState = RideSessionState.Paused),
+                hudVisible = false,
+                classMuted = true,
+                nowPlaying = NowPlaying("com.example.music", "Title", "Artist", null, null, isPlaying = true, canPrevious = true, canNext = true),
+            ),
+            Shot(
                 "video-hud-hidden-music",
                 liveHr,
                 hudVisible = false,
@@ -263,6 +270,8 @@ class VideoRideHudSnapshots {
                             }
                         } else {
                             FullscreenControlRail(
+                                isPaused = shot.state.isPaused,
+                                onPauseResume = {},
                                 showMusicToggle = shot.classMuted && shot.nowPlaying != null,
                                 musicExpanded = true,
                                 onRestoreHud = {},
@@ -279,6 +288,18 @@ class VideoRideHudSnapshots {
                             uiState = shot.state,
                             selectedGraphMetric = shot.graphMetric,
                         )
+                    } else {
+                        VideoHudLabels.hiddenHudNotice(shot.state)?.let { notice ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(OrColors.Surface)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VideoStatusNotice(notice = notice, compactInline = true)
+                            }
+                        }
                     }
                 }
             }
