@@ -422,6 +422,8 @@ fun VideoRideScreen(
                 }
             } else {
                 FullscreenControlRail(
+                    isPaused = uiState.isPaused,
+                    onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
                     showMusicToggle = showFullscreenMusic,
                     musicExpanded = fullscreenMusicOpen,
                     onRestoreHud = { overlayVisible = true },
@@ -441,7 +443,7 @@ fun VideoRideScreen(
             RideMetricsDock(uiState = uiState)
         }
 
-        val hiddenNotice = if (!overlayVisible) VideoHudLabels.dockNotice(uiState) else null
+        val hiddenNotice = if (!overlayVisible) VideoHudLabels.hiddenHudNotice(uiState) else null
         AnimatedVisibility(
             visible = hiddenNotice != null,
             enter = expandVertically(animationSpec = tween(150)) + fadeIn(animationSpec = tween(150)),
