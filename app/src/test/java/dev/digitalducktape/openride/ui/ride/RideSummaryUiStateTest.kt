@@ -26,6 +26,12 @@ class RideSummaryUiStateTest {
     }
 
     @Test
+    fun `the FTP suggestion says what it would replace`() {
+        assertEquals("Up from 200 W\n95% of your best 20 minutes", RideSummaryUiState.ftpBasis(200))
+        assertEquals("95% of your best 20 minutes", RideSummaryUiState.ftpBasis(null))
+    }
+
+    @Test
     fun `side column only when there are games or an FTP suggestion`() {
         assertFalse(RideSummaryUiState(ride = ride).hasSideColumn)
         assertTrue(RideSummaryUiState(ride = ride, suggestedFtp = 210).hasSideColumn)

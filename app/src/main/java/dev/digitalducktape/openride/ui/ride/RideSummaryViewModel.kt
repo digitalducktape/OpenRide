@@ -32,7 +32,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Also surfaces an FTP suggestion (PRD P1-3): once the ride is at least 20 minutes long,
  * [FtpEstimator] proposes 95% of the ride's best 20-minute average power as an FTP update for
- * the rider who logged it, applied via [applySuggestedFtp].
+ * the rider who logged it, applied via [applySuggestedFtp]. Only a higher FTP is offered: an easy
+ * ride says nothing about what the rider can do.
  */
 class RideSummaryViewModel(
     private val rideRepository: RideRepository,
@@ -56,8 +57,12 @@ class RideSummaryViewModel(
     val gameBadge: StateFlow<String?> = _gameBadge.asStateFlow()
 
     private val _suggestedFtp = MutableStateFlow<Int?>(null)
-    /** Suggested FTP in watts, or `null` if the ride is shorter than 20 minutes. */
+    /** Suggested FTP in watts, or `null` if the ride is under 20 minutes or doesn't beat [currentFtp]. */
     val suggestedFtp: StateFlow<Int?> = _suggestedFtp.asStateFlow()
+
+    private val _currentFtp = MutableStateFlow<Int?>(null)
+    /** The rider's FTP when the summary loaded, before any update made here; `null` if unset. */
+    val currentFtp: StateFlow<Int?> = _currentFtp.asStateFlow()
 
     private val _ftpApplied = MutableStateFlow(false)
     /** `true` once [applySuggestedFtp] has successfully updated the rider's profile. */
@@ -74,13 +79,15 @@ class RideSummaryViewModel(
         _samples.value = loadedSamples
         _gameBadge.value = GameLabels.planBadge(loadedRide?.gamePlan)
         _gameResults.value = GameLabels.resultRows(rideRepository.getGameResults(rideId))
-        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)
+        val ftp = loadedRide?.let { profileRepository.getProfile(it.profileId) }?.ftp
+        _currentFtp.value = ftp
+        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
     }
 
     /**
      * Applies [suggestedFtp] to the profile that logged this ride. No-op if the ride hasn't
-     * loaded, there's no suggestion (ride under 20 minutes), or the profile has since been
+     * loaded, there's no suggestion, or the profile has since been
      * deleted.
      */
     suspend fun applySuggestedFtp() {

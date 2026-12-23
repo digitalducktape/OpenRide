@@ -209,6 +209,32 @@ class RideSummaryViewModelTest {
         assertEquals(190, viewModel.suggestedFtp.value) // 95% of 200W
     }
 
+    private suspend fun TestScope.summaryAtFtp(ftp: Int?): RideSummaryViewModel {
+        profileRepository.updateProfile(requireNotNull(profileRepository.getProfile(profileId)).copy(ftp = ftp))
+        val samples = (0 until 1200).map { t -> RideSample(rideId = 0L, tSec = t, cadence = 90, resistance = 50, power = 200) }
+        val rideId = rideRepository.saveRide(longRideOf(power = 200), samples) // estimates 190 W
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        return RideSummaryViewModel(rideRepository, profileRepository, manager, rideId).also { it.load() }
+    }
+
+    @Test
+    fun `an estimate that doesn't beat the rider's FTP is not suggested`() = runTest {
+        assertNull(summaryAtFtp(240).suggestedFtp.value)
+        assertNull(summaryAtFtp(190).suggestedFtp.value)
+    }
+
+    @Test
+    fun `a higher estimate is suggested beside the FTP it would replace`() = runTest {
+        val viewModel = summaryAtFtp(180)
+        assertEquals(190, viewModel.suggestedFtp.value)
+        assertEquals(180, viewModel.currentFtp.value)
+
+        viewModel.applySuggestedFtp()
+
+        assertEquals(190, profileRepository.getProfile(profileId)?.ftp)
+        assertEquals(180, viewModel.currentFtp.value) // still says what it went up from
+    }
+
     @Test
     fun `applySuggestedFtp updates the profile that logged the ride and flips ftpApplied`() = runTest {
         val samples = (0 until 1200).map { t -> RideSample(rideId = 0L, tSec = t, cadence = 90, resistance = 50, power = 200) }

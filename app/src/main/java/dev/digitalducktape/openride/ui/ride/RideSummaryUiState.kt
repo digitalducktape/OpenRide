@@ -18,8 +18,9 @@ data class RideSummaryUiState(
     /** "Demo · 20 min" for a game ride (#35), else null. */
     val gameBadge: String? = null,
     val gameResults: List<GameLabels.ResultRow> = emptyList(),
-    /** Suggested FTP in watts, or `null` for a ride under 20 minutes. */
+    /** Suggested FTP in watts, or `null` for a ride under 20 minutes or one that doesn't beat [currentFtp]. */
     val suggestedFtp: Int? = null,
+    val currentFtp: Int? = null,
     val ftpApplied: Boolean = false,
     /** Time-in-zone breakdown from the ride's snapshotted max HR, or `null` when unavailable. */
     val hrZoneSummary: HeartRateZoneSummary? = HeartRateZones.summarize(samples, ride?.maxHeartRateBpm),
@@ -34,6 +35,10 @@ data class RideSummaryUiState(
         /** The delete confirmation's body (#84): what goes, and that it can't come back. */
         const val DELETE_WARNING =
             "It leaves your history, totals and personal records, along with its graph and any game results. This can't be undone."
+
+        /** Under the FTP suggestion: what it would replace, and where the number comes from. */
+        fun ftpBasis(currentFtp: Int?): String =
+            (currentFtp?.let { "Up from $it W\n" } ?: "") + "95% of your best 20 minutes"
 
         /** "45:12 · 380 kcal", or the output in kJ when the bike gave no calories. */
         fun subtitle(ride: Ride): String =
