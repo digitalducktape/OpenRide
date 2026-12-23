@@ -140,8 +140,9 @@ internal enum class HrThermometerStage {
  * - In Z5 (90%..100%+ of [maxHeartRateBpm]), segment 5 grows upward and the white marker becomes a
  *   vertical thermometer (`Warm` at 90%, `Hot` at 95%, brimming `Redline` + subtle heat shimmer at
  *   >=98% and above 100%).
- * - Compact slots (`segmentHeight < 6.dp`, e.g. floating metrics card) gracefully fall back to the
- *   bottom-anchored raised Z5 bar with a crimson-tipped marker.
+ * - Compact slots (`segmentHeight < 6.dp`) gracefully fall back to the
+ *   bottom-anchored raised Z5 bar with a crimson-tipped marker. [headroom] reserves space for the
+ *   thermometer above the rail in tight layouts.
  */
 @Composable
 fun HrZoneGauge(
@@ -153,6 +154,9 @@ fun HrZoneGauge(
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
     animate: Boolean = true,
+    headroom: Dp = 0.dp,
+    trackBackground: Color = Color.Transparent,
+    inactiveSegmentAlpha: Float = 0.32f,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = HeartRateZone.positionInGauge(bpm, maxHeartRateBpm)
@@ -187,7 +191,7 @@ fun HrZoneGauge(
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
         else -> "No heart rate reading"
     }
-    val canvasHeight = segmentHeight + 8.dp
+    val canvasHeight = segmentHeight + 8.dp + headroom
 
     Canvas(
         modifier = modifier
@@ -212,6 +216,17 @@ fun HrZoneGauge(
             HrThermometerStage.Redline -> baseBarHeight + 4.5.dp.toPx()
         }
 
+        if (trackBackground.alpha > 0f) {
+            // Keep the spectrum readable over bright or moving video without tinting its colours.
+            val trackTop = baselineY - baseBarHeight - 6.dp.toPx()
+            drawRoundRect(
+                color = trackBackground,
+                topLeft = Offset(0f, trackTop),
+                size = Size(trackWidth, size.height - trackTop),
+                cornerRadius = CornerRadius(3.dp.toPx()),
+            )
+        }
+
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
@@ -228,7 +243,7 @@ fun HrZoneGauge(
                 isZ5Seg && effectiveStage == HrThermometerStage.Hot -> ThermoHotBody
                 !hasLiveSignal && activeIndex == null -> inactiveColor
                 isActiveSeg || (isZ5Seg && effectiveStage != HrThermometerStage.Normal) -> baseColor
-                else -> baseColor.copy(alpha = 0.32f)
+                else -> baseColor.copy(alpha = inactiveSegmentAlpha)
             }
             drawRoundRect(
                 color = segColor,

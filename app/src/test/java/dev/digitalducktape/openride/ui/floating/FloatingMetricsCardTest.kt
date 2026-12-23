@@ -293,7 +293,7 @@ class FloatingMetricsCardTest {
     fun `the solid row shows the zone gauge under the heart rate`() {
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
-        compose.onNodeWithText("HR").assertIsDisplayed()
+        compose.onNodeWithText("Heart rate").assertIsDisplayed()
         compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
@@ -302,7 +302,6 @@ class FloatingMetricsCardTest {
         seeThrough = true
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
         compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
@@ -334,22 +333,67 @@ class FloatingMetricsCardTest {
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.
     @Test
-    fun `more stats shows the zone on the heart rate line and keeps its size when it drops out`() {
+    fun `expanded primary row keeps the heart rate zone visible and stable when signal drops out`() {
         mode = FloatingMode.Expanded
-        details = true
         show(withHeartRate(138))
         for (see in listOf(false, true)) {
             seeThrough = see
             shown = withHeartRate(138)
             compose.waitForIdle()
-            compose.onNodeWithText("138 bpm").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
+            compose.onNodeWithText("138").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
             val live = cardSize()
             shown = withHeartRate(null)
             compose.waitForIdle()
-            compose.onNodeWithText("-- bpm").assertIsDisplayed()
+            compose.onNodeWithText("--").assertIsDisplayed()
             compose.onNodeWithContentDescription("Zone", substring = true).assertDoesNotExist()
             assertEquals("see-through $see", live, cardSize())
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `power and heart rate gauges share a baseline without widening either card`() {
+        val liveRide = withHeartRate(138).copy(ftp = 210)
+        show(liveRide)
+        for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
+            mode = view
+            for (see in listOf(false, true)) {
+                seeThrough = see
+                compose.waitForIdle()
+                val card = cardSize()
+                val powerGauge = compose.onNodeWithContentDescription("Power zone 3, Tempo", useUnmergedTree = true)
+                val hrGauge = compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic", useUnmergedTree = true)
+                assertEquals(powerGauge.fetchSemanticsNode().boundsInRoot.bottom, hrGauge.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+                shown = withHeartRate(138, maxHr = null).copy(ftp = null)
+                compose.waitForIdle()
+                assertEquals(card.width, cardSize().width)
+                shown = liveRide
+                compose.waitForIdle()
+            }
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `compact width stays steady across one two and three digit watts`() {
+        show(ride.copy(ftp = 210))
+        val threeDigits = cardSize().width
+        for (watts in listOf(5, 99, 100, 999)) {
+            shown = ride.copy(ftp = 210, metrics = ride.metrics.copy(powerWatts = watts))
+            compose.waitForIdle()
+            assertEquals(threeDigits, cardSize().width)
+        }
+    }
+
+    @Test
+    fun `both full peak markers are enabled in compact and expanded`() {
+        val highHr = withHeartRate(185)
+        show(highHr.copy(ftp = 210, metrics = highHr.metrics.copy(powerWatts = 420)))
+        for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
+            mode = view
+            compose.onNodeWithContentDescription("Power zone 7 neuromuscular, full blaze").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Heart rate at redline, zone 5 peak").assertIsDisplayed()
         }
     }
 

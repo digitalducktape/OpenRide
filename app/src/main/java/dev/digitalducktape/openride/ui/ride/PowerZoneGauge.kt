@@ -123,7 +123,7 @@ internal enum class PowerMatchStage {
  * - In Z7 (150%..200%+ FTP), segment 7 rises upward while the white marker morphs through three
  *   stages: unlit matchstick (`Emerging` at 150%), dancing flame (`Lit` at 180%), and roaring
  *   engulfing fire + rising embers (`Blaze` at >=195% and above 200% FTP).
- * - Tight slots can keep the outlined marker with [allowMatchstick] disabled.
+ * - [headroom] reserves space above the rail for the flame in tight layouts.
  * - The ~12.5 fps flat-Canvas fire ticker runs ONLY during active Lit/Blaze sprints, reads phase
  *   strictly inside the draw lambda (zero recompositions), and reuses a single pre-allocated [Path].
  */
@@ -137,7 +137,9 @@ fun PowerZoneGauge(
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
     animate: Boolean = true,
-    allowMatchstick: Boolean = true,
+    headroom: Dp = 0.dp,
+    trackBackground: Color = Color.Transparent,
+    inactiveSegmentAlpha: Float = 0.32f,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = PowerZone.positionInGauge(powerWatts, ftpWatts)
@@ -150,7 +152,7 @@ fun PowerZoneGauge(
 
     val effectiveStage = rememberPowerMatchStage(powerWatts = powerWatts, ftpWatts = ftpWatts)
 
-    val showMatchstick = allowMatchstick && segmentHeight >= 6.dp && effectiveStage != PowerMatchStage.Normal
+    val showMatchstick = segmentHeight >= 6.dp && effectiveStage != PowerMatchStage.Normal
     val shouldAnimateFire = animate && showMatchstick &&
         (effectiveStage == PowerMatchStage.Lit || effectiveStage == PowerMatchStage.Blaze)
     val firePhaseState = remember { mutableFloatStateOf(0f) }
@@ -174,7 +176,7 @@ fun PowerZoneGauge(
         zone != null -> "Power zone ${zone.number}, ${zone.label}"
         else -> "Power zones"
     }
-    val canvasHeight = segmentHeight + 8.dp
+    val canvasHeight = segmentHeight + 8.dp + headroom
 
     Canvas(
         modifier = modifier
@@ -200,6 +202,17 @@ fun PowerZoneGauge(
             PowerMatchStage.Blaze -> baseBarHeight + 4.5.dp.toPx()
         }
 
+        if (trackBackground.alpha > 0f) {
+            // Keep the spectrum readable over bright or moving video without tinting its colours.
+            val trackTop = baselineY - baseBarHeight - 6.dp.toPx()
+            drawRoundRect(
+                color = trackBackground,
+                topLeft = Offset(0f, trackTop),
+                size = Size(trackWidth, size.height - trackTop),
+                cornerRadius = CornerRadius(3.dp.toPx()),
+            )
+        }
+
         for (i in 0 until count) {
             val left = i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
@@ -216,7 +229,7 @@ fun PowerZoneGauge(
                 isZ7Seg && effectiveStage == PowerMatchStage.Lit -> MatchZ7LitBody
                 !hasLiveSignal && activeIndex == null -> inactiveColor
                 isActiveSeg || (isZ7Seg && effectiveStage != PowerMatchStage.Normal) -> baseColor
-                else -> baseColor.copy(alpha = 0.32f)
+                else -> baseColor.copy(alpha = inactiveSegmentAlpha)
             }
             drawRoundRect(
                 color = segColor,

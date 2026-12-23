@@ -146,17 +146,18 @@ object FloatingMetricsLabels {
     fun compact(ride: InRideUiState, chosen: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW): List<FloatingMetric> =
         chosen.mapNotNull { metric(it, ride) }
 
-    /** The expanded card's big numbers, each with its average and best under it. */
+    /** The expanded card's live bike readings, plus heart rate when available. */
     fun primary(ride: InRideUiState): List<FloatingMetric> =
-        listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance).mapNotNull { metric(it, ride) }
+        listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance, FloatingMetricId.HeartRate)
+            .mapNotNull { metric(it, ride) }
 
     /** The expanded card's second row: everything else. */
     fun secondary(ride: InRideUiState): List<FloatingMetric> =
-        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
+        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput)
             .mapNotNull { metric(it, ride) }
 
     /**
-     * The expanded card's "More stats": averages and bests, then everything the big three leave out.
+     * The expanded card's "More stats": averages and bests, then everything the live metrics leave out.
      * Each is a label and a value with its unit ("Avg output", "161 W").
      */
     fun details(ride: InRideUiState): List<Pair<String, String>> = buildList {
@@ -165,7 +166,7 @@ object FloatingMetricsLabels {
         add("Avg cadence" to "${ride.aggregates.avgCadence} rpm")
         add("Best cadence" to "${ride.aggregates.maxCadence} rpm")
         add("Avg resistance" to "${ride.aggregates.avgResistance} %")
-        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
+        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput)
             .forEach { id -> metric(id, ride)?.let { add(it.label to "${it.value} ${it.unit}") } }
     }
 
