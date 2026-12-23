@@ -161,8 +161,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }.distinctUntilChanged().collect { view -> appContainer.rideSessionTracker?.overlayShowing(view) }
         }
         scope.launch {
-            // The overlay window keeps the screen on while the ride is moving, as the ride screen does.
-            rides.isRideActive.collect { active -> updateParams { setKeepScreenOn(active) } }
+            // The overlay window keeps the screen on through the ride and brief pauses, as the ride screen does.
+            rides.keepAwake.collect { awake -> updateParams { setKeepScreenOn(awake) } }
         }
     }
 
@@ -216,7 +216,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             gravity = Gravity.TOP or Gravity.START
             x = if (prefs.x == RideOverlayPrefs.UNPLACED) 0 else prefs.x
             y = if (prefs.y == RideOverlayPrefs.UNPLACED) margin else prefs.y
-            setKeepScreenOn(rides.isRideActive.value)
+            setKeepScreenOn(rides.keepAwake.value)
         }
         // First time: top-right, where video players usually keep the least. Known after the first layout.
         var unplaced = prefs.x == RideOverlayPrefs.UNPLACED

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.music.NowPlaying
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -60,6 +61,7 @@ class VideoRideHudSnapshots {
         val nowPlaying: NowPlaying? = null,
         val graphMetric: EffortGraphMetric = EffortGraphMetric.OUTPUT,
         val remainingSec: Int? = null,
+        val stage: ClassStage = ClassStage.PLAYING,
     )
 
     private fun sampleIntervalWave(extreme: Boolean = false): List<RideSample> =
@@ -184,6 +186,8 @@ class VideoRideHudSnapshots {
             Shot("video-hud-hr-z5-warm", withZones(168)),
             Shot("video-hud-hr-z5-redline", withZones(184)),
             Shot("video-hud-hr-zones-lost", withZones(null)),
+            Shot("video-hud-class-complete", liveHr, stage = ClassStage.COMPLETE),
+            Shot("video-hud-cooldown", liveHr, stage = ClassStage.COOLDOWN),
         )
 
         var shot by mutableStateOf(cases.first())
@@ -197,8 +201,15 @@ class VideoRideHudSnapshots {
                 ) {
                     shot.state.goalProgress?.let { GoalHairline(it) }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-                        // Simulated 16:9 YouTube class video area centered inside the black viewport.
-                        Box(
+                        if (shot.stage != ClassStage.PLAYING) {
+                            ClassCompletePanel(
+                                stage = shot.stage,
+                                elapsedSec = shot.state.elapsedSec,
+                                onKeepRiding = {},
+                                onFinish = {},
+                                modifier = Modifier.padding(horizontal = 128.dp).fillMaxSize(),
+                            )
+                        } else Box( // Simulated 16:9 YouTube class video area centered inside the black viewport.
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .then(

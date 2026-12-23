@@ -348,4 +348,71 @@ class InRideViewModelTest {
         profileRepository.updateProfile(profile.copy(maxHeartRateBpm = 195))
         assertEquals(180, rideRepository.getRide(savedRide.id)!!.maxHeartRateBpm)
     }
+
+    // --- When a class ends --------------------------------------------------------------------
+
+    @Test
+    fun `pedaledRecently looks at the last ten recorded seconds`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope, autoPauseEnabled = { false })
+        val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder)
+        manager.start(profileId, entry = RideEntry.CLASSES, route = false)
+        assertFalse(viewModel.pedaledRecently())
+
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(2_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertTrue(viewModel.pedaledRecently())
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertFalse(viewModel.pedaledRecently())
+    }
+
+    @Test
+    fun `awaitRiderStopped wants a whole minute off the pedals in a row`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder)
+        manager.start(profileId, entry = RideEntry.CLASSES, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        var stopped = false
+        backgroundScope.launch { viewModel.awaitRiderStopped(); stopped = true }
+
+        advanceTimeBy(300_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(50_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(5_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(58_000)
+        runCurrent()
+        assertFalse(stopped)
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertTrue(stopped)
+    }
+
+    @Test
+    fun `awaitRiderStopped waits out a manual pause, but not a dead sensor`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder)
+        manager.start(profileId, entry = RideEntry.CLASSES, route = false)
+        manager.pause()
+        var stopped = false
+        backgroundScope.launch { viewModel.awaitRiderStopped(); stopped = true }
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertFalse(stopped)
+
+        // Its last reading still says 80 rpm, which is no evidence of anyone riding.
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        manager.resume()
+        advanceTimeBy(61_000)
+        runCurrent()
+        assertTrue(stopped)
+    }
 }
