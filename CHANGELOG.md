@@ -6,9 +6,13 @@ What changed in each OpenRide release, newest first. The APKs are on the [Releas
 
 ### Added
 
+- The floating card shows the same power and heart rate zone gauges as the ride screens. ([#129](https://github.com/digitalducktape/openride/pull/129))
+
 ### Changed
 
 ### Fixed
+
+- The floating card goes back to where you put it after you open and close the full card. It used to stay in the middle of the screen, over the video. ([#129](https://github.com/digitalducktape/openride/pull/129))
 
 ## 1.6.0 (2026-12-23)
 
@@ -18,7 +22,7 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio). T
 
 - Heart rate zones. Enter a birth year or a max heart rate in **Settings → Edit profile**, and your heart rate shows its zone on the ride screens and the floating card. The ride summary shows your time in each zone. ([#115](https://github.com/digitalducktape/openride/pull/115), [#116](https://github.com/digitalducktape/openride/pull/116))
 - A live graph of the last two and a half minutes in classes and Just Ride. Tap cadence, output, resistance or heart rate to choose what it shows. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
-- A seven-zone power gauge under your output, if you've set an FTP. The floating card shows it too. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
+- A seven-zone power gauge under your output, if you've set an FTP. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
 - The time left in a class. Tap the timers to hide them. ([#118](https://github.com/digitalducktape/openride/pull/118), [#121](https://github.com/digitalducktape/openride/pull/121))
 - Music controls beside a fullscreen class, and a way to turn on music access without leaving the class. ([#118](https://github.com/digitalducktape/openride/pull/118), [#121](https://github.com/digitalducktape/openride/pull/121))
 - Heart rate from a watch paired through [Grupetto](https://github.com/doudar/grupetto). A paired strap takes priority. ([#114](https://github.com/digitalducktape/openride/pull/114))
@@ -33,7 +37,6 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio). T
 
 ### Fixed
 
-- The floating card goes back to where you put it after you open and close the full card. It used to stay in the middle of the screen, over the video.
 - OpenRide can read the sensors through Grupetto when both are installed, so they don't compete for the bike's USB connection. ([#111](https://github.com/digitalducktape/openride/pull/111))
 - **Hide class captions** also catches captions that load late, at the start of a class. ([#112](https://github.com/digitalducktape/openride/pull/112))
 - On a Bike+ with Grupetto or AfferFree installed, resistance and output could drop to 0 when the apps competed for the bike's USB connection. OpenRide now has permission to share their connection and backs off when another app is using it. If Android refuses, a notice says how to fix it. ([#123](https://github.com/digitalducktape/openride/pull/123))
