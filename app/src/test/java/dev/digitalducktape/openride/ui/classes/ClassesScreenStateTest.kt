@@ -66,6 +66,13 @@ class ClassesScreenStateTest {
     }
 
     @Test
+    fun `refreshing keeps the content on screen`() {
+        val state = ClassesScreenState.from(loaded.copy(refreshing = true), ClassFilters(), listOf(section), null, emptyMap())
+        assertTrue(state.refreshing)
+        assertEquals(ClassesBody.Shelves(listOf(section)), state.body)
+    }
+
+    @Test
     fun `the length chip reads Any length when unset`() {
         assertEquals("Any length", ClassesScreenState.lengthChipLabel(LengthFilter.Any))
         assertEquals("About 20 min", ClassesScreenState.lengthChipLabel(LengthFilter.About20))

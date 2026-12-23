@@ -25,9 +25,12 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -174,6 +177,38 @@ class ClassesViewModelTest {
 
         val captured = stateDuringSecondFetch as ClassesUiState.Loaded
         assertEquals(1, captured.sections.size)
+        assertTrue(captured.refreshing)
+        assertFalse((viewModel.uiState.value as ClassesUiState.Loaded).refreshing)
+    }
+
+    @Test
+    fun `leaving the tab mid-refresh doesn't leave it refreshing`() = runTest {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var block = false
+        val (viewModel, _) = viewModel(
+            backgroundScope,
+            FeedFetcher { url ->
+                if (block) {
+                    started.countDown()
+                    release.await()
+                }
+                if (url.contains("feeds/videos.xml")) fixtureXml() else pageHtml().byteInputStream()
+            },
+        )
+        viewModel.refresh()
+
+        block = true
+        val refresh = CoroutineScope(Job()).launch { viewModel.refresh() }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue((viewModel.uiState.value as ClassesUiState.Loaded).refreshing)
+        refresh.cancel()
+        release.countDown()
+        refresh.join()
+
+        val loaded = viewModel.uiState.value as ClassesUiState.Loaded
+        assertFalse(loaded.refreshing)
+        assertEquals(1, loaded.sections.size)
     }
 
     @Test

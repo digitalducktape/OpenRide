@@ -12,7 +12,6 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
-import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.ClassSource
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -33,6 +32,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Classes tab (PRD P0-6, T10): loads each configured channel's videos via
@@ -160,14 +160,17 @@ class ClassesViewModel(
      * [ClassesUiState.Loaded] write below still replaces it once the new fetch completes.
      */
     suspend fun refresh() {
-        if (_uiState.value !is ClassesUiState.Loaded) {
-            _uiState.value = ClassesUiState.Loading
+        _uiState.update { (it as? ClassesUiState.Loaded)?.copy(refreshing = true) ?: ClassesUiState.Loading }
+        try {
+            val sections = contentRepository.channelSections()
+            _uiState.value = ClassesUiState.Loaded(
+                sections = sections,
+                anyRefreshFailed = sections.any { it.refreshFailed },
+            )
+        } finally {
+            // Leaving the tab cancels the fetch; don't come back to a spinner that isn't doing anything.
+            _uiState.update { (it as? ClassesUiState.Loaded)?.copy(refreshing = false) ?: it }
         }
-        val sections = contentRepository.channelSections()
-        _uiState.value = ClassesUiState.Loaded(
-            sections = sections,
-            anyRefreshFailed = sections.any { it.refreshFailed },
-        )
     }
 
     /**
@@ -175,17 +178,13 @@ class ClassesViewModel(
      * player, returns to the same class, or reports a conflict or pending summary. The video's
      * id is recorded on the persisted ride for the "taken" badges.
      *
-     * A non-[Video.startable] video (feed-fallback, unverifiable as public) is refused here with
-     * a transient [messages] notice rather than started — starting one would strand the rider on
-     * YouTube's members-only wall against a black player. It stays refused until a page fetch
-     * re-verifies it.
+     * A video that can't be verified ([refusesUnverified]) is refused with a transient [messages]
+     * notice, and stays refused until a page fetch re-verifies it.
      */
     fun startRideForVideo(video: Video): RideEntryResult {
         val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
-        val session = rideSessionManager.activeSession.value
-        val sameClass = session?.profileId == profileId && session.videoId == video.id && !session.isGameRide
-        if (!video.startable && !sameClass && rideSessionManager.state.value !is RideSessionState.Finished) {
-            _messages.tryEmit("Can't verify this class right now — pull to refresh")
+        if (rideSessionManager.refusesUnverified(video, profileId)) {
+            _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
             return RideEntryResult.Rejected
         }
         val result = rideSessionManager.requestRide(profileId, video.id, entry = RideEntry.CLASSES, route = routeLoaded())
