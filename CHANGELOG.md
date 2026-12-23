@@ -2,6 +2,14 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
+## Unreleased
+
+### Added
+
+### Changed
+
+### Fixed
+
 ## 1.6.0 (2026-12-23)
 
 Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
