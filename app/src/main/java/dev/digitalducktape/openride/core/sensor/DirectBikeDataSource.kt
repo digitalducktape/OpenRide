@@ -8,6 +8,10 @@ import android.util.Log
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +43,7 @@ class DirectBikeDataSource internal constructor(
     private val scope: CoroutineScope,
     private val wanted: Flow<Boolean>,
     private val io: CoroutineContext,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
     /** The link for this bike, or null when it has no board OpenRide can read. */
     private val newLink: (mayAskForUsb: () -> Boolean) -> BikeBoardLink?,
 ) : BoundBikeDataSource {
@@ -103,8 +108,8 @@ class DirectBikeDataSource internal constructor(
             } else {
                 var stable = false
                 try {
-                    readFrom(link) { sessionFrames ->
-                        if (!stable && sessionFrames >= STABLE_SESSION_FRAMES) {
+                    readFrom(link) { reading ->
+                        if (!stable && reading >= STABLE_SESSION) {
                             stable = true
                             ioFailures.set(0)
                             retryMs = RETRY_MIN_MS
@@ -125,21 +130,20 @@ class DirectBikeDataSource internal constructor(
     }
 
     /** Opens [link] and publishes its readings until it fails or the reader is cancelled. */
-    private suspend fun readFrom(link: BikeBoardLink, onSessionFrames: (Long) -> Unit) {
-        var sessionFrames = 0L
+    private suspend fun readFrom(link: BikeBoardLink, onReading: (sinceFirst: Duration) -> Unit) {
+        var first: TimeMark? = null
         try {
             runInterruptible(io) { link.open() }
             while (true) {
                 val reading = runInterruptible(io) { link.read() }
                 framesReceived++
-                sessionFrames++
                 _metrics.value = reading
                 if (_connectionState.value != ConnectionState.Connected) {
                     Log.i(TAG, "reading the board through ${link.name}")
                     failure.clear()
                     _connectionState.value = ConnectionState.Connected
                 }
-                onSessionFrames(sessionFrames)
+                onReading((first ?: timeSource.markNow().also { first = it }).elapsedNow())
                 delay(READ_INTERVAL_MS)
             }
         } finally {
@@ -156,11 +160,12 @@ class DirectBikeDataSource internal constructor(
         const val RETRY_MAX_MS = 8_000L
 
         /**
-         * Minimum frames a link must read (~5 s at [READ_INTERVAL_MS]) before counting as a stable
-         * session that resets retry backoff and [consecutiveIoFailures]. Prevents a USB fight from
-         * sneaking one frame through and hammering the port every [RETRY_MIN_MS].
+         * How long a link must keep reading before it counts as a stable session that resets retry
+         * backoff and [consecutiveIoFailures]. Prevents a USB fight from sneaking one frame through
+         * and hammering the port every [RETRY_MIN_MS]. Time, not frames: the original Bike gives
+         * about 2.5 readings a second, the Bike+ many more.
          */
-        const val STABLE_SESSION_FRAMES = 100L
+        val STABLE_SESSION = 5.seconds
 
         private fun linkFor(context: Context, mayAsk: () -> Boolean): BikeBoardLink? {
             val usb = context.getSystemService(UsbManager::class.java)

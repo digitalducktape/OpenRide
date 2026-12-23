@@ -2,11 +2,16 @@ package dev.digitalducktape.openride.core.sensor
 
 import java.io.IOException
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -18,6 +23,9 @@ import org.junit.Test
 class DirectBikeDataSourceTest {
     private val riding = BikeMetrics(cadenceRpm = 85, resistancePercent = 42, powerWatts = 153, speedMph = 18.2)
 
+    private val CoroutineScope.virtualTime: TimeSource
+        get() = coroutineContext[TestCoroutineScheduler]!!.timeSource
+
     /** Opens links that read [riding] until [failure] says otherwise, and records what happened. */
     private inner class Bench(scope: CoroutineScope, hasBoard: Boolean = true) {
         val events = mutableListOf<String>()
@@ -25,7 +33,7 @@ class DirectBikeDataSourceTest {
         var failure: IOException? = null
         var usbQuestions = 0
 
-        val source = DirectBikeDataSource(scope, wanted, EmptyCoroutineContext) { mayAsk ->
+        val source = DirectBikeDataSource(scope, wanted, EmptyCoroutineContext, scope.virtualTime) { mayAsk ->
             if (hasBoard) link(mayAsk) else null
         }
 
@@ -139,7 +147,7 @@ class DirectBikeDataSourceTest {
         val bench = Bench(backgroundScope)
         // Fail after 2 frames on every attempt (simulates another app preempting USB).
         var readsThisOpen = 0
-        val source = DirectBikeDataSource(backgroundScope, bench.wanted, EmptyCoroutineContext) { _ ->
+        val source = DirectBikeDataSource(backgroundScope, bench.wanted, EmptyCoroutineContext, testTimeSource) { _ ->
             object : BikeBoardLink {
                 override val name = "Bike+ USB"
                 override fun open() {
@@ -175,7 +183,7 @@ class DirectBikeDataSourceTest {
         assertTrue(bench.source.consecutiveIoFailures >= 2)
 
         bench.failure = null
-        advanceTimeBy(DirectBikeDataSource.RETRY_MAX_MS + DirectBikeDataSource.STABLE_SESSION_FRAMES * DirectBikeDataSource.READ_INTERVAL_MS + 500)
+        advanceTimeBy(DirectBikeDataSource.RETRY_MAX_MS + DirectBikeDataSource.STABLE_SESSION.inWholeMilliseconds + 500)
         assertEquals(ConnectionState.Connected, bench.source.connectionState.value)
         assertEquals(0, bench.source.consecutiveIoFailures)
 
@@ -188,6 +196,35 @@ class DirectBikeDataSourceTest {
         advanceTimeBy(DirectBikeDataSource.RETRY_MIN_MS + 200)
         assertEquals(opensBeforeDrop + 1, bench.events.count { it == "open" })
         assertEquals(ConnectionState.Connected, bench.source.connectionState.value)
+    }
+
+    @Test
+    fun `a slow board that reads for several seconds counts as stable`() = runTest {
+        // The original Bike: each reading takes about 400 ms, so 20 readings are 8 s.
+        val clock = TestTimeSource()
+        var reads = 0
+        var failing = true
+        val source = DirectBikeDataSource(backgroundScope, MutableStateFlow(true), EmptyCoroutineContext, clock) { _ ->
+            object : BikeBoardLink {
+                override val name = "SensorData"
+                override fun open() = Unit
+                override fun read(): BikeMetrics {
+                    if (failing) throw IOException("sensor reply timed out")
+                    clock += 400.milliseconds
+                    if (++reads == 20) failing = true
+                    return riding
+                }
+                override fun close() = Unit
+            }
+        }
+        source.start()
+        advanceTimeBy(4_000)
+        assertEquals(3, source.consecutiveIoFailures)
+
+        failing = false
+        advanceTimeBy(4_500)
+        assertEquals("20 slow readings", 20, reads)
+        assertEquals("the drop after a stable session is the first", 1, source.consecutiveIoFailures)
     }
 
     @Test

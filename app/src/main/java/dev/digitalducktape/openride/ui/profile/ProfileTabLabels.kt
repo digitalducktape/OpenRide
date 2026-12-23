@@ -9,7 +9,8 @@ import java.time.Year
 object ProfileTabLabels {
 
     /**
-     * "185 lb  •  FTP 210W  •  Max HR 180 bpm (est.)" (or any subset), or `null` when none is set.
+     * "185 lb  •  FTP 210W  •  Max HR 180 (est.)" (or any subset), or `null` when none is set.
+     * Kept short: a second line would push the Settings page past the screen.
      */
     fun riderDetails(
         profile: Profile,
@@ -20,10 +21,10 @@ object ProfileTabLabels {
         profile.ftp?.let { add("FTP ${it}W") }
         val customMaxHr = profile.maxHeartRateBpm?.takeIf(HeartRateZones::isValidMaxHeartRate)
         if (customMaxHr != null) {
-            add("Max HR $customMaxHr bpm")
+            add("Max HR $customMaxHr")
         } else {
             profile.birthYear?.let { HeartRateZones.estimateMaxHeartRateBpm(it, currentYear) }?.let { est ->
-                add("Max HR $est bpm (est.)")
+                add("Max HR $est (est.)")
             }
         }
     }.takeIf { it.isNotEmpty() }?.joinToString("  •  ")
