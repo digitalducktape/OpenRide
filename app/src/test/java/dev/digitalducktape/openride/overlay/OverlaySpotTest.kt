@@ -34,11 +34,19 @@ class OverlaySpotTest {
     }
 
     @Test
-    fun `a saved spot keeps the size it was dropped at, and fills in what is missing`() {
+    fun `a saved spot keeps the size it was dropped at, and one never moved starts in its corner`() {
         fun RideOverlayPrefs.now() = spot(unplacedX = 1142, unplacedY = 36, width = 742, height = 176)
         assertEquals(OverlaySpot(1080, 394, 840, 614), RideOverlayPrefs(x = 1080, y = 394, width = 840, height = 614).now())
-        assertEquals("saved before sizes were", row(1168, 832), RideOverlayPrefs(x = 1168, y = 832).now())
         assertEquals("never moved", row(1142, 36), RideOverlayPrefs().now())
+    }
+
+    @Test
+    fun `a spot saved before sizes were brings the row back to it, whichever card shows first`() {
+        for (y in listOf(0, 198, 300, 394, 600, 832)) {
+            val spot = RideOverlayPrefs(x = 1168, y = y).spot(unplacedX = 0, unplacedY = 0, width = 840, height = 614)
+            assertEquals(1080 to minOf(y, 394), spot.asFull())
+            assertEquals(1168 to y, spot.asRow())
+        }
     }
 
     @Test

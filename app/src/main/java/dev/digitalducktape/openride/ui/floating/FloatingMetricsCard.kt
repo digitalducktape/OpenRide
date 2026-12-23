@@ -113,7 +113,7 @@ class FloatingMetricsActions(
  * End confirmation and the settings panel, so any host can show it: over other apps, or over
  * an OpenRide screen.
  *
- * The full card leads with the three bike numbers and the last minute's graph. Averages, bests
+ * The full card leads with the three bike numbers, heart rate and the last minute's graph. Averages, bests
  * and the rest fold away under "More stats" ([details]). Everything about the card itself (its
  * size, the row's metrics, shrinking or hiding it) sits behind one "Card settings" button, so
  * the header has just two controls.
@@ -312,7 +312,7 @@ private fun Expanded(
     // see-through comes back on Done.
     CompositionLocalProvider(LocalSeeThrough provides (seeThrough && !settingsOpen)) {
         Column(modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.lg)) {
-            // Header: the clock and why it isn't moving (or the zone), then two controls.
+            // Header: the clock and why it isn't moving, then two controls.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(FloatingMetricsLabels.time(ride), style = Clock.onCard(), color = OrColors.OnBackground)
                 Spacer(Modifier.width(OrSpacing.md))

@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.overlay
 /**
  * Where the rider put the floating card, and its size then, in pixels. The card changes size
  * (row, full card, settings, a pinch) without changing its spot, so it always comes back to it.
+ * A size of 0 is not known (saved by an earlier version): [x] and [y] then hold for any size.
  */
 data class OverlaySpot(val x: Int, val y: Int, val width: Int, val height: Int) {
 
@@ -14,7 +15,7 @@ data class OverlaySpot(val x: Int, val y: Int, val width: Int, val height: Int) 
         along(x, width, newWidth, screenWidth) to along(y, height, newHeight, screenHeight)
 
     private fun along(start: Int, size: Int, newSize: Int, screen: Int): Int {
-        val nearFarEdge = start + size / 2 > screen / 2
+        val nearFarEdge = size > 0 && start + size / 2 > screen / 2
         val anchored = if (nearFarEdge) start + size - newSize else start
         return anchored.coerceIn(0, (screen - newSize).coerceAtLeast(0))
     }

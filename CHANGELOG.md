@@ -10,7 +10,7 @@ Not released yet. [Release candidates](https://github.com/digitalducktape/openri
 
 - Heart rate zones. Enter a birth year or a max heart rate in **Settings → Edit profile**, and your heart rate shows its zone on the ride screens and the floating card. The ride summary shows your time in each zone. ([#115](https://github.com/digitalducktape/openride/pull/115), [#116](https://github.com/digitalducktape/openride/pull/116))
 - A live graph of the last two and a half minutes in classes and Just Ride. Tap cadence, output, resistance or heart rate to choose what it shows. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
-- A seven-zone power gauge under your output, if you've set an FTP. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
+- A seven-zone power gauge under your output, if you've set an FTP. The floating card shows it too. ([#117](https://github.com/digitalducktape/openride/pull/117), [#122](https://github.com/digitalducktape/openride/pull/122))
 - The time left in a class. Tap the timers to hide them. ([#118](https://github.com/digitalducktape/openride/pull/118), [#121](https://github.com/digitalducktape/openride/pull/121))
 - Music controls beside a fullscreen class, and a way to turn on music access without leaving the class. ([#118](https://github.com/digitalducktape/openride/pull/118), [#121](https://github.com/digitalducktape/openride/pull/121))
 - Heart rate from a watch paired through [Grupetto](https://github.com/doudar/grupetto). A paired strap takes priority. ([#114](https://github.com/digitalducktape/openride/pull/114))

@@ -111,12 +111,6 @@ class FloatingMetricsTest {
     }
 
     @Test
-    fun `the zone shows only with an FTP`() {
-        assertNull(FloatingMetricsLabels.zone(ride()))
-        assertEquals("Z3 Tempo", FloatingMetricsLabels.zone(ride(watts = 180, ftp = 210)))
-    }
-
-    @Test
     fun `the HR zone shows only with a max HR and positive live BPM`() {
         assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = 150)))
         assertNull(FloatingMetricsLabels.hrZone(ride(strap = true, bpm = null, maxHr = 200)))

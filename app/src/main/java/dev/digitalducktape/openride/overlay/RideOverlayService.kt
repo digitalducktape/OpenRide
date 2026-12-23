@@ -450,7 +450,12 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             scaleDetector.onTouchEvent(ev)
-            if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) pinching = true
+            if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                // The drag ends where the pinch starts, and that spot is kept.
+                if (dragging) onDragEnd()
+                dragging = false
+                pinching = true
+            }
             if (pinching) {
                 // A pinch never turns into a drag: the window would jump as fingers lift one by one.
                 if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {

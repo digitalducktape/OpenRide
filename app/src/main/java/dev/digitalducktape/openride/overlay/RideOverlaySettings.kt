@@ -32,12 +32,11 @@ data class RideOverlayPrefs(
     val height: Int = 0,
 ) {
     /**
-     * The saved [OverlaySpot], for a card now [width] x [height]. That size stands in for one
-     * saved without its own (by an earlier version), and the unplaced corner for a card never moved.
+     * The saved [OverlaySpot], or the unplaced corner, for a card now [width] x [height], if the
+     * rider never moved it. One saved by an earlier version has no size.
      */
     fun spot(unplacedX: Int, unplacedY: Int, width: Int, height: Int): OverlaySpot = when {
         x == UNPLACED || y == UNPLACED -> OverlaySpot(unplacedX, unplacedY, width, height)
-        this.width <= 0 || this.height <= 0 -> OverlaySpot(x, y, width, height)
         else -> OverlaySpot(x, y, this.width, this.height)
     }
 

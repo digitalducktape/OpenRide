@@ -4,15 +4,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,10 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,16 +27,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrHeartRateZoneColors
-import dev.digitalducktape.openride.ui.designsystem.OrShapes
-import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -486,37 +473,3 @@ private fun DrawScope.drawRisingThermometer(
 
 /** Takes up room without being drawn or read out, so a zone tag can come and go without moving its neighbours. */
 internal fun Modifier.spaceOnly(): Modifier = alpha(0f).clearAndSetSemantics {}
-
-/**
- * Compact neutral-text HR zone pill (`Z3` with a coloured swatch dot on a solid dark surface)
- * for tight slots or translucent/see-through overlays where coloured numerals would lose contrast
- * over video.
- */
-@Composable
-fun HrZonePill(
-    zone: HeartRateZone,
-    modifier: Modifier = Modifier,
-    containerColor: Color = OrColors.SurfaceRaised,
-) {
-    Row(
-        modifier = modifier
-            .clip(OrShapes.Pill)
-            .background(containerColor)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .semantics { contentDescription = "Zone ${zone.number} ${zone.label}" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(hrZoneColor(zone), CircleShape),
-        )
-        Text(
-            text = "Z${zone.number}",
-            style = OrType.Badge.copy(fontWeight = FontWeight.Bold),
-            color = OrColors.OnBackground,
-            maxLines = 1,
-        )
-    }
-}
