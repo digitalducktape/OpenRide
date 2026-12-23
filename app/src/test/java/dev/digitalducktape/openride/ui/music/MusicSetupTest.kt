@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.music.MusicApp
@@ -151,6 +152,30 @@ class MusicSetupTest {
         show()
         tap("Open Spotify")
         assertEquals(1, dialogs())
+    }
+
+    @Test
+    fun `just opening an app that has gone asks for another`() {
+        app = MusicApp("com.spotify.music", "Spotify")
+        opens = false
+        show()
+        tap(MusicSetupLabels.SET_UP)
+        tap("Just open Spotify")
+        compose.onNodeWithText(MusicSetupLabels.NO_APPS).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a music app installed again while OpenRide was away is noticed`() {
+        val monitor = NowPlayingMonitor(context).apply { setDefaultApp("com.spotify.music") }
+        var found: MusicApp? = null
+        compose.setContent { found = rememberDefaultMusicApp(monitor) }
+        compose.waitForIdle()
+        assertNull(found)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        install("com.spotify.music", "Spotify")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals("Spotify", found?.label)
     }
 
     @Test

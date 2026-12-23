@@ -132,9 +132,8 @@ internal fun MusicButton(
         SetupStep.AllowAccess -> MusicAccessDialog(
             declineText = app?.let(MusicSetupLabels::justOpen) ?: MusicSetupLabels.NOT_NOW,
             onDecline = {
-                step = null
                 onDeclineControls()
-                app?.let(onOpenApp)
+                step = if (app == null || onOpenApp(app)) null else SetupStep.PickApp
             },
             onContinue = {
                 step = null

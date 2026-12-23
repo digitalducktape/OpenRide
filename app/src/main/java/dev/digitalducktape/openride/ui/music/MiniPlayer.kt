@@ -636,10 +636,13 @@ private fun rememberOpenPlayingApp(monitor: NowPlayingMonitor, surface: MusicSur
 
 /** The rider's music app if it's still installed, else null. */
 @Composable
-private fun rememberDefaultMusicApp(monitor: NowPlayingMonitor): MusicApp? {
+internal fun rememberDefaultMusicApp(monitor: NowPlayingMonitor): MusicApp? {
     val context = LocalContext.current
     val packageName by monitor.defaultApp.collectAsState()
-    return remember(packageName) { packageName?.let { MusicApps.find(context, it) } }
+    // Looked up again on resume: the rider may have installed or removed it meanwhile.
+    var resumes by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    return remember(packageName, resumes) { packageName?.let { MusicApps.find(context, it) } }
 }
 
 @Composable
@@ -673,7 +676,7 @@ private fun OpenMusicAppButton(monitor: NowPlayingMonitor, surface: MusicSurface
 
 /**
  * The rider's music app, chosen from the tablet's music apps as icon tiles; tapping one picks it.
- * Opened from Profile → Music, and from the player's button before an app is chosen.
+ * Opened from Settings → Music, and from the player's button before an app is chosen.
  */
 @Composable
 fun MusicAppPicker(
