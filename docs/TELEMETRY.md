@@ -6,7 +6,7 @@ We use it to see which screens and features get used, and where things fail, so 
 
 ## Turning it on or off
 
-Go to **Profile, then Device, then Share usage metrics**. Sending stops right away when you turn it off. Events already handed to the sender are held in memory only and may still be sent until the app closes. Nothing is stored on the tablet.
+Go to **Settings, then Advanced, then Bike & privacy, then Share app usage metrics**. Sending stops right away when you turn it off. Events already handed to the sender are held in memory only and may still be sent until the app closes. Nothing is stored on the tablet.
 
 The choice is **per tablet**. It covers every rider who uses that tablet. The in-app **What's collected** screen shows a short version of this page.
 
@@ -49,7 +49,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | `overlay_setting` | `value`: on, off | Whether riders turn the floating metrics card off |
 | `overlay_permission` | `result`: granted, denied | Whether Android's "display over other apps" permission gets granted. Sent the first time you come back from that settings page |
 
-On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Profile. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
+On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Settings → Advanced. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
 
 ### Classes
 

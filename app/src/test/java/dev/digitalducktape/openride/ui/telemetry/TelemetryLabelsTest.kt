@@ -16,7 +16,7 @@ class TelemetryLabelsTest {
 
     @Test
     fun noticeCoversOffSwitchAndInFlightRequests() {
-        assertTrue(notice.contains("Share app usage metrics"))
+        assertTrue(notice.contains("Settings → Advanced → Bike & privacy: Share app usage metrics"))
         assertTrue(notice.contains("held in memory only"))
     }
 
