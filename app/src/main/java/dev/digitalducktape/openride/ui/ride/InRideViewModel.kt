@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.ui.ride
 import androidx.lifecycle.ViewModel
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
@@ -74,6 +75,8 @@ data class InRideUiState(
     val autoPaused: Boolean = false,
     val route: Route? = null,
     val routePosition: RoutePosition? = null,
+    /** Rolling window of recent 1 Hz ride samples (up to 150 s) for live effort charts. */
+    val recentSamples: List<RideSample> = emptyList(),
     /** What the rider reads speed and distance in (#103); the numbers above stay mph and miles. */
     val units: UnitSystem = UnitSystem.Imperial,
 ) {
@@ -228,16 +231,19 @@ class LiveRideFeed(
         )
     }.debounceHrZone(hrZoneDebounceMs)
 
-    // Heart rate + debounced HR zone + auto-pause + active route folded into one flow so the
-    // outer combine stays within combine()'s 5-arg typed limit.
+    private val heartRateAndZoneFlow: Flow<Pair<HeartRateSnapshot, HeartRateZone?>> =
+        combine(heartRateFlow, hrZoneFlow) { hr, zone -> hr to zone }
+
+    // Heart rate + debounced HR zone + auto-pause + active route + distance + recent samples
+    // folded into one flow so the outer combine stays within combine()'s 5-arg typed limit.
     private val secondaryFlow: Flow<SecondaryFlow> = combine(
-        heartRateFlow,
-        hrZoneFlow,
+        heartRateAndZoneFlow,
         rideSessionManager.autoPaused,
         routeFlow,
         rideSessionManager.distanceMiles,
-    ) { hr, hrZone, autoPaused, route, distanceMiles ->
-        SecondaryFlow(hr, hrZone, autoPaused, route, distanceMiles)
+        rideSessionManager.recentSamples,
+    ) { (hr, hrZone), autoPaused, route, distanceMiles, recentSamples ->
+        SecondaryFlow(hr, hrZone, autoPaused, route, distanceMiles, recentSamples)
     }
 
     val uiState: Flow<InRideUiState> = combine(
@@ -263,6 +269,7 @@ class LiveRideFeed(
             autoPaused = secondary.autoPaused,
             route = secondary.route,
             distanceMiles = secondary.distanceMiles,
+            recentSamples = secondary.recentSamples,
             units = units,
         )
     }.map { state ->
@@ -302,5 +309,6 @@ class LiveRideFeed(
         val autoPaused: Boolean,
         val route: Route?,
         val distanceMiles: Double,
+        val recentSamples: List<RideSample>,
     )
 }

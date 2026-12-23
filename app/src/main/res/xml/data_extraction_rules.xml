@@ -4,11 +4,11 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="telemetry.xml" />
         <exclude domain="sharedpref" path="ride_webhook.xml" />
-    <exclude domain="sharedpref" path="ride_lifecycle.xml" />
+        <exclude domain="sharedpref" path="ride_lifecycle.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="telemetry.xml" />
         <exclude domain="sharedpref" path="ride_webhook.xml" />
-    <exclude domain="sharedpref" path="ride_lifecycle.xml" />
+        <exclude domain="sharedpref" path="ride_lifecycle.xml" />
     </device-transfer>
 </data-extraction-rules>

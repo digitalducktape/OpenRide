@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -34,12 +35,8 @@ import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
-import dev.digitalducktape.openride.ui.designsystem.component.OrBanner
-import dev.digitalducktape.openride.ui.designsystem.component.OrBannerTone
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
-import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.music.NowPlayingPanel
 import kotlinx.coroutines.launch
@@ -47,7 +44,7 @@ import kotlinx.coroutines.launch
 /**
  * The core screen (PRD P0-7/P0-9/P0-10, v2 redesign spec): bike-app arrangement — elapsed
  * timer top-left with the goal hairline across the top edge, the huge zone-colored
- * current-output numeral in the middle, and the shared [RideMetricsBar] pinned along the bottom
+ * current-output numeral in the middle, and the shared [RideMetricsDock] pinned along the bottom
  * edge. Keep-screen-on is driven from [dev.digitalducktape.openride.MainActivity] observing
  * [dev.digitalducktape.openride.core.ride.RideSessionManager.isRideActive] directly, not
  * from this screen, so the flag can't be left dangling across navigation/recomposition.
@@ -63,17 +60,41 @@ fun InRideScreen(
     var showEndConfirmation by remember { mutableStateOf(false) }
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
+    InRideContent(
+        uiState = uiState,
+        onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
+        onEndRide = { showEndConfirmation = true },
+        modifier = modifier,
+    )
+
+    if (showEndConfirmation) {
+        OrConfirmDialog(
+            title = "End ride?",
+            text = "This will stop and save your ride.",
+            confirmText = "End ride",
+            // The rider's colour, not red (rider's ask, 2026-10-21).
+            destructive = false,
+            onConfirm = {
+                showEndConfirmation = false
+                // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
+                scope.launch { viewModel.endRide() }
+            },
+            onDismiss = { showEndConfirmation = false },
+        )
+    }
+}
+
+/** Stateless body of [InRideScreen], extracted for direct Compose testing and previews. */
+@Composable
+internal fun InRideContent(
+    uiState: InRideUiState,
+    onPauseResume: () -> Unit,
+    onEndRide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
         // Goal progress runs across the very top edge (matching the video ride's strip).
         uiState.goalProgress?.let { GoalHairline(it) }
-
-        // Sensors down and auto-pause each get a one-line notice above the timer.
-        if (!uiState.sensorsAvailable) {
-            RideNotice("Sensors not detected. Check the bike's connection")
-        }
-        if (uiState.autoPaused) {
-            RideNotice("Auto-paused. Pedal to resume")
-        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -91,18 +112,14 @@ fun InRideScreen(
                 )
             }
 
-            Row(
+            RidePauseEndControls(
+                isPaused = uiState.isPaused,
+                onPauseResume = onPauseResume,
+                onEndRide = onEndRide,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = OrSpacing.lg, end = OrSpacing.ScreenGutter),
-                horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
-            ) {
-                OrSecondaryButton(
-                    text = if (uiState.isPaused) "Resume" else "Pause",
-                    onClick = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
-                )
-                OrAccentButton(text = "End ride", onClick = { showEndConfirmation = true })
-            }
+            )
 
             // The rider's music, beside the output: the space either side of it is otherwise
             // empty, so the panel can be read and tapped from the saddle (rider's ask, 2026-10-27).
@@ -129,23 +146,7 @@ fun InRideScreen(
             }
         }
 
-        RideMetricsBar(uiState = uiState, translucent = false)
-    }
-
-    if (showEndConfirmation) {
-        OrConfirmDialog(
-            title = "End ride?",
-            text = "This will stop and save your ride.",
-            confirmText = "End ride",
-            // The rider's colour, not red (rider's ask, 2026-10-21).
-            destructive = false,
-            onConfirm = {
-                showEndConfirmation = false
-                // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
-                scope.launch { viewModel.endRide() }
-            },
-            onDismiss = { showEndConfirmation = false },
-        )
+        RideMetricsDock(uiState = uiState)
     }
 }
 
@@ -173,16 +174,6 @@ internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
     )
 }
 
-/** A ride's warning (sensors down, auto-paused), inset from the screen's edges. */
-@Composable
-private fun RideNotice(text: String) {
-    OrBanner(
-        text = text,
-        tone = OrBannerTone.Warning,
-        modifier = Modifier.padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.md),
-    )
-}
-
 /**
  * The screen's centerpiece: current output in watts, zone-colored once the rider has an
  * FTP set, with the zone named beneath. "--" (never a fake zero, P0-9) while sensors are down.
@@ -204,6 +195,18 @@ private fun OutputHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
                 text = "Set an FTP in your profile to see power zones",
                 style = OrType.Body,
                 color = OrColors.OnSurfaceMuted,
+            )
+        }
+        if ((uiState.ftp ?: 0) > 0) {
+            PowerZoneGauge(
+                zone = if (uiState.sensorsAvailable) zone else null,
+                powerWatts = if (uiState.sensorsAvailable) uiState.metrics.powerWatts else null,
+                ftpWatts = uiState.ftp,
+                modifier = Modifier
+                    .padding(top = OrSpacing.sm)
+                    .width(280.dp),
+                segmentHeight = 6.dp,
+                gap = OrSpacing.xs,
             )
         }
     }

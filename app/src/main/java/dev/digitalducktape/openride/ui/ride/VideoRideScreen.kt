@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 /**
  * The in-app class player (v2 spec, superseding the T10 YouTube-app handoff): a docked WebView
  * streaming the class through YouTube's own embedded player above a solid 96 dp
- * [VideoMetricsDock], with compact corner controls tucked into the left and right 16:9
+ * [RideMetricsDock], with compact corner controls tucked into the left and right 16:9
  * pillarboxes so the video frame, instructor, and captions remain unobstructed.
  *
  * YouTube's native player surface is directly reachable at all times (no permanent full-screen
@@ -380,7 +380,7 @@ fun VideoRideScreen(
             enter = expandVertically(animationSpec = tween(HUD_ANIM_MS)) + fadeIn(animationSpec = tween(HUD_ANIM_MS)),
             exit = shrinkVertically(animationSpec = tween(HUD_ANIM_MS)) + fadeOut(animationSpec = tween(HUD_ANIM_MS)),
         ) {
-            VideoMetricsDock(uiState = uiState)
+            RideMetricsDock(uiState = uiState)
         }
 
         val hiddenNotice = if (!overlayVisible) VideoHudLabels.dockNotice(uiState) else null
