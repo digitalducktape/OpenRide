@@ -43,7 +43,7 @@ class FloatingCardSnapshots {
         elapsedSec = 1268,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 84, resistancePercent = 38, powerWatts = 172, speedMph = 18.9),
-        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 97, avgPower = 158, maxPower = 241, avgResistance = 36),
+        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 97, avgPower = 158, maxPower = 241, avgResistance = 36, outputKj = 200.344),
         distanceMiles = 6.42,
         ftp = 200,
     )
@@ -58,7 +58,7 @@ class FloatingCardSnapshots {
         ride.copy(
             elapsedSec = 5025,
             metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
-            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88),
+            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88, outputKj = 3075.3),
             distanceMiles = 41.07,
             ftp = null,
         ),

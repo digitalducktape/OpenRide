@@ -10,7 +10,9 @@ import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.ClassSource
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -142,10 +144,9 @@ class ClassesViewModel(
         ).filter { it.startable }.randomOrNull(random)
 
     /**
-     * The Random ride button: a [randomVideo] started through [startRideForVideo]. Returns the
-     * started video's id to navigate to, or `null` when nothing matched or it didn't start.
+     * Requests a random eligible class using the same session rules as a selected class.
      */
-    fun startRandomRide(): String? = randomVideo()?.takeIf { startRideForVideo(it) }?.id
+    fun startRandomRide(): RideEntryResult = randomVideo()?.let { startRideForVideo(it) } ?: RideEntryResult.Rejected
 
     /**
      * Fetches (or re-fetches) all configured channels. Safe to call repeatedly — in particular,
@@ -171,27 +172,25 @@ class ClassesViewModel(
 
     /**
      * Starts a ride session for the active profile ahead of navigating to the in-app video
-     * player (v2 spec) — same semantics as
-     * [dev.digitalducktape.openride.ui.home.HomeViewModel.startQuickRide]: returns `false`
-     * (and starts nothing) when no profile is active, and the caller treats that as
-     * "not navigable." The video's id is recorded on the persisted ride for the "taken" badges.
+     * player, returns to the same class, or reports a conflict or pending summary. The video's
+     * id is recorded on the persisted ride for the "taken" badges.
      *
      * A non-[Video.startable] video (feed-fallback, unverifiable as public) is refused here with
      * a transient [messages] notice rather than started — starting one would strand the rider on
      * YouTube's members-only wall against a black player. It stays refused until a page fetch
      * re-verifies it.
      */
-    fun startRideForVideo(video: Video): Boolean {
-        if (!video.startable) {
+    fun startRideForVideo(video: Video): RideEntryResult {
+        val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
+        val session = rideSessionManager.activeSession.value
+        val sameClass = session?.profileId == profileId && session.videoId == video.id && !session.isGameRide
+        if (!video.startable && !sameClass && rideSessionManager.state.value !is RideSessionState.Finished) {
             _messages.tryEmit("Can't verify this class right now — pull to refresh")
-            return false
+            return RideEntryResult.Rejected
         }
-        val profileId = activeProfileHolder.activeProfileId.value ?: return false
-        // A ride already running is left alone (start is a no-op), and so is its class_start.
-        if (rideSessionManager.start(profileId, video.id, entry = RideEntry.CLASSES, route = routeLoaded())) {
-            reportClassStart(video)
-        }
-        return true
+        val result = rideSessionManager.requestRide(profileId, video.id, entry = RideEntry.CLASSES, route = routeLoaded())
+        if (result is RideEntryResult.Started) reportClassStart(video)
+        return result
     }
 
     /** `class_start`: the channel comes from the row the class was listed in (matched by video id). */

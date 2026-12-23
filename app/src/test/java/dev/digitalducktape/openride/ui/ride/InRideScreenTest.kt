@@ -38,7 +38,7 @@ class InRideScreenTest {
             elapsedSec = 615,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 84, resistancePercent = 47, powerWatts = 179, speedMph = 19.2),
-            aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = 195, avgResistance = 44),
+            aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = 195, avgResistance = 44, outputKj = 103.32),
             distanceMiles = 3.25,
             ftp = 200,
             heartRateBpm = 144,
@@ -82,7 +82,7 @@ class InRideScreenTest {
             sessionState = RideSessionState.Paused,
             autoPaused = true,
             metrics = BikeMetrics(cadenceRpm = 0, resistancePercent = 35, powerWatts = 0, speedMph = 0.0),
-            aggregates = LiveAggregates(avgCadence = 75, maxCadence = 88, avgPower = 140, maxPower = 180, avgResistance = 38),
+            aggregates = LiveAggregates(avgCadence = 75, maxCadence = 88, avgPower = 140, maxPower = 180, avgResistance = 38, outputKj = 16.8),
         )
 
         compose.setContent {

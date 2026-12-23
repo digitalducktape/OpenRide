@@ -48,7 +48,7 @@ class InRideSnapshots {
         autoPaused = autoPaused,
         sensorsOffline = sensorsOffline,
         metrics = BikeMetrics(cadenceRpm = if (autoPaused) 0 else 84, resistancePercent = 47, powerWatts = watts, speedMph = 19.2),
-        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = maxOf(watts, 195), avgResistance = 44),
+        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = maxOf(watts, 195), avgResistance = 44, outputKj = 103.32),
         distanceMiles = 3.25,
         goal = RideGoal.Duration(1_800),
         ftp = ftp,
