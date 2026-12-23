@@ -54,6 +54,7 @@ class AffernetBikeDataSourceTest {
         /** Set by a test to model a bind the service denied, refused or threw on. */
         override var bindFailure: String? = null
         override var accessDenied = false
+        override var consecutiveIoFailures = 0
 
         override fun start() {
             started = true
@@ -762,5 +763,167 @@ class AffernetBikeDataSourceTest {
         direct.push(bikePlusFrame)
         advanceTimeBy(300)
         assertEquals("direct", source.activePath)
+    }
+
+    // --- Permission-denied AfferFree provider + USB contention guard ---
+
+    @Test
+    fun `permission-denied but stopped provider still lets direct reader work cleanly`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource()
+        val direct = FakeSource()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = afferFree, direct = direct)
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+        afferFree.deny("bind denied (com.spop.poverlay requires com.spop.poverlay.permission.AFFERFREE): SecurityException")
+        afferFree.accessDenied = true
+
+        advanceTimeBy(2_500)
+        assertEquals(1, direct.startCount)
+        direct.push(bikePlusFrame)
+        advanceTimeBy(500)
+
+        assertEquals("direct", source.activePath)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertFalse(source.providerPermissionBlocked.value)
+        assertEquals(0, direct.stopCount)
+    }
+
+    @Test
+    fun `permission-denied running provider yields direct after repeated IO errors post-adoption`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource()
+        val direct = FakeSource()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = afferFree, direct = direct)
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+        afferFree.deny("bind denied (org.afferfree requires org.afferfree.permission.BIKE): SecurityException")
+        afferFree.accessDenied = true
+
+        advanceTimeBy(2_500)
+        assertEquals(1, direct.startCount)
+
+        // Direct sneaks in one frame (getting adopted) then loses USB repeatedly to the running provider.
+        direct.push(bikePlusFrame)
+        advanceTimeBy(300)
+        assertEquals("direct", source.activePath)
+
+        direct.deny("Bike+ USB: Bike+ sent 128 of 256 bytes")
+        direct.consecutiveIoFailures = 2
+        advanceTimeBy(500)
+        assertFalse("two transient failures must not yield yet", source.providerPermissionBlocked.value)
+        assertEquals(0, direct.stopCount)
+
+        direct.consecutiveIoFailures = 3
+        advanceTimeBy(300)
+        assertTrue(source.providerPermissionBlocked.value)
+        assertNull(source.activePath)
+        assertEquals(ConnectionState.Unavailable, source.connectionState.value)
+        assertEquals(1, direct.stopCount)
+
+        // Must stay yielded rather than restarting direct and fighting USB again.
+        advanceTimeBy(60_000)
+        assertEquals(1, direct.startCount)
+    }
+
+    @Test
+    fun `pre-frame IO errors during Affernet trial still stop Affernet before yielding`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource()
+        val direct = FakeSource()
+        var stops = 0
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = afferFree, direct = direct) {
+            stops++
+        }
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+        afferFree.deny("bind denied (com.spop.poverlay requires com.spop.poverlay.permission.AFFERFREE): SecurityException")
+        afferFree.accessDenied = true
+
+        advanceTimeBy(2_500)
+        assertEquals(1, direct.startCount)
+
+        // 3 IO errors with 0 frames during READER_TRIAL_MS could be Affernet holding the Gen 2 serial port.
+        direct.deny("SensorData: sensor reply timed out (serial port busy?)")
+        direct.consecutiveIoFailures = 3
+        advanceTimeBy(5_000)
+        assertFalse("must not yield before READER_TRIAL_MS stops Affernet", source.providerPermissionBlocked.value)
+        assertEquals(0, direct.stopCount)
+
+        // READER_TRIAL_MS elapses -> stopAffernet() runs; baseline is snapshotted at 3 so it doesn't yield immediately.
+        advanceTimeBy(11_000)
+        assertEquals(1, stops)
+        assertFalse(source.providerPermissionBlocked.value)
+        assertEquals(0, direct.stopCount)
+
+        // 3 more IO errors after Affernet was stopped -> now genuine contention -> yield!
+        direct.consecutiveIoFailures = 6
+        advanceTimeBy(300)
+        assertTrue(source.providerPermissionBlocked.value)
+        assertEquals(1, direct.stopCount)
+    }
+
+    @Test
+    fun `direct never yields on IO errors when no AfferFree provider was permission-denied`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource().apply { deny("bindService refused (no AfferFree provider installed)") }
+        val direct = FakeSource()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = afferFree, direct = direct)
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+
+        advanceTimeBy(2_500)
+        direct.push(bikePlusFrame)
+        advanceTimeBy(300)
+
+        direct.deny("Bike+ USB: transient read error")
+        direct.consecutiveIoFailures = 5
+        advanceTimeBy(1_000)
+
+        assertFalse(source.providerPermissionBlocked.value)
+        assertEquals(0, direct.stopCount)
+    }
+
+    @Test
+    fun `stop clears providerPermissionBlocked and allows a clean restart`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val afferFree = FakeSource()
+        val direct = FakeSource()
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, afferFree = afferFree, direct = direct)
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+        afferFree.deny("bind denied: SecurityException")
+        afferFree.accessDenied = true
+
+        advanceTimeBy(2_500)
+        direct.push(bikePlusFrame)
+        advanceTimeBy(300)
+        direct.consecutiveIoFailures = 3
+        advanceTimeBy(300)
+        assertTrue(source.providerPermissionBlocked.value)
+
+        source.stop()
+        assertFalse(source.providerPermissionBlocked.value)
+
+        // After restart (e.g. provider now permitted), AfferFree connects cleanly.
+        afferFree.bindFailure = null
+        afferFree.accessDenied = false
+        direct.consecutiveIoFailures = 0
+        source.start()
+        afferFree.push(bikePlusFrame)
+        advanceTimeBy(300)
+        assertEquals("AfferFree", source.activePath)
+        assertEquals(ConnectionState.Connected, source.connectionState.value)
+        assertFalse(source.providerPermissionBlocked.value)
     }
 }

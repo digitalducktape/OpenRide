@@ -11,7 +11,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
@@ -33,6 +35,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.digitalducktape.openride.ui.navigation.ReportScreenViews
 import dev.digitalducktape.openride.AppContainer
+import dev.digitalducktape.openride.ui.profile.OverlayAsk
+import dev.digitalducktape.openride.overlay.RideOverlayService
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.classes.ClassesRoute
@@ -143,6 +148,7 @@ fun MainScaffold(
 
     // null until the shared rule first answers: the dot stays neutral rather than claiming "connected".
     val sensorsOffline by appContainer.sensorsOffline.collectAsState()
+    val sensorProviderPermissionBlocked by appContainer.sensorProviderPermissionBlocked.collectAsState()
     val heartRateState by appContainer.heartRateManager.connectionState.collectAsState()
     val heartRateBpm by appContainer.heartRateManager.bpm.collectAsState()
     val availableUpdate by appContainer.updateAvailability.collectAsState()
@@ -153,10 +159,23 @@ fun MainScaffold(
     val defaultMusicApp by appContainer.nowPlaying.defaultApp.collectAsState()
     val notificationAccess = remember { NotificationAccessReporter(appContainer.telemetry) }
     val overlayPermission = remember { OverlayPermissionReporter(appContainer.telemetry) }
+    var overlayPermitted by remember { mutableStateOf(RideOverlayService.permitted(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // The grant is made in Settings: re-read it, then say how the visit went.
         appContainer.nowPlaying.refresh()
         notificationAccess.onResume(appContainer.nowPlaying.hasAccess.value)
+        overlayPermitted = RideOverlayService.permitted(context)
+        overlayPermission.onResume(overlayPermitted)
+    }
+
+    val rideState by appContainer.rideSessionManager.state.collectAsState()
+    if (rideState == RideSessionState.Idle) {
+        OverlayAsk(settings = appContainer.rideOverlaySettings, permitted = overlayPermitted, onOpenSettings = {
+            runCatching {
+                context.startActivity(RideOverlayService.permissionIntent(context))
+                overlayPermission.onSettingsOpened()
+            }
+        })
     }
 
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
@@ -209,6 +228,7 @@ fun MainScaffold(
         )
         AppNotices(
             sensorsOffline = sensorsOffline == true,
+            sensorOfflineText = if (sensorProviderPermissionBlocked) SensorProviderPermissionText else SensorOfflineText,
             updateVersionName = availableUpdate?.versionName?.takeUnless { updateBannerDismissed },
             onOpenUpdate = { outerNavController.navigate(Destinations.AppUpdate) },
             onDismissUpdate = { appContainer.dismissUpdateBanner() },

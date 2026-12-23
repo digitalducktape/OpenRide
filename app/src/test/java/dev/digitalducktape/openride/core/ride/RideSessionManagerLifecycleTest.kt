@@ -2,10 +2,14 @@
 
 package dev.digitalducktape.openride.core.ride
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
@@ -18,6 +22,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -222,6 +227,22 @@ class RideSessionManagerLifecycleTest {
             },
         )
         assertEquals(2_000L, RideLifecyclePermissionHelper.grupettoInstallTimeIfPromptNeeded(app, isIdle = true))
+    }
+
+    @Test
+    fun `a permission dialog that was covered does not count as answered`() {
+        val permission = AndroidRideLifecycleBroadcaster.PERMISSION_PUBLISH_RIDE_LIFECYCLE
+        fun answers(permissions: Array<String>, grants: IntArray) =
+            ActivityResultContracts.RequestMultiplePermissions().parseResult(
+                Activity.RESULT_OK,
+                Intent()
+                    .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSIONS, permissions)
+                    .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS, grants),
+            )
+
+        assertFalse(RideLifecyclePermissionHelper.wasAnswered(answers(emptyArray(), intArrayOf())))
+        assertTrue(RideLifecyclePermissionHelper.wasAnswered(answers(arrayOf(permission), intArrayOf(PackageManager.PERMISSION_DENIED))))
+        assertTrue(RideLifecyclePermissionHelper.wasAnswered(answers(arrayOf(permission), intArrayOf(PackageManager.PERMISSION_GRANTED))))
     }
 
     @Test

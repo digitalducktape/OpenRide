@@ -173,8 +173,8 @@ fun ProfileTabScreen(
         if (text != null) pendingRestoreContent = text
     }
 
-    // One page, laid out to fit without scrolling (the rider's ask, 2026-10-21); it scrolls only if
-    // the rows ever outgrow the screen. Redone 2026-12-05 in plainer
+    // One page, laid out to fit without scrolling (the rider's ask, 2026-10-21; SettingsFitsTest
+    // holds it to that). It scrolls only while a notice above takes some of the room. Redone 2026-12-05 in plainer
     // words: every on/off is a switch, everything Android must allow sits under Permissions, and
     // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
@@ -188,10 +188,10 @@ fun ProfileTabScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.lg),
+            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.md),
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
             OrSettingsGroup(title = "Rider") {
                 OrSettingsRow(
                     title = "Edit profile",
@@ -259,7 +259,7 @@ fun ProfileTabScreen(
             }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
             // What Android has to allow. Switches that need Android's own page go there; it's re-read on resume.
             OrSettingsGroup(title = "Permissions") {
                 OrSettingsRow(
@@ -337,7 +337,7 @@ fun ProfileTabScreen(
             }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
             OrSettingsGroup(title = "Data") {
                 OrSettingsRow(
                     title = "Route (GPX)",

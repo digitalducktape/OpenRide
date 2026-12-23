@@ -234,6 +234,15 @@ class AppContainer(private val applicationContext: Context) {
         bikeDataSource.connectionState.offlineFor().stateIn(containerScope, SharingStarted.Eagerly, null)
     }
 
+    /**
+     * `true` when the direct USB reader yielded because an installed AfferFree/Grupetto provider
+     * holds the board and Android denied OpenRide permission to bind it.
+     */
+    val sensorProviderPermissionBlocked: StateFlow<Boolean> by lazy {
+        (bikeDataSource as? AffernetBikeDataSource)?.providerPermissionBlocked
+            ?: MutableStateFlow(false)
+    }
+
     val rideSessionManager: RideSessionManager by lazy {
         RideSessionManager(
             bikeDataSource = bikeDataSource,

@@ -133,11 +133,17 @@ If the numbers don't show, restart the tablet (hold the power button) and open O
 Only one app at a time can read the bike, so OpenRide lets go of it when you leave the app without
 a ride running, and Peloton's own app can use it again.
 
-This reader is new. It was tried on an original Bike (`PLTN-RB1VQ`, Android 11) whose sensor service
-was made to refuse OpenRide, not yet on one with the update itself, and not yet on a Bike+. It only
-reads: OpenRide has no way to move the Bike+ resistance motor. It is based on
-[AfferFree](https://github.com/doudar/AfferFree), an independent open-source app that does the same
-job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
+This reader is new. It has shown live numbers on an original Bike (`PLTN-RB1VQ`, Android 11) with the
+update itself (3.6.2). That bike showed none at first, and neither did Peloton's own sensor service,
+until the tablet was restarted. On a Bike+ it lost readings while Grupetto was also reading the
+bike, so OpenRide now shares Grupetto's or AfferFree's connection when one of them is running. It has
+not been confirmed on a Bike+ on its own yet. It only reads: OpenRide has no way to move the Bike+
+resistance motor. It is based on [AfferFree](https://github.com/doudar/AfferFree), an independent
+open-source app that does the same job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
+
+**If you add AfferFree or Grupetto after OpenRide**, install OpenRide again over itself (don't
+uninstall it). Android only lets OpenRide share the sensors with an app that was there when
+OpenRide was installed. OpenRide shows a notice if it runs into this.
 
 ## 4. In-app settings shortcuts
 
@@ -156,9 +162,10 @@ A Just Ride or class ride keeps recording when you switch to another app (a vide
 browser): OpenRide runs a foreground service for the whole ride, and the ride is saved to
 History as usual. Ending it from the floating card, or back in OpenRide, both save it.
 
-To see your live metrics over the other app, allow **Display over other apps** for OpenRide:
-turn on **Settings → Display OpenRide in other apps** and allow it on the Android page that opens. If the tablet's settings don't offer that
-page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
+To see your live metrics over the other app, allow **Display over other apps** for OpenRide. It asks
+once after you pick a rider; later, use **Settings → Display OpenRide in other apps**. Allow it on
+the Android page that opens (choose OpenRide first if you see a list of apps). If the tablet's
+settings don't offer that page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
 the sensor build):
 
 ```bash
@@ -204,6 +211,8 @@ Check for updates**. (Because the check hits GitHub's public API unauthenticated
    `app/src/main/res/raw/release_notes.txt` (starting `OpenRide <major.minor>`), commit, and tag.
    **Settings → About & support** shows that file as the installed version's notes, offline;
    `AboutLabelsTest` fails if it names another version.
+   List every change under the version in [CHANGELOG.md](../CHANGELOG.md) too; the in-app notes and
+   the release body stay short.
 2. Build the bike APK: `./gradlew :app:assembleDebugReal`.
 3. Create a GitHub release for the tag and attach the APK **named exactly**
    `openride-real-<versionCode>.apk` — e.g. `openride-real-2.apk`. Put the changelog in the
