@@ -62,6 +62,7 @@ import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
 import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
 import dev.digitalducktape.openride.ui.webhook.WebhookLabels
 import dev.digitalducktape.openride.core.webhook.WebhookState
+import dev.digitalducktape.openride.ui.music.MusicAccessDialog
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,8 +70,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The Settings tab (named Profile in code; renamed for riders 2026-12-05): one page, no scrolling,
- * in five groups. Rider (profile, units, heart-rate strap), Classes & music, Permissions (every
- * switch Android has to allow: home screen #47, Now playing, usage metrics #85, the overlay #100),
+ * in six groups. Rider (profile, units, heart-rate strap), Classes, Music (the app and its
+ * controls), Permissions (home screen #47, usage metrics #85, the overlay #100),
  * Data (GPX route, backup and restore, Peloton history import #83, ride webhook #105) and Other (About & support,
  * Android's own settings). Every row is at least 56 dp tall.
  */
@@ -125,6 +126,7 @@ fun ProfileTabScreen(
     var importResult by remember { mutableStateOf<String?>(null) }
     var importFailed by remember { mutableStateOf(false) }
     var pickingMusicApp by remember { mutableStateOf(false) }
+    var explainingMusicAccess by remember { mutableStateOf(false) }
 
     // The home-screen alias (#47, #63). Re-read on resume: the default is picked in a system
     // dialog or the Home settings page, outside this screen.
@@ -233,17 +235,11 @@ fun ProfileTabScreen(
                 }
             }
 
-            OrSettingsGroup(title = "Classes & music") {
+            OrSettingsGroup(title = "Classes") {
                 OrSettingsRow(
                     title = "Content sources",
                     value = "Your creators and playlists",
                     onClick = onManageContentSources,
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Set music app",
-                    value = ProfileTabLabels.musicApp(musicApp?.label),
-                    onClick = { pickingMusicApp = true },
                 )
                 OrSettingsDivider()
                 OrSettingsRow(
@@ -260,6 +256,23 @@ fun ProfileTabScreen(
         }
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+            OrSettingsGroup(title = "Music") {
+                OrSettingsRow(
+                    title = "Music app",
+                    value = ProfileTabLabels.musicApp(musicApp?.label),
+                    onClick = { pickingMusicApp = true },
+                )
+                OrSettingsDivider()
+                // Android's own switch. Turning it on says what to do there first.
+                OrSettingsRow(title = "Show music controls", value = "See and skip songs while you ride") {
+                    OrSwitch(
+                        checked = musicControlsOn,
+                        onCheckedChange = { on -> if (on) explainingMusicAccess = true else onManageMusicControls() },
+                        contentDescription = "Show music controls",
+                    )
+                }
+            }
+
             // What Android has to allow. Switches that need Android's own page go there; it's re-read on resume.
             OrSettingsGroup(title = "Permissions") {
                 OrSettingsRow(
@@ -281,14 +294,6 @@ fun ProfileTabScreen(
                             }
                         },
                         contentDescription = "Set OpenRide as the home screen launcher",
-                    )
-                }
-                OrSettingsDivider()
-                OrSettingsRow(title = "Enable music now playing notifications") {
-                    OrSwitch(
-                        checked = musicControlsOn,
-                        onCheckedChange = { onManageMusicControls() },
-                        contentDescription = "Enable music now playing notifications",
                     )
                 }
                 OrSettingsDivider()
@@ -319,21 +324,6 @@ fun ProfileTabScreen(
                         contentDescription = "Display OpenRide in other apps",
                     )
                 }
-            }
-
-            OrSettingsGroup(title = "Other") {
-                OrSettingsRow(
-                    title = "About & support",
-                    value = AboutLabels.rowValue(BuildConfig.VERSION_NAME),
-                    onClick = onShowAbout,
-                )
-                OrSettingsDivider()
-                // PRD P1-5 (T12): Android's own settings, for when OpenRide is the launcher.
-                OrSettingsRow(
-                    title = "Android settings",
-                    value = "Wi-Fi, Bluetooth, volume, display",
-                    onClick = { launchSettings(context, Settings.ACTION_SETTINGS) },
-                )
             }
         }
 
@@ -398,6 +388,21 @@ fun ProfileTabScreen(
                     onClick = onManageWebhook,
                 )
             }
+
+            OrSettingsGroup(title = "Other") {
+                OrSettingsRow(
+                    title = "About & support",
+                    value = AboutLabels.rowValue(BuildConfig.VERSION_NAME),
+                    onClick = onShowAbout,
+                )
+                OrSettingsDivider()
+                // PRD P1-5 (T12): Android's own settings, for when OpenRide is the launcher.
+                OrSettingsRow(
+                    title = "Android settings",
+                    value = "Wi-Fi, Bluetooth, volume, display",
+                    onClick = { launchSettings(context, Settings.ACTION_SETTINGS) },
+                )
+            }
         }
     }
 
@@ -414,6 +419,16 @@ fun ProfileTabScreen(
                 HomeScreenLauncher.setEnabled(context, false)
                 isHome = HomeScreenLauncher.isHome(context)
             },
+        )
+    }
+
+    if (explainingMusicAccess) {
+        MusicAccessDialog(
+            onContinue = {
+                explainingMusicAccess = false
+                onManageMusicControls()
+            },
+            onDismiss = { explainingMusicAccess = false },
         )
     }
 

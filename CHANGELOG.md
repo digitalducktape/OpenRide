@@ -20,6 +20,7 @@ Not released yet. [Release candidates](https://github.com/digitalducktape/openri
 
 ### Changed
 
+- Music has one **Set up music** button that walks you through picking an app and turning on the controls. Both settings are now together under **Settings → Music**.
 - In a class, your numbers and the buttons sit around the video and no longer cover it. ([#113](https://github.com/digitalducktape/openride/pull/113))
 - Just Ride uses the same metrics bar and the same Pause and End buttons as a class. ([#119](https://github.com/digitalducktape/openride/pull/119), [#122](https://github.com/digitalducktape/openride/pull/122))
 

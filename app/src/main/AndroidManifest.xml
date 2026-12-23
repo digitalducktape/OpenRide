@@ -89,6 +89,9 @@
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
+        <!-- App stores, offered when the tablet has no music app yet. -->
+        <package android:name="com.android.vending" />
+        <package android:name="com.aurora.store" />
         <!-- Package visibility for AfferFree providers on Android 11+ (g700 / Android 13 tablets):
              standalone org.afferfree as well as Grupetto's embedded AfferFreeProviderService. -->
         <intent>

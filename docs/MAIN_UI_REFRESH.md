@@ -281,6 +281,11 @@ kept for when nothing plays).
 - **Two settings, in Profile → Music** (rider's ask, 2026-10-27): *Music app*, the app the
   player opens, picked from icon tiles; and *Now playing*, which opens OpenRide's Notification
   access switch and says what it reads before Android's own warning ("all notifications") does.
+- **One button to set it up** (bike walkthrough as a new rider, 2026-12-23): two buttons, *Enable
+  music* and *Music*, gave no hint that both were needed. *Set up music* now picks the app, says
+  what to do on Android's Notification access page, then opens it. A rider who chooses *Just open*
+  isn't asked again; **Settings → Music** has both choices. With no music app installed, the
+  picker opens the tablet's app store (bikes have Aurora Store, not the Play Store).
 - **Controls are media-button events**, the way a headset sends them: SiriusXM ignored another
   app's direct play/pause, and Spotify doesn't offer a plain "play".
 - **Where:** a compact card in the top bar of every tab, and a larger panel in Just Ride, left

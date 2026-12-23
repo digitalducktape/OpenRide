@@ -70,7 +70,9 @@ Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide
 
 OpenRide shows the song playing in your music app, with its cover and buttons for previous, play/pause and next. The player is in the top bar, on Just Ride, beside a class and in the games. It has been tried on the bike with Spotify, Apple Music, Pandora, SiriusXM and Plexamp.
 
-To set it up, open **Settings**, choose your app under **Set music app**, then turn on **Enable music now playing notifications**. Android will ask you to give OpenRide access to notifications, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
+To set it up, tap **Set up music** at the top of the screen, pick your app, and follow the steps to turn on OpenRide in Android's settings. Android calls this notification access, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
+
+You can change either choice later in **Settings**, under **Music**.
 
 You still pick songs and playlists in the music app itself. If the player disappears after a long pause, press play in the music app to bring it back.
 
