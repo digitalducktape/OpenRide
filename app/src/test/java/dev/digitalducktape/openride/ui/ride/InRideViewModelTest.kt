@@ -130,20 +130,24 @@ class InRideViewModelTest {
     }
 
     @Test
-    fun `liveOutputKj mirrors avgPower times elapsedSec over 1000`() = runTest {
+    fun `liveOutputKj preserves fractional average and completes output goal`() = runTest {
         val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
         val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder)
         val values = mutableListOf<InRideUiState>()
         backgroundScope.launch { viewModel.uiState.collect { values.add(it) } }
         runCurrent()
 
+        manager.setGoal(RideGoal.Output(targetKj = 0.201))
         manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
-        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 50, powerWatts = 200)
-        advanceTimeBy(3_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 50, powerWatts = 100)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 50, powerWatts = 101)
+        advanceTimeBy(1_000)
         runCurrent()
 
-        // 3 seconds at 200W avg = 600 joules = 0.6 kJ.
-        assertEquals(0.6, values.last().liveOutputKj, 0.0001)
+        assertEquals(0.201, values.last().liveOutputKj, 0.000001)
+        assertEquals(1.0, values.last().goalProgress!!, 0.000001)
     }
 
     @Test

@@ -8,6 +8,7 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.DurationBucket
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
@@ -19,6 +20,10 @@ import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
 import dev.digitalducktape.openride.core.telemetry.RideType
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.TelemetryEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -400,6 +405,104 @@ class RideSessionManagerTest {
         assertEquals(0, ride.durationSec)
         assertEquals(0.0, ride.outputKj, 0.0001)
         assertEquals(0, rideRepository.getSamples(ride.id).size)
+    }
+
+    @Test
+    fun `concurrent stops share one persisted ride`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            maxHeartRateBpm = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+                null
+            },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val first = async { manager.stop() }
+        entered.await()
+        val second = async { manager.stop() }
+        advanceTimeBy(5_000)
+        runCurrent()
+        release.complete(Unit)
+        val ride = first.await()
+        assertEquals(ride, second.await())
+        requireNotNull(ride)
+        assertEquals(1, ride.durationSec)
+        assertEquals(1, rideRepository.getSamples(ride.id).size)
+        assertEquals(listOf(ride), db.rideDao().getAllRidesOnce())
+        assertNull(manager.stop())
+    }
+
+    @Test
+    fun `cancelling stop caller does not cancel the save`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            maxHeartRateBpm = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+                null
+            },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val caller = async { manager.stop() }
+        entered.await()
+        caller.cancelAndJoin()
+        release.complete(Unit)
+        val ride = (manager.state.first { it is RideSessionState.Finished } as RideSessionState.Finished).ride
+        assertEquals(listOf(ride), db.rideDao().getAllRidesOnce())
+        assertEquals(RideSessionState.Finished(ride), manager.state.value)
+    }
+
+    @Test
+    fun `fractional average power retains exact live output when saved`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 100)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(80, 40, 101)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val output = manager.liveAggregates.value.outputKj
+        assertEquals(100, manager.liveAggregates.value.avgPower)
+        assertEquals(0.201, output, 1e-9)
+        val ride = requireNotNull(manager.stop())
+        assertEquals(output, ride.outputKj, 0.0)
+        assertEquals(output, requireNotNull(rideRepository.getRide(ride.id)).outputKj, 0.0)
+    }
+
+    @Test
+    fun `disconnected stale metrics are zero samples and cannot auto resume`() = runTest {
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            autoPauseThresholdSec = 2,
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(RideSessionState.Paused, manager.state.value)
+        assertTrue(manager.autoPaused.value)
+        assertEquals(0.15, manager.liveAggregates.value.outputKj, 0.0)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(RideSessionState.Paused, manager.state.value)
+        val ride = requireNotNull(manager.stop())
+        val samples = rideRepository.getSamples(ride.id)
+        assertEquals(3, samples.size)
+        assertTrue(samples.drop(1).all { it.cadence == 0 && it.power == 0 && it.resistance == 0 })
+        assertEquals(0.005, manager.distanceMiles.value, 1e-9)
+        assertEquals(0.15, ride.outputKj, 0.0)
     }
 
     // --- reset() ---------------------------------------------------------------------------

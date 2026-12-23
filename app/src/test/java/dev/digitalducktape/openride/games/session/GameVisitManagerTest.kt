@@ -365,7 +365,10 @@ class GameVisitManagerTest {
     fun `a finished ride nobody dismissed doesn't block the visit`() {
         rides.start(riderId, entry = RideEntry.HOME_QUICK_START, route = false)
         seconds(5)
-        runBlocking { rides.stop() }
+        // The save runs on the manager's TestScope, so drive its scheduler as well.
+        scope.launch { rides.stop() }
+        scope.runCurrent()
+        assertTrue(rides.state.value is RideSessionState.Finished)
         visit().enter().playQuickMinute().call { onExitHub("app") }
 
         assertEquals(2, allRides().size)
