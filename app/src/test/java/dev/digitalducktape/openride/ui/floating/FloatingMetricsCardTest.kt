@@ -19,6 +19,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -231,6 +232,42 @@ class FloatingMetricsCardTest {
         compose.onNodeWithText("Sensors offline").assertIsDisplayed()
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `power gauge keeps card width and appears only when FTP is positive outside the bubble`() {
+        show()
+        for (view in FloatingMode.entries) {
+            for (see in listOf(false, true)) {
+                mode = view
+                seeThrough = see
+                shown = ride.copy(ftp = null)
+                compose.waitForIdle()
+                val without = cardSize()
+                for (ftp in listOf(0, 210)) {
+                    shown = ride.copy(ftp = ftp)
+                    compose.waitForIdle()
+                    val size = cardSize()
+                    assertEquals("$view see-through $see FTP $ftp", without.width, size.width)
+                    if (ftp > 0 && view != FloatingMode.Bubble) {
+                        assertTrue("$view grew vertically", size.height > without.height)
+                    } else {
+                        assertEquals(without.height, size.height)
+                    }
+                    val gauge = compose.onNodeWithContentDescription("Power zone 3, Tempo")
+                    if (ftp > 0 && view != FloatingMode.Bubble) gauge.assertIsDisplayed()
+                    else gauge.assertDoesNotExist()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `offline power leaves a neutral gauge when FTP is set`() {
+        show(ride.copy(ftp = 210, sensorsOffline = true))
+        compose.onNodeWithContentDescription("Power zones").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Power zone 3, Tempo").assertDoesNotExist()
+    }
+
     // --- Heart-rate zones ---------------------------------------------------------------------
 
     private fun cardSize() = compose.onNodeWithTag("card").fetchSemanticsNode().size
@@ -261,12 +298,12 @@ class FloatingMetricsCardTest {
     }
 
     @Test
-    fun `the see-through row names the zone beside the heart rate instead`() {
+    fun `the see-through row keeps the heart rate gauge and names the zone`() {
         seeThrough = true
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
         compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.

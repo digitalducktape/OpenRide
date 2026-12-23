@@ -123,6 +123,7 @@ internal enum class PowerMatchStage {
  * - In Z7 (150%..200%+ FTP), segment 7 rises upward while the white marker morphs through three
  *   stages: unlit matchstick (`Emerging` at 150%), dancing flame (`Lit` at 180%), and roaring
  *   engulfing fire + rising embers (`Blaze` at >=195% and above 200% FTP).
+ * - Tight slots can keep the outlined marker with [allowMatchstick] disabled.
  * - The ~12.5 fps flat-Canvas fire ticker runs ONLY during active Lit/Blaze sprints, reads phase
  *   strictly inside the draw lambda (zero recompositions), and reuses a single pre-allocated [Path].
  */
@@ -136,6 +137,7 @@ fun PowerZoneGauge(
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
     animate: Boolean = true,
+    allowMatchstick: Boolean = true,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = PowerZone.positionInGauge(powerWatts, ftpWatts)
@@ -148,7 +150,7 @@ fun PowerZoneGauge(
 
     val effectiveStage = rememberPowerMatchStage(powerWatts = powerWatts, ftpWatts = ftpWatts)
 
-    val showMatchstick = segmentHeight >= 6.dp && effectiveStage != PowerMatchStage.Normal
+    val showMatchstick = allowMatchstick && segmentHeight >= 6.dp && effectiveStage != PowerMatchStage.Normal
     val shouldAnimateFire = animate && showMatchstick &&
         (effectiveStage == PowerMatchStage.Lit || effectiveStage == PowerMatchStage.Blaze)
     val firePhaseState = remember { mutableFloatStateOf(0f) }
@@ -167,8 +169,8 @@ fun PowerZoneGauge(
 
     val flamePath = remember { Path() }
     val description = when {
-        effectiveStage == PowerMatchStage.Blaze -> "Power zone 7 neuromuscular, full blaze"
-        effectiveStage == PowerMatchStage.Lit -> "Power zone 7 neuromuscular, match lit"
+        showMatchstick && effectiveStage == PowerMatchStage.Blaze -> "Power zone 7 neuromuscular, full blaze"
+        showMatchstick && effectiveStage == PowerMatchStage.Lit -> "Power zone 7 neuromuscular, match lit"
         zone != null -> "Power zone ${zone.number}, ${zone.label}"
         else -> "Power zones"
     }

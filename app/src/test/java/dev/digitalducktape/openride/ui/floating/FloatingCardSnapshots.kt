@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Writes PNGs of the card for design review; runs only with -Dopenride.snapshots=<dir>. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+@Config(qualifiers = "w1280dp-h672dp-land-hdpi")
 class FloatingCardSnapshots {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -120,6 +120,13 @@ class FloatingCardSnapshots {
                 add(Shot("bright-full-$n", history, FloatingMode.Expanded, seeThrough = on, bright = true))
                 add(Shot("bright-row-$n", history, FloatingMode.Compact, seeThrough = on, bright = true))
                 add(Shot("bright-bubble-$n", history, FloatingMode.Bubble, seeThrough = on, bright = true))
+                for (ftp in listOf(null, 210)) {
+                    for (maxHr in listOf(null, 185)) {
+                        val state = heartRate(138, maxHr).let { it.copy(ride = it.ride.copy(ftp = ftp)) }
+                        add(Shot("bright-row-ftp-$ftp-hr-$maxHr-$n", state, FloatingMode.Compact, seeThrough = on, bright = true))
+                        add(Shot("bright-full-ftp-$ftp-hr-$maxHr-$n", state, FloatingMode.Expanded, details = true, seeThrough = on, bright = true))
+                    }
+                }
             }
         }
         var shot by mutableStateOf(cases.first())

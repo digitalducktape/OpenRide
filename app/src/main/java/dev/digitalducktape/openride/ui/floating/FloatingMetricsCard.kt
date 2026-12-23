@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -64,6 +65,7 @@ import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
@@ -79,6 +81,7 @@ import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.HrZonePill
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.PowerZoneGauge
 import dev.digitalducktape.openride.ui.ride.spaceOnly
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
@@ -269,9 +272,11 @@ private fun BubbleQuarter(value: String, unit: String, modifier: Modifier) {
 
 @Composable
 private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: FloatingMetricsActions, modifier: Modifier) {
+    val metrics = FloatingMetricsLabels.compact(ride, row)
+    val showPowerGauge = ride.hasFtp && metrics.any { it.id == FloatingMetricId.Output }
     Row(
         modifier = modifier.cardSurface().padding(start = OrSpacing.lg, end = OrSpacing.xs, top = OrSpacing.sm, bottom = OrSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (showPowerGauge) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
         Stat(
@@ -281,7 +286,7 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
             valueStyle = RowValue,
             labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else OrColors.OnSurfaceMuted,
         )
-        FloatingMetricsLabels.compact(ride, row).forEach { metric ->
+        metrics.forEach { metric ->
             val showHrZones = metric.id == FloatingMetricId.HeartRate && ride.hasHeartRateZones
             val hrZone = ride.currentHrZone
             if (showHrZones) {
@@ -293,12 +298,20 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
                     valueColor = metricColor(metric.id, ride),
                 )
             } else {
-                Stat(metric.value, metric.unit, metric.label, RowValue, valueColor = metricColor(metric.id, ride))
+                val showPowerZones = showPowerGauge && metric.id == FloatingMetricId.Output
+                Stat(
+                    metric.value, metric.unit, metric.label, RowValue,
+                    modifier = if (showPowerZones) Modifier.width(IntrinsicSize.Max) else Modifier,
+                    valueColor = metricColor(metric.id, ride),
+                    footer = if (showPowerZones) ({ FloatingPowerGauge(ride) }) else null,
+                )
             }
         }
-        Controls {
-            PauseResumeIcon(ride, actions.onPauseResume)
-            CardIcon(OrIcons.Expand, "Show full card") { actions.onModeChange(FloatingMode.Expanded) }
+        Box(Modifier.align(Alignment.CenterVertically)) {
+            Controls {
+                PauseResumeIcon(ride, actions.onPauseResume)
+                CardIcon(OrIcons.Expand, "Show full card") { actions.onModeChange(FloatingMode.Expanded) }
+            }
         }
     }
 }
@@ -361,6 +374,15 @@ private fun Expanded(
                         swatch = graphSwatch(metric.id, ride),
                         modifier = Modifier.weight(1f),
                     )
+                }
+            }
+
+            if (ride.hasFtp) {
+                Row(Modifier.fillMaxWidth()) {
+                    Box(Modifier.weight(1f).padding(end = OrSpacing.md)) {
+                        FloatingPowerGauge(ride)
+                    }
+                    Spacer(Modifier.weight(2f))
                 }
             }
 
@@ -496,7 +518,7 @@ private fun DetailsGrid(items: List<Pair<String, String>>, ride: InRideUiState) 
                             }
                             Text(value, style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold).onCard(), color = OrColors.OnBackground)
                         }
-                        if (isHr && !LocalSeeThrough.current) {
+                        if (isHr) {
                             HrZoneGauge(
                                 zone = ride.currentHrZone,
                                 bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
@@ -528,6 +550,7 @@ private fun Stat(
     valueColor: Color = OrColors.OnBackground,
     labelColor: Color = OrColors.OnSurfaceMuted,
     swatch: Color? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -544,7 +567,24 @@ private fun Stat(
             }
             Text(label, style = Label.onCard(), color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        footer?.invoke()
     }
+}
+
+private val InRideUiState.hasFtp: Boolean get() = ftp != null && ftp > 0
+
+/** The dock's power spectrum and outlined position marker, sized to the existing Output cell. */
+@Composable
+private fun FloatingPowerGauge(ride: InRideUiState) {
+    PowerZoneGauge(
+        zone = ride.currentZone,
+        powerWatts = ride.metrics.powerWatts.takeIf { ride.sensorsAvailable },
+        ftpWatts = ride.ftp,
+        modifier = Modifier.fillMaxWidth(),
+        segmentHeight = 6.dp,
+        gap = 2.dp,
+        allowMatchstick = false,
+    )
 }
 
 /**
@@ -569,19 +609,17 @@ private fun CompactHeartRateStat(
             CompactHeartRateValue(metric.value, metric.unit, zone, valueColor)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!LocalSeeThrough.current) {
-                HrZoneGauge(
-                    zone = zone,
-                    bpm = bpm,
-                    maxHeartRateBpm = maxHeartRateBpm,
-                    modifier = Modifier.width(48.dp),
-                    segmentHeight = 4.dp,
-                    gap = 2.dp,
-                )
-                Spacer(Modifier.width(6.dp))
-            }
+            HrZoneGauge(
+                zone = zone,
+                bpm = bpm,
+                maxHeartRateBpm = maxHeartRateBpm,
+                modifier = Modifier.width(48.dp),
+                segmentHeight = 4.dp,
+                gap = 2.dp,
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                if (LocalSeeThrough.current) metric.label else "HR",
+                "HR",
                 style = Label.onCard(),
                 color = OrColors.OnSurfaceMuted,
                 maxLines = 1,
@@ -693,7 +731,7 @@ private fun heartRateColor(ride: InRideUiState): Color =
 @Composable
 private fun outputColor(ride: InRideUiState): Color =
     // Over video a zone colour can match what's behind it, so a see-through card keeps the number
-    // white and leaves the zone to the ring, the graph and the tag.
+    // white and leaves the zone to the ring, gauge, graph and tag.
     if (LocalSeeThrough.current) OrColors.OnBackground
     else ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
 
@@ -751,16 +789,34 @@ private val BubbleSize = 124.dp
 private val ExpandedWidth = 560.dp
 private val GraphHeight = 72.dp
 
-@Preview(widthDp = 700, heightDp = 900, backgroundColor = 0xFF444444, showBackground = true)
+@Preview(widthDp = 1280, heightDp = 720, backgroundColor = 0xFF444444, showBackground = true)
 @Composable
-private fun FloatingMetricsCardPreview() {
+private fun FloatingMetricsCardPreview() = FloatingMetricsPreviewContent(210, 185, false)
+
+@Preview(widthDp = 1280, heightDp = 720, backgroundColor = 0xFF777777, showBackground = true)
+@Composable
+private fun FloatingMetricsSeeThroughPreview() = FloatingMetricsPreviewContent(210, 185, true)
+
+@Preview(widthDp = 1280, heightDp = 720, backgroundColor = 0xFF777777, showBackground = true)
+@Composable
+private fun FloatingMetricsWithoutZonesPreview() = FloatingMetricsPreviewContent(null, null, true)
+
+@Preview(widthDp = 1280, heightDp = 720, backgroundColor = 0xFF444444, showBackground = true)
+@Composable
+private fun FloatingMetricsSolidWithoutZonesPreview() = FloatingMetricsPreviewContent(null, null, false)
+
+@Composable
+private fun FloatingMetricsPreviewContent(ftp: Int?, maxHr: Int?, seeThrough: Boolean) {
     val ride = InRideUiState(
         elapsedSec = 754,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 42, powerWatts = 186, speedMph = 19.4),
         aggregates = LiveAggregates(avgCadence = 84, maxCadence = 102, avgPower = 161, maxPower = 244, avgResistance = 39),
         distanceMiles = 3.92,
-        ftp = 210,
+        ftp = ftp,
+        maxHeartRateBpm = maxHr,
+        heartRateBpm = 138,
+        heartRateConnectionState = ConnectionState.Connected,
         heartRatePaired = true,
     )
     val state = FloatingMetricsState(ride, List(60) { 150 + (it * 7) % 60 }, List(60) { 80 + (it * 3) % 15 })
@@ -768,9 +824,11 @@ private fun FloatingMetricsCardPreview() {
     val row = FloatingMetricId.DEFAULT_ROW
     OpenRideTheme {
         Column(Modifier.padding(OrSpacing.md), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            FloatingMetricsCard(state, FloatingMode.Bubble, 1f, row, actions)
-            FloatingMetricsCard(state, FloatingMode.Compact, 1f, row, actions)
-            FloatingMetricsCard(state, FloatingMode.Expanded, 1f, row, actions, details = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                FloatingMetricsCard(state, FloatingMode.Bubble, 1f, row, actions, seeThrough = seeThrough)
+                FloatingMetricsCard(state, FloatingMode.Compact, 1f, row, actions, seeThrough = seeThrough)
+            }
+            FloatingMetricsCard(state, FloatingMode.Expanded, 1f, row, actions, details = true, seeThrough = seeThrough)
         }
     }
 }
