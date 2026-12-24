@@ -191,7 +191,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
 
         composable(Destinations.Webhook) {
             // Per rider: the rider whose Settings opened it. None (a restore just ran) goes back.
-            val rider = appContainer.activeProfile.value
+            val rider = appContainer.activeProfile.collectAsState().value
             if (rider == null) {
                 LaunchedEffect(Unit) { navController.popBackStack() }
                 return@composable
@@ -270,7 +270,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 viewModel = viewModel,
                 videoId = videoId,
                 classTelemetry = appContainer.classRideTelemetry,
-                hideCaptions = appContainer.classCaptionsSettings.hidden.value,
+                hideCaptions = appContainer.classCaptionsSettings.hidden.collectAsState().value,
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
                         popUpTo(Destinations.Main) { inclusive = false }
