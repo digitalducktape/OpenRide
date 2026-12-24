@@ -55,6 +55,8 @@ import dev.digitalducktape.openride.core.ride.ClassPlayback
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassPlayerToken
 import dev.digitalducktape.openride.core.ride.ClassStage
+import dev.digitalducktape.openride.core.ride.InMemoryJouleSettings
+import dev.digitalducktape.openride.core.ride.JouleSettings
 import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
@@ -118,6 +120,7 @@ fun VideoRideScreen(
     hideCaptions: Boolean = false,
     raceHidden: Boolean = false,
     onRaceHiddenChange: (Boolean) -> Unit = {},
+    joule: JouleSettings = remember { InMemoryJouleSettings() },
     onMinimize: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
@@ -219,6 +222,12 @@ fun VideoRideScreen(
     val endsHere = remember { bookmark.stage == ClassStage.PLAYING }
     val race by produceState<RaceStandings?>(null, videoId, classLengthSec) {
         if (classLengthSec != null) viewModel.race(classLengthSec).collect { value = it }
+    }
+    // Joule watches the race, so he is hidden with it.
+    val jouleOn by joule.enabled.collectAsState()
+    val stage = remember { JouleStage(stays = false) }
+    if (jouleOn && !raceHidden && overlayVisible && classLengthSec != null && bookmark.stage == ClassStage.PLAYING && !uiState.isPaused) {
+        LaunchedEffect(classLengthSec) { stage.follow(viewModel.classJouleNews(classLengthSec)) { null } }
     }
 
     // Shared by the End Ride dialog and the video-completion auto-end. endRide() is a no-op
@@ -446,6 +455,8 @@ fun VideoRideScreen(
                             },
                             modifier = Modifier.padding(top = 12.dp, end = 12.dp),
                         )
+                    } else {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) { Joule(stage, narrow = true) }
                     }
                 }
             } else {

@@ -467,9 +467,9 @@ class RideSummaryViewModelTest {
         rideRepository.resetPrs(profileId)
 
         assertNull(summaryOf(old).record.value)
-        assertEquals(NewRecord(150.0, overClass = 150.0, overLength = 150.0), summaryOf(ride(3_000, 150.0)).record.value)
+        assertEquals(NewRecord(150.0, overClass = 150.0, overLength = 150.0, bestEver = false), summaryOf(ride(3_000, 150.0)).record.value)
         assertEquals("only since the reset", listOf(150.0), summaryOf(ride(4_000, 140.0)).earlierTakes.value.map { it.classOutputKj })
-        assertEquals(NewRecord(230.0, overClass = 80.0, overLength = 80.0), summaryOf(ride(5_000, 230.0)).record.value)
+        assertEquals(NewRecord(230.0, overClass = 80.0, overLength = 80.0, bestEver = true), summaryOf(ride(5_000, 230.0)).record.value)
     }
 
     @Test

@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.Cheer
+import dev.digitalducktape.openride.core.ride.InMemoryJouleSettings
+import dev.digitalducktape.openride.core.ride.JouleSettings
 import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RaceStandings
@@ -50,6 +53,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.music.NowPlayingPanel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -68,6 +72,7 @@ fun InRideScreen(
     onMinimize: () -> Unit = {},
     raceHidden: Boolean = false,
     onRaceHiddenChange: (Boolean) -> Unit = {},
+    joule: JouleSettings = remember { InMemoryJouleSettings() },
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val scope = rememberCoroutineScope()
@@ -95,6 +100,24 @@ fun InRideScreen(
     val celebrate = remember { !viewModel.recordCelebrated }
     LaunchedEffect(race?.record != null) { if (race?.record != null) viewModel.recordCelebrated = true }
 
+    val jouleOn by joule.enabled.collectAsState()
+    val stage = remember { JouleStage() }
+    // A record has a show of its own, and he may be flying the plane in it. He is back at his bowl after that.
+    val inTheShow by produceState(false, race?.record != null) {
+        if (race?.record != null && celebrate) {
+            value = true
+            delay((celebrationSec(race.record) * 1_000).toLong())
+        }
+        value = false
+    }
+    // He keeps off the buttons of a paused ride.
+    val follows = jouleOn && uiState.sensorsAvailable && !uiState.isPaused && !inTheShow
+    if (follows) {
+        LaunchedEffect(viewModel) {
+            stage.follow(viewModel.jouleNews) { if (uiState.elapsedSec < 60 && joule.introduce()) Cheer("Hi, I'm Joule!", "Every kJ is a snack for me.") else null }
+        }
+    }
+
     InRideContent(
         uiState = uiState,
         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
@@ -104,6 +127,9 @@ fun InRideScreen(
         race = race,
         onRaceHiddenChange = onRaceHiddenChange,
         celebrate = celebrate,
+        joule = stage,
+        jouleOn = jouleOn,
+        onJouleChange = joule::set,
     )
 
     if (showEndConfirmation) {
@@ -143,6 +169,9 @@ internal fun InRideContent(
     race: TimedRace? = null,
     onRaceHiddenChange: (Boolean) -> Unit = {},
     celebrate: Boolean = false,
+    joule: JouleStage = remember { JouleStage() },
+    jouleOn: Boolean = true,
+    onJouleChange: (Boolean) -> Unit = {},
     musicPanel: @Composable () -> Unit = { NowPlayingPanel() },
 ) = Box(modifier.fillMaxSize().background(OrColors.Background)) {
     val showDashboard = uiState.sensorsAvailable && !uiState.isPaused
@@ -227,6 +256,12 @@ internal fun InRideContent(
                     uiState.isPaused -> PausedStage(uiState, onPauseResume, onStayPaused)
                     else -> PrimaryDashboard(uiState)
                 }
+                if (showDashboard) {
+                    Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom) {
+                        Joule(joule)
+                        JouleSwitch(jouleOn, onJouleChange, Modifier.padding(start = OrSpacing.sm, bottom = OrSpacing.sm))
+                    }
+                }
             }
         }
 
@@ -254,6 +289,7 @@ internal fun InRideContent(
                 color = OrColors.OnBackground,
             )
         }
+        record.banner(race.lengthLabel)?.let { BannerPlane(it, show) }
     }
 }
 

@@ -101,7 +101,7 @@ class ClassRaceTest {
         assertFalse(finish.racing)
         assertFalse(finish.gaining)
         assertEquals(0, finish.passes)
-        assertEquals(NewRecord(10.0, overClass = 10.0, overLength = 10.0), finish.record)
+        assertEquals(NewRecord(10.0, overClass = 10.0, overLength = 10.0, bestEver = false), finish.record)
         assertNull("nobody to race and no reset", ClassRace(emptyMap()).tick(LiveAggregates(classSec = 5, classOutputKj = 1.0)))
     }
 }

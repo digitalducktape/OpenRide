@@ -56,6 +56,13 @@ fun NewRecord.detail(lengthLabel: String, justRide: Boolean = false): String {
     }
 }
 
+/** What the [BannerPlane] pulls, for the best of all the rider's rides of this length; `null` for any other record. */
+fun NewRecord.banner(lengthLabel: String): String? = when {
+    overLength == null -> null
+    bestEver -> "YOUR BEST ${lengthLabel.uppercase()} RIDE EVER!"
+    else -> "YOUR NEW ${lengthLabel.uppercase()} RECORD!"
+}
+
 private fun gainLabel(kj: Double): String = (if (kj < 1) "%.1f kJ" else "%.0f kJ").format(kj)
 
 /** The crown swoops in, shakes harder and harder, pops, and then hops about happily until it settles. */
@@ -68,6 +75,10 @@ private const val SPARK_SEC = 1.3f
 /** How long it is squished on the ground between two hops, and how long it takes to come to rest after the last. */
 private const val SQUISH_SEC = 0.15f
 private const val REST_SEC = 0.55f
+
+/** When a [BannerPlane] sets off, as the fireworks fade, and how long it takes to cross. */
+internal const val PLANE_SEC = 2.9f
+internal const val CROSSING_SEC = 8.5f
 
 /** With [HappyCrown]'s `leaves`, it's gone by the end. */
 private const val LEAVE_SEC = 1.2f
@@ -135,14 +146,18 @@ private val Bursts = listOf(
 /** A [HappyCrown] and [Fireworks] that belong together. @property sec the show's clock, to be read only while drawing. */
 class Celebration(val sec: () -> Float, val flight: CrownFlight = CrownFlight())
 
+/** How long the show for [record] is: longer if a [BannerPlane] flies for it. */
+internal fun celebrationSec(record: NewRecord?): Float = if (record?.overLength == null) SHOW_SEC else maxOf(SHOW_SEC, PLANE_SEC + CROSSING_SEC)
+
 /**
  * A show that runs once if [play], and otherwise stands at the end. With Android's animations turned
  * off it goes straight there too.
  */
 @Composable
 fun rememberCelebration(play: Boolean, record: NewRecord?): Celebration {
-    val clock = remember { Animatable(if (play && record != null) 0f else SHOW_SEC) }
-    LaunchedEffect(clock) { clock.animateTo(SHOW_SEC, tween((SHOW_SEC * 1_000).toInt(), easing = LinearEasing)) }
+    val end = remember { celebrationSec(record) }
+    val clock = remember { Animatable(if (play && record != null) 0f else end) }
+    LaunchedEffect(clock) { clock.animateTo(end, tween((end * 1_000).toInt(), easing = LinearEasing)) }
     return remember { Celebration(clock::value) }
 }
 
