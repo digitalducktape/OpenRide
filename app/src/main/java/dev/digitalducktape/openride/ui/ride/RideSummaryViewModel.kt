@@ -7,10 +7,14 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FtpEstimator
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.RideSessionManager
+import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.course
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
 import dev.digitalducktape.openride.core.telemetry.ExportFormat
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -19,9 +23,11 @@ import dev.digitalducktape.openride.core.telemetry.RideExport
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.games.session.GameLabels
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Post-ride summary (PRD P0-5), reused unmodified as history's detail view (T8): loads a
@@ -31,7 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Also surfaces an FTP suggestion (PRD P1-3): once the ride is at least 20 minutes long,
  * [FtpEstimator] proposes 95% of the ride's best 20-minute average power as an FTP update for
- * the rider who logged it, applied via [applySuggestedFtp].
+ * the rider who logged it, applied via [applySuggestedFtp]. Only a higher FTP is offered: an easy
+ * ride says nothing about what the rider can do.
  */
 class RideSummaryViewModel(
     private val rideRepository: RideRepository,
@@ -55,8 +62,12 @@ class RideSummaryViewModel(
     val gameBadge: StateFlow<String?> = _gameBadge.asStateFlow()
 
     private val _suggestedFtp = MutableStateFlow<Int?>(null)
-    /** Suggested FTP in watts, or `null` if the ride is shorter than 20 minutes. */
+    /** Suggested FTP in watts, or `null` if the ride is under 20 minutes or doesn't beat [currentFtp]. */
     val suggestedFtp: StateFlow<Int?> = _suggestedFtp.asStateFlow()
+
+    private val _currentFtp = MutableStateFlow<Int?>(null)
+    /** The rider's FTP when the summary loaded, before any update made here; `null` if unset. */
+    val currentFtp: StateFlow<Int?> = _currentFtp.asStateFlow()
 
     private val _ftpApplied = MutableStateFlow(false)
     /** `true` once [applySuggestedFtp] has successfully updated the rider's profile. */
@@ -66,6 +77,25 @@ class RideSummaryViewModel(
     /** Cached per-zone HR durations for this ride's snapshotted max HR, or `null` if unavailable. */
     val hrZoneSummary: StateFlow<HeartRateZoneSummary?> = _hrZoneSummary.asStateFlow()
 
+    private val _earlierTakes = MutableStateFlow<List<Ride>>(emptyList())
+    /** The rider's finished takes of this ride's class before it, or their Just Rides of the same time. */
+    val earlierTakes: StateFlow<List<Ride>> = _earlierTakes.asStateFlow()
+
+    private val _record = MutableStateFlow<NewRecord?>(null)
+    /** What this ride's class beat, of the rider's rides before it; `null` if nothing. */
+    val record: StateFlow<NewRecord?> = _record.asStateFlow()
+
+    /**
+     * Whether the rider has yet to be congratulated: the ride has just ended, and without the class
+     * complete screen, or for a Just Ride its own, which celebrate by themselves.
+     */
+    val celebrate: Boolean
+        get() {
+            val finished = (rideSessionManager.state.value as? RideSessionState.Finished)?.ride?.takeIf { it.id == rideId }
+            val videoId = (finished ?: return false).videoId ?: return !rideSessionManager.recordCelebrated
+            return rideSessionManager.classPlayback.bookmark(videoId).stage == ClassStage.PLAYING
+        }
+
     suspend fun load() {
         val loadedRide = rideRepository.getRide(rideId)
         val loadedSamples = rideRepository.getSamples(rideId)
@@ -73,13 +103,31 @@ class RideSummaryViewModel(
         _samples.value = loadedSamples
         _gameBadge.value = GameLabels.planBadge(loadedRide?.gamePlan)
         _gameResults.value = GameLabels.resultRows(rideRepository.getGameResults(rideId))
-        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)
+        val ftp = loadedRide?.let { profileRepository.getProfile(it.profileId) }?.ftp
+        _currentFtp.value = ftp
+        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
+        val earlier = loadedRide?.let { ride ->
+            rideRepository.observeHistory(ride.profileId).first().filter { it.classFinished == true && it.startEpochMs < ride.startEpochMs }
+        }.orEmpty()
+        _earlierTakes.value = loadedRide?.course?.let { course -> earlier.filter { it.countsForPr && it.course == course } }.orEmpty()
+        _record.value = loadedRide?.let { recordOf(it, earlier) }
+    }
+
+    private fun recordOf(ride: Ride, earlier: List<Ride>): NewRecord? {
+        val kj = ride.classOutputKj?.takeIf { it > 0 && ride.countsForPr && ride.classFinished == true } ?: return null
+        val length = ride.classLengthSec?.let(LengthFilter::of)
+        val takes = earlier.filter { ride.course != null && it.course == ride.course }
+        val sameLength = earlier.filter { length != null && it.classLengthSec?.let(length::matches) == true }
+        val anyOfLength = if (length == null) emptyList() else sameLength + takes
+        // The bests that count, or the ones from before the rider reset their PRs.
+        fun List<Ride>.best(counting: Boolean = true) = filter { it.countsForPr == counting }.mapNotNull { it.classOutputKj }.filter { it > 0 }.maxOrNull()
+        return NewRecord.of(kj, takes.best(), anyOfLength.best(), takes.best(counting = false), anyOfLength.best(counting = false))
     }
 
     /**
      * Applies [suggestedFtp] to the profile that logged this ride. No-op if the ride hasn't
-     * loaded, there's no suggestion (ride under 20 minutes), or the profile has since been
+     * loaded, there's no suggestion, or the profile has since been
      * deleted.
      */
     suspend fun applySuggestedFtp() {
@@ -121,16 +169,16 @@ class RideSummaryViewModel(
         type?.let { telemetry.trackSafely { RideDeleted(it) } }
         _ride.value = null
         _samples.value = emptyList()
-        rideSessionManager.reset()
+        dismiss()
     }
 
     /**
      * Returns to [dev.digitalducktape.openride.core.ride.RideSessionState.Idle] if it was
      * sitting in [dev.digitalducktape.openride.core.ride.RideSessionState.Finished] (the
-     * just-stopped-this-ride path) — a no-op otherwise (e.g. viewing an older ride from
-     * history), since [RideSessionManager.reset] only acts on `Finished`.
+     * just-stopped-this-ride path). A historical summary cannot dismiss a different finished ride.
      */
     fun dismiss() {
-        rideSessionManager.reset()
+        val finished = rideSessionManager.state.value as? RideSessionState.Finished
+        if (finished?.ride?.id == rideId) rideSessionManager.reset()
     }
 }

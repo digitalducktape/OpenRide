@@ -93,13 +93,6 @@ fun GoalDialog(
     }
 }
 
-/** Compact label for the current goal, used on the Home screen (PRD P1-3). */
-fun goalSummaryLabel(goal: RideGoal): String = when (goal) {
-    RideGoal.None -> "No goal set"
-    is RideGoal.Duration -> "Goal: ${goal.targetSec / 60} min"
-    is RideGoal.Output -> "Goal: %.0f kJ".format(goal.targetKj)
-}
-
 @ComponentPreview
 @Composable
 private fun GoalDialogPreview() {

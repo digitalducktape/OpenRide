@@ -60,14 +60,14 @@ class MainActivity : ComponentActivity() {
             ViewCompat.onApplyWindowInsets(view, insets)
         }
 
-        // PRD P0-10: keep the screen on for the duration of an active ride, and let normal
-        // display timeout resume the instant it isn't. Driven from the activity (rather than
+        // PRD P0-10: keep the screen on for the duration of an active ride and a short grace
+        // into a pause, then let the normal display timeout resume. Driven from the activity (rather than
         // a screen-local effect) so the flag can't be left dangling by screen
         // navigation/recomposition while a ride is still active.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                appContainer.rideSessionManager.isRideActive.collect { active ->
-                    if (active) {
+                appContainer.rideSessionManager.keepAwake.collect { awake ->
+                    if (awake) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

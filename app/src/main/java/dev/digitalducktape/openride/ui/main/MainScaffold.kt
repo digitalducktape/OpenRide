@@ -40,6 +40,10 @@ import dev.digitalducktape.openride.overlay.RideOverlayService
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.ride.RideEntryResult
+import dev.digitalducktape.openride.ui.navigation.chooseClass
+import dev.digitalducktape.openride.ui.navigation.rememberRideEntryHandler
+import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.classes.ClassesRoute
 import dev.digitalducktape.openride.core.music.MusicApps
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
@@ -56,11 +60,13 @@ import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.component.OrNavBar
 import dev.digitalducktape.openride.ui.designsystem.component.OrNavBarItem
 import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
+import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.classes.ClassesViewModel
 import dev.digitalducktape.openride.ui.games.GamesLauncherScreen
 import dev.digitalducktape.openride.ui.games.launchGames
 import dev.digitalducktape.openride.ui.history.HistoryRoute
 import dev.digitalducktape.openride.ui.history.HistoryViewModel
+import dev.digitalducktape.openride.ui.history.Redo
 import dev.digitalducktape.openride.ui.home.HomeRoute
 import dev.digitalducktape.openride.ui.home.HomeViewModel
 import dev.digitalducktape.openride.ui.navigation.Destinations
@@ -81,6 +87,7 @@ import dev.digitalducktape.openride.ui.profile.ProfileTabViewModel
 fun MainScaffold(
     appContainer: AppContainer,
     outerNavController: NavHostController,
+    onOpenClassPage: (ClassChoice) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val innerNavController = rememberNavController()
@@ -109,6 +116,7 @@ fun MainScaffold(
                 appContainer.activeProfileHolder,
                 appContainer.profileRepository,
                 appContainer.rideSessionManager,
+                appContainer.rideRepository,
                 routeLoaded = { appContainer.routeHolder.activeRoute.value != null },
             )
         },
@@ -145,6 +153,51 @@ fun MainScaffold(
     val history by historyViewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val manager = appContainer.rideSessionManager
+    val session by manager.activeSession.collectAsState()
+    val sessionState by manager.state.collectAsState()
+    val elapsed by manager.elapsedSec.collectAsState()
+    val autoPaused by manager.autoPaused.collectAsState()
+    val requestRide = rememberRideEntryHandler(manager, outerNavController)
+    val chooseClass = { choice: ClassChoice -> manager.chooseClass(choice, onOpenClassPage, requestRide) }
+    var showRiderWarning by remember { mutableStateOf(false) }
+
+    fun returnToRide() = requestRide {
+        when (val state = manager.state.value) {
+            is RideSessionState.Finished -> RideEntryResult.Finished(state.ride.id)
+            RideSessionState.Active, RideSessionState.Paused ->
+                manager.activeSession.value?.let { RideEntryResult.Existing(it) } ?: RideEntryResult.Rejected
+            RideSessionState.Idle -> RideEntryResult.Rejected
+        }
+    }
+
+    var confirmResetPrs by remember { mutableStateOf(false) }
+    if (confirmResetPrs) {
+        OrConfirmDialog(
+            title = "Reset PRs for ${activeProfile?.name ?: "this rider"}?",
+            text = "Are you sure? This is permanent. Every PR and crown goes, and you start fresh. Your rides and totals stay.",
+            confirmText = "Reset PRs",
+            onDismiss = { confirmResetPrs = false },
+            onConfirm = {
+                confirmResetPrs = false
+                historyViewModel.resetPrs()
+            },
+        )
+    }
+
+    if (showRiderWarning) {
+        OrConfirmDialog(
+            title = "Ride in progress",
+            text = "End your current ride before switching riders.",
+            confirmText = "Return to ride",
+            destructive = false,
+            onConfirm = {
+                showRiderWarning = false
+                returnToRide()
+            },
+            onDismiss = { showRiderWarning = false },
+        )
+    }
 
     // null until the shared rule first answers: the dot stays neutral rather than claiming "connected".
     val sensorsOffline by appContainer.sensorsOffline.collectAsState()
@@ -188,7 +241,7 @@ fun MainScaffold(
                         text = "Random ride",
                         enabled = classGrid?.isNotEmpty() ?: classRows.any { it.videos.isNotEmpty() },
                         onClick = {
-                            classesViewModel.startRandomRide()?.let { outerNavController.navigate(Destinations.videoRide(it)) }
+                            classesViewModel.randomVideo()?.let { video -> chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video) }) }
                         },
                     )
                     TopLevelDestination.History -> if (history?.rows?.isNotEmpty() == true) {
@@ -218,9 +271,15 @@ fun MainScaffold(
                     // The rider's own name switches rider (rider's ask, 2026-10-21): straight to the
                     // picker, which leaves the tabs; picking anyone, them included, comes back.
                     RiderChip(profile = activeProfile, onClick = {
-                        profileViewModel.switchRider()
-                        outerNavController.navigate(Destinations.ProfileSelect) {
-                            popUpTo(Destinations.Main) { inclusive = true }
+                        when (manager.state.value) {
+                            RideSessionState.Active, RideSessionState.Paused -> showRiderWarning = true
+                            is RideSessionState.Finished -> returnToRide()
+                            RideSessionState.Idle -> {
+                                profileViewModel.switchRider()
+                                outerNavController.navigate(Destinations.ProfileSelect) {
+                                    popUpTo(Destinations.Main) { inclusive = true }
+                                }
+                            }
                         }
                     })
                 }
@@ -233,6 +292,15 @@ fun MainScaffold(
             onOpenUpdate = { outerNavController.navigate(Destinations.AppUpdate) },
             onDismissUpdate = { appContainer.dismissUpdateBanner() },
         )
+        session?.let {
+            ReturnToRideStrip(
+                session = it,
+                state = sessionState,
+                elapsedSec = elapsed,
+                autoPaused = autoPaused,
+                onReturn = ::returnToRide,
+            )
+        }
         ReportScreenViews(innerNavController, appContainer.telemetry, appContainer.screenViewGate)
         NavHost(
             navController = innerNavController,
@@ -248,16 +316,22 @@ fun MainScaffold(
             composable(MainTabs.Home) {
                 HomeRoute(
                     viewModel = homeViewModel,
-                    onQuickStart = { outerNavController.navigate(Destinations.InRide) },
+                    onRideRequest = requestRide,
+                    onRideAgain = { video -> requestRide { classesViewModel.startRideForVideo(video, fromHome = true) } },
+                    onOpenClass = { video ->
+                        chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video, fromHome = true) })
+                    },
+                    onBrowseClasses = { length ->
+                        classesViewModel.showLength(length)
+                        navigateToTab(MainTabs.Classes)
+                    },
                     onOpenGames = { launchGames(context) },
                 )
             }
             composable(MainTabs.Classes) {
                 ClassesRoute(
                     viewModel = classesViewModel,
-                    onStartVideoRide = { videoId ->
-                        outerNavController.navigate(Destinations.videoRide(videoId))
-                    },
+                    onClassChosen = chooseClass,
                     onOpenCreator = { sourceId ->
                         outerNavController.navigate(Destinations.creator(sourceId))
                     },
@@ -274,6 +348,13 @@ fun MainScaffold(
                     onRideSelected = { rideId ->
                         outerNavController.navigate(Destinations.rideSummary(rideId))
                     },
+                    onRideAgain = { redo ->
+                        when (redo) {
+                            is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video) })
+                            is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
+                        }
+                    },
+                    onResetPrs = { confirmResetPrs = true },
                 )
             }
             composable(MainTabs.Profile) {
@@ -286,6 +367,7 @@ fun MainScaffold(
                     rideOverlaySettings = appContainer.rideOverlaySettings,
                     unitsSettings = appContainer.unitsSettings,
                     autoPauseSettings = appContainer.autoPauseSettings,
+                    jouleSettings = appContainer.jouleSettings,
                     classCaptionsSettings = appContainer.classCaptionsSettings,
                     onOverlaySwitched = { on ->
                         appContainer.telemetry.trackSafely { OverlaySetting(if (on) OnOff.ON else OnOff.OFF) }
@@ -306,6 +388,7 @@ fun MainScaffold(
                         // "switch rider": pairing is a full-screen flow, not a fifth tab.
                         outerNavController.navigate(Destinations.HrPairing)
                     },
+                    onResetPrs = { confirmResetPrs = true }.takeIf { history?.stats?.hasPrs == true },
                     onShowAbout = { outerNavController.navigate(Destinations.About) },
                     onShowTelemetryInfo = { outerNavController.navigate(Destinations.TelemetryInfo) },
                     onManageContentSources = {

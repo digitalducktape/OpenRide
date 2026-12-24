@@ -8,6 +8,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -436,7 +437,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `a version-1 database migrates to the schema Room expects at version 10`() = runTest {
+    fun `a version-1 database migrates to the schema Room expects at version 13`() = runTest {
         val name = "migration-chain-test.db"
         context.deleteDatabase(name)
         openV1Database(name).execSQL(
@@ -451,7 +452,9 @@ class DatabaseMigrationTest {
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
             .addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
@@ -493,13 +496,58 @@ class DatabaseMigrationTest {
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
             .addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
         try {
             assertEquals(PlanBest(30.0, 2), room.gameResultDao().planBest(1, "circuit-20", "standard", excludeRideId = -1))
             assertEquals(listOf(null to 0), room.gameResultDao().getForRide(1).map { it.planId to it.planRun }.distinct())
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `a class ridden before version 11 keeps everything it had, and nothing is made up`() = runTest {
+        val name = "migration-10-11.db"
+        context.deleteDatabase(name)
+        val v10 = openV1Database(name)
+        listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+            MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+        ).forEach { it.migrate(v10) }
+        v10.version = 10
+        v10.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, uuid) VALUES (1, 'Sam', '🚴', 0, 'p1')")
+        v10.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, videoId, uuid, maxHeartRateBpm) " +
+                "VALUES (7, 1, 5000, 1812, 80, 90, 150, 200, 40, 271.8, 261, 'classA', 'r7', 185)",
+        )
+        v10.execSQL("INSERT INTO ride_samples (rideId, tSec, cadence, resistance, power) VALUES (7, 0, 80, 40, 150)")
+        helper?.close()
+        helper = null
+
+        val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val expected = Ride(
+                id = 7, profileId = 1, startEpochMs = 5000, durationSec = 1812, avgCadence = 80, maxCadence = 90,
+                avgPower = 150, maxPower = 200, avgResistance = 40, outputKj = 271.8, calories = 261,
+                videoId = "classA", uuid = "r7", maxHeartRateBpm = 185,
+            )
+            assertEquals(expected, room.rideDao().getById(7))
+            assertTrue("counts for PRs until a reset", expected.countsForPr)
+            // Its seconds are all there, without a place in the class: nothing to race.
+            assertEquals(listOf(RideSample(7, 0, 80, 40, 150)), room.rideDao().getSamples(7))
+            // Still badged as taken, but never compared against: nobody knows if it was finished.
+            assertEquals(listOf(TakenVideo("classA", 5000)), room.rideDao().observeTakenVideos(1).first())
+            assertEquals(emptyList<Ride>(), room.rideDao().getFinishedTakes(1, "classA", 9000))
         } finally {
             room.close()
             context.deleteDatabase(name)

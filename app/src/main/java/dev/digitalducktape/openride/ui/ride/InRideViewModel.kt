@@ -6,14 +6,22 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.Best
+import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
+import dev.digitalducktape.openride.core.ride.ClassRace
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
+import dev.digitalducktape.openride.core.ride.JouleCheers
+import dev.digitalducktape.openride.core.ride.JouleNews
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.classLengthSec
 import dev.digitalducktape.openride.core.ride.debounceHrZone
 import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
 import java.time.Year
@@ -24,11 +32,17 @@ import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.ui.classes.LengthFilter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 
 /**
@@ -93,13 +107,8 @@ data class InRideUiState(
     /** Whether the paired strap is actually live right now (vs. paired but not yet connected). */
     val heartRateConnected: Boolean get() = heartRateConnectionState == ConnectionState.Connected
 
-    /**
-     * Live running output in kilojoules. `avgPower * elapsedSec` reconstructs the summed
-     * joules exactly (avgPower is already `sum / elapsedSec`), matching
-     * [RideSessionManager.stop]'s own `outputKj` math without needing a second running sum
-     * threaded through the manager.
-     */
-    val liveOutputKj: Double get() = aggregates.avgPower * elapsedSec / 1000.0
+    /** Live running output in kilojoules, from the same accumulated energy used by [RideSessionManager.stop]. */
+    val liveOutputKj: Double get() = aggregates.outputKj
 
     /** The live power zone (PRD P1-3), or `null` while sensors are down or FTP is unset. */
     val currentZone: PowerZone? get() = if (sensorsAvailable) PowerZone.forPower(metrics.powerWatts, ftp) else null
@@ -124,8 +133,8 @@ data class InRideUiState(
  * A thin [ViewModel] over [LiveRideFeed], which the floating metrics overlay (#100) shares.
  */
 class InRideViewModel(
-    rideSessionManager: RideSessionManager,
-    bikeDataSource: BikeDataSource,
+    private val rideSessionManager: RideSessionManager,
+    private val bikeDataSource: BikeDataSource,
     profileRepository: ProfileRepository,
     activeProfileHolder: ActiveProfileHolder,
     heartRateManager: HeartRateManager? = null,
@@ -142,6 +151,77 @@ class InRideViewModel(
     )
 
     val uiState: Flow<InRideUiState> = feed.uiState
+    val sessionState = rideSessionManager.state
+
+    /** The class's bookmark and current player, which outlive this screen with the ride. */
+    val classPlayback: ClassPlaybackTracker get() = rideSessionManager.classPlayback
+
+    /**
+     * The ride as it stands, for the first frame before [uiState] emits. A reopened class builds
+     * its player in that frame, so it must already know the ride is paused.
+     */
+    fun currentRide(): InRideUiState = InRideUiState(
+        elapsedSec = rideSessionManager.elapsedSec.value,
+        sessionState = rideSessionManager.state.value,
+    )
+
+    /** The time this Just Ride races over; `null` for a class or without one. */
+    val timedGoalSec: Int? get() = rideSessionManager.timedGoal?.targetSec
+
+    /** Whether this Just Ride's record has had its celebration, on this screen or an earlier visit to it. */
+    var recordCelebrated: Boolean by rideSessionManager::recordCelebrated
+
+    /** This class or timed Just Ride, [lengthSec] long, against the rider's own best; `null` with nothing to beat or set again. */
+    fun race(lengthSec: Int): Flow<RaceStandings?> = flow {
+        val race = ClassRace(
+            rideSessionManager.raceRivals(lengthSec, LengthFilter.of(lengthSec)::matches),
+            lengthCounts = rideSessionManager.timedGoal.let { it == null || it.classLengthSec != null },
+            oldBests = rideSessionManager.bestsBeforeReset(LengthFilter.of(lengthSec)::matches),
+        )
+        // Nobody gains while the ride is paused, and no tick comes to say so.
+        emitAll(
+            rideSessionManager.liveAggregates.map(race::tick).combine(rideSessionManager.isRideActive) { standings, active ->
+                if (active) standings else standings?.copy(gaining = false)
+            },
+        )
+    }
+
+    /** This Just Ride as Joule follows it, second by second. */
+    val jouleNews: Flow<JouleNews> = flow {
+        val joule = JouleCheers(rideSessionManager.goal.value, timedGoalSec?.let { bests(it, "Just Ride") }.orEmpty())
+        emitAll(combine(rideSessionManager.elapsedSec, rideSessionManager.liveAggregates) { sec, live -> joule.tick(sec, live.outputKj) })
+    }
+
+    /** A class [lengthSec] long, as he follows it: only for the rider's records, as an instructor is talking. */
+    fun classJouleNews(lengthSec: Int): Flow<JouleNews> = flow {
+        val joule = JouleCheers(RideGoal.Duration(lengthSec), bests(lengthSec, "Class"), routine = false)
+        emitAll(rideSessionManager.liveAggregates.mapNotNull { live -> live.classSec?.let { joule.tick(it, live.classOutputKj) } })
+    }
+
+    private suspend fun bests(lengthSec: Int, own: String): List<Best> =
+        rideSessionManager.raceRivals(lengthSec, LengthFilter.of(lengthSec)::matches)
+            .map { (racer, pace) -> Best(pace.finalKj, if (racer == Racer.THIS_CLASS) own else LengthFilter.of(lengthSec).shortLabel) }
+
+    /** Whether the rider has turned the pedals in the last few recorded seconds. */
+    fun pedaledRecently(): Boolean =
+        rideSessionManager.recentSamples.value.takeLast(PEDALED_RECENTLY_SEC).any { it.cadence > 0 }
+
+    /**
+     * Returns once the rider has been off the pedals for [IDLE_BEFORE_SAVE_SEC] in a row. A pause
+     * they pressed themselves doesn't count: they mean to come back. A dead sensor does, as its last
+     * reading says nothing about now.
+     */
+    suspend fun awaitRiderStopped() {
+        var idleSec = 0
+        while (idleSec < IDLE_BEFORE_SAVE_SEC) {
+            delay(1_000)
+            val pedaling = bikeDataSource.connectionState.value == ConnectionState.Connected &&
+                bikeDataSource.metrics.value.cadenceRpm > 0
+            val pausedByRider = rideSessionManager.state.value == RideSessionState.Paused &&
+                !rideSessionManager.autoPaused.value
+            idleSec = if (pedaling || pausedByRider) 0 else idleSec + 1
+        }
+    }
 
     fun pause() = feed.pause()
 
@@ -153,7 +233,18 @@ class InRideViewModel(
      * dismissed, so [RideSessionState.Finished] survives long enough for that screen (T8) to
      * rely on it if needed.
      */
-    suspend fun endRide(): Ride? = feed.endRide()
+    suspend fun endRide(classFinished: Boolean = false): Ride? = feed.endRide(classFinished)
+
+    /** Throws the ride away. `false` if it is still there, because a save had already begun. */
+    fun discardRide(): Boolean {
+        rideSessionManager.discard(DiscardReason.TOO_SHORT)
+        return rideSessionManager.state.value == RideSessionState.Idle
+    }
+
+    companion object {
+        private const val PEDALED_RECENTLY_SEC = 10
+        const val IDLE_BEFORE_SAVE_SEC = 60
+    }
 }
 
 /**
@@ -282,7 +373,7 @@ class LiveRideFeed(
     fun resume() = rideSessionManager.resume()
 
     /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
-    suspend fun endRide(): Ride? = rideSessionManager.stop()
+    suspend fun endRide(classFinished: Boolean = false): Ride? = rideSessionManager.stop(classFinished)
 
     private data class ProfileTargets(
         val ftp: Int?,

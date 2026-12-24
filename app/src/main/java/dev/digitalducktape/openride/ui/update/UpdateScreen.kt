@@ -29,7 +29,6 @@ import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
-import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSpinner
 import dev.digitalducktape.openride.ui.designsystem.component.OrTile
@@ -136,7 +135,7 @@ fun UpdateScreen(
                         OrAccentButton(text = "Download", onClick = onDownload, enabled = !uiState.isBusy)
                     }
                     if (UpdateLabels.showInstall(uiState)) {
-                        OrPrimaryButton(text = "Install", onClick = onInstall, enabled = !uiState.isBusy)
+                        OrAccentButton(text = "Install", onClick = onInstall, enabled = !uiState.isBusy)
                     }
                 }
             }

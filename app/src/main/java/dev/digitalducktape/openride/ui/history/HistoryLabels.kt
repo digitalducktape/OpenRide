@@ -17,10 +17,18 @@ object HistoryLabels {
     )
 
     fun records(stats: HistoryStats): List<OrStatValue> = listOf(
-        OrStatValue("Best ride", "%.0f".format(stats.bestOutputKj ?: 0.0), "kJ"),
-        OrStatValue("Best avg", "${stats.bestAvgPower ?: 0}", "watts"),
-        OrStatValue("Longest", TimeFormat.elapsed(stats.longestRideSec ?: 0)),
+        OrStatValue("Best ride", stats.bestOutputKj?.let { "%.0f".format(it) } ?: NONE, "kJ"),
+        OrStatValue("Best avg", stats.bestAvgPower?.toString() ?: NONE, "watts"),
+        OrStatValue("Longest", stats.longestRideSec?.let(TimeFormat::elapsed) ?: NONE),
     )
+
+    /** "30 min" to its best in kJ, for each length the rider has finished a class of; may be empty. */
+    fun classRecords(stats: HistoryStats): List<OrStatValue> = stats.bestClassKj.map { (length, kj) ->
+        OrStatValue(length.shortLabel, "%.0f".format(kj))
+    }
+
+    /** A record nobody holds, after a reset. */
+    private const val NONE = "–"
 
     const val EMPTY_MESSAGE = "No rides yet. Finish a ride to see it here"
 }

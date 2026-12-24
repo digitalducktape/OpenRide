@@ -72,7 +72,7 @@ fun AboutRoute(
  * requests, and a QR code for the developer's Buy Me a Coffee page. A rider scans it with their
  * phone: the bike's tablet may have no browser, so the screen links to nothing and opens nothing.
  *
- * Reached only from Settings → Other → About & support; nothing here pops up on its own, and
+ * Reached only from Settings → About & support; nothing here pops up on its own, and
  * nothing of it shows during rides or games. The notes are the only part that scrolls.
  */
 @Composable

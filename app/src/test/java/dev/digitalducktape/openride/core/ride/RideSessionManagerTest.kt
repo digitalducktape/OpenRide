@@ -8,6 +8,7 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
+import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.DurationBucket
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
@@ -19,11 +20,16 @@ import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
 import dev.digitalducktape.openride.core.telemetry.RideType
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.TelemetryEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,6 +65,56 @@ class RideSessionManagerTest {
         assertEquals(0, manager.elapsedSec.value)
         assertEquals(LiveAggregates(), manager.liveAggregates.value)
         assertTrue(!manager.isRideActive.value)
+    }
+
+    @Test
+    fun `session metadata persists across pause and finish and clears on reset or discard`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        assertNull(manager.activeSession.value)
+        manager.start(profileId, videoId = "classA", entry = RideEntry.CLASSES, route = false)
+        val info = ActiveSessionInfo(profileId, "classA", false)
+        assertEquals(info, manager.activeSession.value)
+        manager.pause()
+        assertEquals(info, manager.activeSession.value)
+        manager.stop()
+        assertEquals(info, manager.activeSession.value)
+        manager.reset()
+        assertNull(manager.activeSession.value)
+        manager.start(profileId, gamePlan = "game", entry = RideEntry.GAMES, route = false)
+        assertEquals(ActiveSessionInfo(profileId, null, true), manager.activeSession.value)
+        manager.discard(DiscardReason.TOO_SHORT)
+        assertNull(manager.activeSession.value)
+    }
+
+    @Test
+    fun `returning to a class does not end telemetry and saving ends it once`() = runTest {
+        val ended = mutableListOf<Pair<Long, Boolean>>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            onClassEnded = { elapsed, finished -> ended.add(elapsed to finished) },
+        )
+        manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Existing)
+        manager.pause()
+        assertTrue(ended.isEmpty())
+        manager.stop(classFinished = true)
+        manager.stop()
+        assertEquals(listOf(2L to true), ended)
+    }
+
+    @Test
+    fun `conflicting class preserves original until saved and new class starts after reset`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        manager.requestRide(profileId, "classA", entry = RideEntry.CLASSES, route = false)
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Conflict)
+        val saved = manager.stop()
+        assertEquals("classA", saved?.videoId)
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Finished)
+        manager.reset()
+        assertTrue(manager.requestRide(profileId, "classB", entry = RideEntry.CLASSES, route = false) is RideEntryResult.Started)
+        assertEquals("classB", manager.activeSession.value?.videoId)
     }
 
     // --- Distance (#100: kept by the manager, so a view opened mid-ride sees all of it) ------
@@ -402,6 +458,141 @@ class RideSessionManagerTest {
         assertEquals(0, rideRepository.getSamples(ride.id).size)
     }
 
+    @Test
+    fun `concurrent stops share one persisted ride`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            maxHeartRateBpm = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+                null
+            },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val first = async { manager.stop() }
+        entered.await()
+        val second = async { manager.stop() }
+        advanceTimeBy(5_000)
+        runCurrent()
+        release.complete(Unit)
+        val ride = first.await()
+        assertEquals(ride, second.await())
+        requireNotNull(ride)
+        assertEquals(1, ride.durationSec)
+        assertEquals(1, rideRepository.getSamples(ride.id).size)
+        assertEquals(listOf(ride), db.rideDao().getAllRidesOnce())
+        assertNull(manager.stop())
+    }
+
+    @Test
+    fun `cancelling stop caller does not cancel the save`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            maxHeartRateBpm = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+                null
+            },
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val caller = async { manager.stop() }
+        entered.await()
+        caller.cancelAndJoin()
+        release.complete(Unit)
+        val ride = (manager.state.first { it is RideSessionState.Finished } as RideSessionState.Finished).ride
+        assertEquals(listOf(ride), db.rideDao().getAllRidesOnce())
+        assertEquals(RideSessionState.Finished(ride), manager.state.value)
+    }
+
+    @Test
+    fun `fractional average power retains exact live output when saved`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 100)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(80, 40, 101)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val output = manager.liveAggregates.value.outputKj
+        assertEquals(100, manager.liveAggregates.value.avgPower)
+        assertEquals(0.201, output, 1e-9)
+        val ride = requireNotNull(manager.stop())
+        assertEquals(output, ride.outputKj, 0.0)
+        assertEquals(output, requireNotNull(rideRepository.getRide(ride.id)).outputKj, 0.0)
+    }
+
+    @Test
+    fun `a sensor dropout records zeros and never auto-pauses the rider`() = runTest {
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            autoPauseThresholdSec = 2,
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        // The last reading stays put while the link is down: the rider may well still be pedaling.
+        fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        assertFalse(manager.autoPaused.value)
+        assertEquals(6, manager.elapsedSec.value)
+        assertEquals(0.15, manager.liveAggregates.value.outputKj, 0.0)
+
+        // Back online with nobody pedaling: only now do the zeros count, from the start.
+        fakeBikeDataSource.setMetrics(0, 40, 0)
+        fakeBikeDataSource.setConnectionState(ConnectionState.Connected)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(manager.autoPaused.value)
+
+        val ride = requireNotNull(manager.stop())
+        val samples = rideRepository.getSamples(ride.id)
+        assertEquals(8, samples.size)
+        assertTrue(samples.drop(1).all { it.cadence == 0 && it.power == 0 })
+        assertEquals(0.005, manager.distanceMiles.value, 1e-9)
+        assertEquals(0.15, ride.outputKj, 0.0)
+    }
+
+    @Test
+    fun `stale metrics from a dead sensor cannot auto resume`() = runTest {
+        val manager = RideSessionManager(
+            fakeBikeDataSource, rideRepository, backgroundScope,
+            autoPauseThresholdSec = 2,
+        ) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(0, 40, 0)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(manager.autoPaused.value)
+
+        fakeBikeDataSource.setConnectionState(ConnectionState.Disconnected)
+        fakeBikeDataSource.setMetrics(80, 40, 150, 18.0)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(RideSessionState.Paused, manager.state.value)
+
+        fakeBikeDataSource.setConnectionState(ConnectionState.Connected)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+    }
+
     // --- reset() ---------------------------------------------------------------------------
 
     @Test
@@ -725,7 +916,7 @@ class RideSessionManagerTest {
         runCurrent()
         assertEquals(RideGoal.Duration(300), manager.goal.value)
 
-        manager.stop()
+        assertEquals("kept with the ride, to ride it again", RideGoal.Duration(300), manager.stop()?.goal)
         assertEquals(RideGoal.Duration(300), manager.goal.value) // still visible on the summary path
 
         manager.reset()
@@ -803,5 +994,362 @@ class RideSessionManagerTest {
         assertEquals(RideSessionState.Active, manager.state.value)
         assertTrue(manager.stop() != null)
         assertTrue(manager.state.value is RideSessionState.Finished)
+    }
+
+    // --- Keeping the screen and sensors on through short pauses -----------------------------
+
+    @Test
+    fun `a manual pause keeps the display awake for two minutes, then lets it sleep`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        assertTrue(!manager.keepAwake.value)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(manager.keepAwake.value)
+
+        manager.pause()
+        assertTrue(!manager.isRideActive.value)
+        advanceTimeBy(119_999)
+        runCurrent()
+        assertTrue(manager.keepAwake.value)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(!manager.keepAwake.value)
+
+        manager.resume()
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `an auto-pause gets the same grace, and pedaling again cancels it`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(2_000)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 0, resistancePercent = 40, powerWatts = 0)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertTrue(manager.autoPaused.value)
+        assertTrue(manager.keepAwake.value)
+
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+        advanceTimeBy(200_000) // well past when the abandoned grace would have run out
+        runCurrent()
+        assertEquals(RideSessionState.Active, manager.state.value)
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `each pause gets its own full grace`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        advanceTimeBy(110_000)
+        manager.resume()
+        manager.pause()
+        advanceTimeBy(110_000)
+        runCurrent()
+        assertTrue(manager.keepAwake.value)
+    }
+
+    @Test
+    fun `ending or discarding a paused ride lets the display sleep at once`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        manager.stop()
+        assertTrue(!manager.keepAwake.value)
+        manager.reset()
+
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.pause()
+        manager.discard(DiscardReason.TOO_SHORT)
+        assertTrue(!manager.keepAwake.value)
+    }
+
+    // --- Class playback belongs to the ride ---------------------------------------------------
+
+    @Test
+    fun `a class bookmark survives pausing and resuming, and is gone with the ride`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        manager.classPlayback.setPosition("classAAAAAA", 886.0)
+        manager.pause()
+        manager.resume()
+        // Selecting a class while one is running changes nothing.
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        assertEquals(886.0, manager.classPlayback.bookmark("classAAAAAA").positionSec, 0.0)
+
+        manager.stop()
+        manager.reset()
+        assertEquals(0.0, manager.classPlayback.bookmark("classAAAAAA").positionSec, 0.0)
+    }
+
+    @Test
+    fun `a player left over from the last ride cannot speak for the next one`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+        val player = manager.classPlayback.attachPlayer()
+        manager.discard(DiscardReason.TOO_SHORT)
+
+        manager.start(profileId, videoId = "classAAAAAA", entry = RideEntry.CLASSES, route = false)
+
+        assertTrue(!manager.classPlayback.owns(player))
+    }
+
+    // --- What a ride remembers about its class ----------------------------------------------
+
+    private fun TestScope.startClass(rider: Long = profileId): RideSessionManager {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(
+            rider, videoId = "classA", classInfo = ClassInfo("10 sec Sprint", "Sam Rider", lengthSec = 12),
+            entry = RideEntry.CLASSES, route = false,
+        )
+        return manager
+    }
+
+    /** Rides [sec] seconds at [watts]; with [from], the video plays from there, reporting every 2 s as the player does. */
+    private fun TestScope.ride(manager: RideSessionManager, sec: Int, from: Int? = 0, watts: Int = 200) {
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 50, powerWatts = watts)
+        if (from != null) manager.classPlayback.setDuration("classA", 10.2)
+        repeat(sec) { i ->
+            if (from != null && i % 2 == 0) manager.classPlayback.setPosition("classA", (from + i).toDouble())
+            advanceTimeBy(1_000L)
+            runCurrent()
+        }
+    }
+
+    /** Rides a 10-second class at 200 W for [rideSec] seconds, and leaves the video at [positionSec]. */
+    private fun TestScope.rideClass(rideSec: Int, positionSec: Double): RideSessionManager = startClass().also {
+        ride(it, rideSec)
+        it.classPlayback.setPosition("classA", positionSec)
+    }
+
+    @Test
+    fun `a class is saved with its name, creator and the player's own length`() = runTest {
+        val saved = rideRepository.getRide(rideClass(rideSec = 5, positionSec = 5.0).stop()!!.id)!!
+
+        assertEquals("10 sec Sprint", saved.classTitle)
+        assertEquals("Sam Rider", saved.classCreator)
+        assertEquals(10, saved.classLengthSec)
+        assertEquals(1.0, saved.classOutputKj!!, 0.001)
+        assertEquals(false, saved.classFinished)
+    }
+
+    @Test
+    fun `a class counts as finished from its last tenth`() = runTest {
+        assertEquals(false, rideClass(rideSec = 9, positionSec = 9.1).stop()?.classFinished)
+        assertEquals(true, rideClass(rideSec = 9, positionSec = 9.2).stop()?.classFinished)
+    }
+
+    @Test
+    fun `riding on after a class leaves it finished, without adding to its output`() = runTest {
+        // Ended from the floating card, which doesn't know the video is over.
+        val manager = rideClass(rideSec = 10, positionSec = 10.0)
+        manager.classPlayback.setStage("classA", ClassStage.COOLDOWN)
+        ride(manager, sec = 5, from = null)
+        val saved = manager.stop()!!
+
+        assertEquals(true, saved.classFinished)
+        assertEquals(3.0, saved.outputKj, 0.001)
+        assertEquals(2.0, saved.classOutputKj!!, 0.001)
+    }
+
+    @Test
+    fun `a class whose player never reported anything uses the listed length`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(
+            profileId, videoId = "classA", classInfo = ClassInfo("Live ride", "Sam Rider", lengthSec = 1800),
+            entry = RideEntry.CLASSES, route = false,
+        )
+        val saved = manager.stop()!!
+
+        assertEquals(1800, saved.classLengthSec)
+        assertEquals(false, saved.classFinished)
+        assertNull("nothing to compare later", saved.classOutputKj)
+    }
+
+    // --- Racing the rider's best take --------------------------------------------------------
+
+    private suspend fun RideSessionManager.rivals() = raceRivals(lengthSec = 10) { it < 60 }
+
+    @Test
+    fun `each second is saved with its place in the class, and none while the video stands still`() = runTest {
+        val manager = startClass()
+        ride(manager, sec = 4)
+        ride(manager, sec = 6, from = null)
+        ride(manager, sec = 2, from = 4)
+        val saved = manager.stop()!!
+
+        // The player goes quiet for 2 s between reports, so a stall shows after a few seconds.
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, null, null, null, 4, 5), rideRepository.getSamples(saved.id).map { it.classSec })
+        assertEquals(1.8, saved.classOutputKj!!, 0.001)
+        assertEquals(2.4, saved.outputKj, 0.001)
+    }
+
+    @Test
+    fun `the race is against the rider's own best finished take`() = runTest {
+        val sam = ProfileRepository(db.profileDao()).createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0, weightKg = null, ftp = null),
+        )
+        suspend fun take(watts: Int, finished: Boolean = true, rider: Long = profileId) =
+            startClass(rider).let { ride(it, sec = 10, watts = watts); it.stop(classFinished = finished) }
+        assertEquals("the first take has nothing to race", emptyMap<Racer, ClassPace>(), startClass().rivals())
+        take(watts = 100)
+        take(watts = 200)
+        take(watts = 150)
+        take(watts = 300, finished = false)
+        take(watts = 400, rider = sam)
+
+        val manager = startClass()
+        // It's also the best of its length, and one ride isn't raced twice.
+        val best = manager.rivals().also { assertEquals(setOf(Racer.THIS_CLASS), it.keys) }.getValue(Racer.THIS_CLASS)
+        assertNull("the class isn't playing yet", best.leadKj(manager.liveAggregates.value))
+        ride(manager, sec = 5, watts = 250)
+        assertEquals(0.25, best.leadKj(manager.liveAggregates.value)!!, 0.001)
+
+        // What the race ends on is what the summary says.
+        ride(manager, sec = 5, from = 5, watts = 100)
+        val saved = manager.stop(classFinished = true)!!
+        assertEquals(-0.25, best.leadKj(manager.liveAggregates.value)!!, 0.001)
+        assertEquals(-0.25, saved.classOutputKj!! - rideRepository.getFinishedTakes(profileId, "classA").maxOf { it.classOutputKj!! }, 0.001)
+    }
+
+    @Test
+    fun `the best class of the same length races at an even pace`() = runTest {
+        suspend fun other(kj: Double, lengthSec: Int = 1800, finished: Boolean = true) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = 0, durationSec = lengthSec, avgCadence = 0, maxCadence = 0, avgPower = 0, maxPower = 0,
+                avgResistance = 0, outputKj = kj, calories = null, videoId = "other", classLengthSec = lengthSec, classFinished = finished, classOutputKj = kj,
+            ),
+            emptyList(),
+        )
+        other(kj = 90.0)
+        other(kj = 100.0)
+        other(kj = 200.0, finished = false)
+        other(kj = 300.0, lengthSec = 3600)
+
+        val rivals = startClass().raceRivals(lengthSec = 2000) { it < 3000 }
+
+        assertEquals(setOf(Racer.LENGTH_BEST), rivals.keys)
+        assertEquals(-50.0, rivals.getValue(Racer.LENGTH_BEST).leadKj(LiveAggregates(classSec = 999))!!, 0.001)
+    }
+
+    @Test
+    fun `after a reset the old bests are nobody to race, only a record to set again`() = runTest {
+        startClass().let { ride(it, sec = 10); it.stop(classFinished = true) }
+        val manager = startClass()
+        assertEquals("never reset", emptyMap<Racer, Double>(), manager.bestsBeforeReset { it < 60 })
+
+        rideRepository.resetPrs(profileId)
+
+        assertEquals(emptyMap<Racer, ClassPace>(), manager.rivals())
+        val old = rideRepository.getFinishedTakes(profileId, "classA").single().classOutputKj!!
+        assertEquals(mapOf(Racer.THIS_CLASS to old, Racer.LENGTH_BEST to old), manager.bestsBeforeReset { it < 60 })
+    }
+
+    @Test
+    fun `a pause doesn't move the race`() = runTest {
+        startClass().let { ride(it, sec = 10); it.stop(classFinished = true) }
+        val manager = startClass()
+        val best = manager.rivals().getValue(Racer.THIS_CLASS)
+        ride(manager, sec = 4)
+        manager.pause()
+        advanceTimeBy(600_000L)
+        manager.resume()
+        ride(manager, sec = 4, from = 4)
+
+        assertEquals(0.0, best.leadKj(manager.liveAggregates.value)!!, 0.001)
+    }
+
+    @Test
+    fun `there is nothing to race without a class, or when the takes can't be read`() = runTest {
+        val justRide = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        assertTrue(justRide.rivals().isEmpty())
+        justRide.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(justRide.rivals().isEmpty())
+
+        val manager = startClass()
+        db.openHelper.writableDatabase.execSQL("ALTER TABLE rides RENAME TO broken")
+        assertTrue(manager.rivals().isEmpty())
+        assertEquals(RideSessionState.Active, manager.state.value)
+    }
+
+    private fun TestScope.startJustRide(sec: Int): RideSessionManager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }.also {
+        it.setGoal(RideGoal.Duration(sec))
+        it.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+    }
+
+    @Test
+    fun `a timed Just Ride counts until its time is up, and riding on adds nothing`() = runTest {
+        val manager = startJustRide(sec = 10)
+        ride(manager, sec = 14, from = null)
+        val saved = manager.stop()!!
+
+        assertEquals(true, saved.classFinished)
+        assertEquals(2.0, saved.classOutputKj!!, 0.001)
+        assertEquals(2.8, saved.outputKj, 0.001)
+        assertNull("no class is 10 seconds long", saved.classLengthSec)
+        assertEquals((0..9).toList() + List(4) { null }, rideRepository.getSamples(saved.id).map { it.classSec })
+
+        assertEquals("cut short", false, startJustRide(sec = 10).also { ride(it, sec = 9, from = null) }.stop()?.classFinished)
+        assertEquals("as long as a class", 1200, startJustRide(sec = 1200).stop()?.classLengthSec)
+    }
+
+    @Test
+    fun `a timed Just Ride races the best one of the same time, second by second`() = runTest {
+        suspend fun justRide(sec: Int, watts: Int, rideSec: Int = sec) =
+            startJustRide(sec).let { ride(it, sec = rideSec, from = null, watts = watts); it.stop() }
+        justRide(sec = 10, watts = 100, rideSec = 30)
+        justRide(sec = 10, watts = 200)
+        justRide(sec = 10, watts = 300, rideSec = 9)
+        justRide(sec = 12, watts = 400)
+        startClass().let { ride(it, sec = 10, watts = 500); it.stop(classFinished = true) }
+
+        // Asked of another ride: the clock of the one that races must not run while the takes are read.
+        val rivals = startJustRide(sec = 10).rivals()
+        val manager = startJustRide(sec = 10)
+        assertEquals("a time of one's own is only compared with itself", setOf(Racer.THIS_CLASS), rivals.keys)
+        ride(manager, sec = 5, from = null, watts = 250)
+        assertEquals(0.25, rivals.getValue(Racer.THIS_CLASS).leadKj(manager.liveAggregates.value)!!, 0.001)
+    }
+
+    @Test
+    fun `a Just Ride as long as a class and the class race each other`() = runTest {
+        suspend fun saved(kj: Double, videoId: String?) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = 0, durationSec = 1800, avgCadence = 0, maxCadence = 0, avgPower = 0, maxPower = 0, avgResistance = 0,
+                outputKj = kj, calories = null, videoId = videoId, goalSec = 1800.takeIf { videoId == null }, classLengthSec = 1800, classFinished = true, classOutputKj = kj,
+            ),
+            emptyList(),
+        )
+        saved(kj = 100.0, videoId = "other")
+        assertEquals(100.0, startJustRide(sec = 1800).raceRivals(1800) { it == 1800 }.getValue(Racer.LENGTH_BEST).finalKj, 0.001)
+        saved(kj = 200.0, videoId = null)
+        assertEquals(200.0, startClass().raceRivals(1800) { it == 1800 }.getValue(Racer.LENGTH_BEST).finalKj, 0.001)
+    }
+
+    @Test
+    fun `a game ride has no race, even with a time to ride`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.setGoal(RideGoal.Duration(10))
+        manager.start(profileId, gamePlan = "demo", entry = RideEntry.HOME_QUICK_START, route = false)
+        ride(manager, sec = 10, from = null)
+
+        assertTrue(manager.rivals().isEmpty())
+        assertNull(manager.stop()!!.classFinished)
+    }
+
+    @Test
+    fun `a ride without a class has no class details, even after one with`() = runTest {
+        val manager = rideClass(rideSec = 5, positionSec = 5.0)
+        manager.stop()
+        manager.reset()
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val saved = manager.stop()!!
+
+        assertEquals(
+            listOf(null, null, null, null, null),
+            listOf(saved.classTitle, saved.classCreator, saved.classLengthSec, saved.classFinished, saved.classOutputKj),
+        )
     }
 }

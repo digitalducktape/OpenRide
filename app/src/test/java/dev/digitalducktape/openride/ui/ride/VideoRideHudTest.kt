@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -78,6 +80,20 @@ class VideoRideHudTest {
             VideoDockNotice("AUTO-PAUSED", "Pedal to resume"),
             VideoHudLabels.dockNotice(InRideUiState(autoPaused = true)),
         )
+        val manuallyPaused = InRideUiState(sessionState = RideSessionState.Paused)
+        assertEquals(
+            VideoDockNotice("PAUSED", "Ride time stopped"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused),
+        )
+        assertEquals(
+            VideoDockNotice("AUTO-PAUSED", "Pedal to resume"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(autoPaused = true)),
+        )
+        assertEquals(
+            VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(sensorsOffline = true)),
+        )
+        assertNull(VideoHudLabels.hiddenHudNotice(InRideUiState(sessionState = RideSessionState.Active)))
         assertEquals("GOAL 30:00", VideoHudLabels.goalLabel(RideGoal.Duration(1_800)))
         assertEquals("GOAL 250 KJ", VideoHudLabels.goalLabel(RideGoal.Output(250.0)))
     }
@@ -88,7 +104,7 @@ class VideoRideHudTest {
             elapsedSec = 886,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = 99, speedMph = 16.2),
-            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41),
+            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41, outputKj = 71.766),
             distanceMiles = 3.65,
             ftp = 200,
             heartRateBpm = 142,
@@ -112,12 +128,34 @@ class VideoRideHudTest {
     }
 
     @Test
+    fun `RideMetricsDock preserves recorded distance and total output when bike sensors are offline`() {
+        val state = InRideUiState(
+            elapsedSec = 886,
+            sessionState = RideSessionState.Active,
+            sensorsOffline = true,
+            metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = 99, speedMph = 16.2),
+            aggregates = LiveAggregates(avgPower = 81, outputKj = 71.766),
+            distanceMiles = 3.65,
+        )
+
+        compose.setContent {
+            OpenRideTheme { RideMetricsDock(uiState = state) }
+        }
+
+        compose.onNodeWithText("BIKE SENSORS OFFLINE").assertIsDisplayed()
+        compose.onNodeWithText("--").assertIsDisplayed()
+        compose.onNodeWithText("3.65").assertIsDisplayed()
+        compose.onNodeWithText("72").assertIsDisplayed()
+        compose.onNodeWithText("16.2").assertDoesNotExist()
+    }
+
+    @Test
     fun `RideMetricsDock renders four-digit watts and disconnected HR cleanly`() {
         val state = InRideUiState(
             elapsedSec = 5_025,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
-            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88),
+            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88, outputKj = 3075.3),
             distanceMiles = 41.07,
             heartRatePaired = true,
             heartRateConnectionState = ConnectionState.Disconnected,
@@ -139,7 +177,7 @@ class VideoRideHudTest {
         elapsedSec = 886,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = watts, speedMph = 16.2),
-        aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41),
+        aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 41, outputKj = 71.766),
         distanceMiles = 3.65,
         ftp = ftp,
         maxHeartRateBpm = maxHr,
@@ -204,7 +242,7 @@ class VideoRideHudTest {
             elapsedSec = 120,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 140, speedMph = 18.0),
-            aggregates = LiveAggregates(avgCadence = 78, maxCadence = 85, avgPower = 135, maxPower = 160, avgResistance = 39),
+            aggregates = LiveAggregates(avgCadence = 78, maxCadence = 85, avgPower = 135, maxPower = 160, avgResistance = 39, outputKj = 16.2),
             distanceMiles = 0.6,
         )
 
@@ -226,7 +264,7 @@ class VideoRideHudTest {
             sessionState = RideSessionState.Paused,
             autoPaused = true,
             metrics = BikeMetrics(cadenceRpm = 0, resistancePercent = 20, powerWatts = 0, speedMph = 0.0),
-            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 44),
+            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 44, outputKj = 71.766),
             distanceMiles = 3.65,
             heartRateBpm = 142,
             heartRateConnectionState = ConnectionState.Connected,
@@ -336,6 +374,25 @@ class VideoRideHudTest {
         assertEquals(1_200, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 100))
     }
 
+    @Test
+    fun `the race says ahead, behind or level in words, not only in colour`() {
+        fun gap(best: Double, you: Double, leading: Boolean = you > best) = VideoHudLabels.raceGap(
+            RaceStandings(
+                if (leading) listOf(Racer.YOU, Racer.THIS_CLASS) else listOf(Racer.THIS_CLASS, Racer.YOU),
+                mapOf(Racer.THIS_CLASS to best, Racer.YOU to you),
+                finalKj = emptyMap(),
+            ),
+            Racer.THIS_CLASS,
+        ).first
+
+        assertEquals("3 to catch", gap(best = 163.4, you = 160.4))
+        assertEquals("+4 ahead", gap(best = 156.0, you = 160.0))
+        assertEquals("the difference of the rounded numbers", "1 to catch", gap(best = 160.6, you = 160.4))
+        assertEquals("Even", gap(best = 160.2, you = 160.0))
+        assertEquals("Just ahead", gap(best = 160.0, you = 160.2))
+        assertEquals("a pass not made yet", "Even", gap(best = 160.0, you = 160.2, leading = false))
+    }
+
     /** The ride goes on while the rider is in another app or the class buffers, but the video doesn't. */
     @Test
     fun `remainingSec stops counting when the player stops reporting its position`() {
@@ -411,7 +468,9 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `FullscreenControlRail shows Restore, album art, and vertical transport controls cleanly`() {
+    fun `FullscreenControlRail keeps ride pause and resume separate from music transport`() {
+        var ridePaused by mutableStateOf(false)
+        var rideToggles = 0
         var restored = 0
         var toggled = 0
         var openedApp = 0
@@ -421,6 +480,11 @@ class VideoRideHudTest {
         compose.setContent {
             OpenRideTheme {
                 FullscreenControlRail(
+                    isPaused = ridePaused,
+                    onPauseResume = {
+                        rideToggles++
+                        ridePaused = !ridePaused
+                    },
                     showMusicToggle = true,
                     musicExpanded = true,
                     onRestoreHud = { restored++ },
@@ -447,6 +511,13 @@ class VideoRideHudTest {
             }
         }
 
+        compose.onNodeWithText("● REC").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause ride").performClick()
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Resume ride").performClick()
+        compose.onNodeWithText("● REC").assertIsDisplayed()
+        assertEquals(2, rideToggles)
+        assertEquals(0, playPause)
         compose.onNodeWithContentDescription("Show ride HUD").performClick()
         compose.onNodeWithContentDescription("Hide music player").performClick()
         compose.onNodeWithContentDescription("Previous").performClick()
@@ -456,6 +527,7 @@ class VideoRideHudTest {
         assertEquals(1, toggled)
         assertEquals(1, prev)
         assertEquals(1, playPause)
+        assertEquals(2, rideToggles)
         assertEquals(1, next)
     }
 
@@ -474,6 +546,32 @@ class VideoRideHudTest {
     }
 
     @Test
+    fun `RideMetricsDock keeps cadence, output and resistance together, with the graph after them`() {
+        compose.setContent { OpenRideTheme { RideMetricsDock(uiState = heartRateRide(138, maxHr = 185)) } }
+
+        fun left(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.left
+        val graph = compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric")
+            .fetchSemanticsNode().boundsInRoot.left
+        val shown = listOf(left("CADENCE · RPM"), left("OUTPUT · WATTS"), left("RESISTANCE · %"), graph, left("HR · BPM"), left("SPEED"))
+        assertEquals(shown.sorted(), shown)
+    }
+
+    @Test
+    fun `RideMetricsDock without notices keeps its numbers through an auto-pause`() {
+        val state = InRideUiState(
+            sessionState = RideSessionState.Paused,
+            autoPaused = true,
+            metrics = BikeMetrics(cadenceRpm = 0, resistancePercent = 20, powerWatts = 0, speedMph = 0.0),
+            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 44, outputKj = 71.766),
+        )
+        compose.setContent { OpenRideTheme { RideMetricsDock(uiState = state, showNotices = false) } }
+
+        compose.onNodeWithText("AUTO-PAUSED").assertDoesNotExist()
+        compose.onNodeWithText("81").assertIsDisplayed()
+        compose.onNodeWithText("73").assertIsDisplayed()
+    }
+
+    @Test
     fun `RideMetricsDock taps switch and cycle the live effort graph metric`() {
         val samples = List(30) { i ->
             RideSample(
@@ -489,7 +587,7 @@ class VideoRideHudTest {
             elapsedSec = 30,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 48, powerWatts = 237, speedMph = 19.4),
-            aggregates = LiveAggregates(avgCadence = 82, maxCadence = 89, avgPower = 193, maxPower = 237, avgResistance = 44),
+            aggregates = LiveAggregates(avgCadence = 82, maxCadence = 89, avgPower = 193, maxPower = 237, avgResistance = 44, outputKj = 5.79),
             distanceMiles = 0.2,
             ftp = 200,
             heartRateBpm = 149,

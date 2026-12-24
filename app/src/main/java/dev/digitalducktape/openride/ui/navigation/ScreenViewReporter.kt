@@ -23,6 +23,7 @@ fun screenOf(route: String?): Screen? = when (route) {
     Destinations.TelemetryInfo -> Screen.TELEMETRY_INFO
     Destinations.ContentSources -> Screen.CONTENT_SOURCES
     Destinations.Creator -> Screen.CREATOR
+    Destinations.ClassPage -> Screen.CLASS_PAGE
     Destinations.Webhook -> Screen.RIDE_WEBHOOK
     MainTabs.Home -> Screen.HOME
     MainTabs.Classes -> Screen.CLASSES

@@ -36,6 +36,14 @@ object MusicApps {
     fun toOpen(chosen: MusicApp?, installed: List<MusicApp>): MusicApp? =
         chosen ?: installed.singleOrNull()
 
+    /** App stores a rider can install a music app from. Bikes have no Play Store; many have Aurora. */
+    private val STORES = listOf("com.android.vending", "com.aurora.store")
+
+    /** The tablet's app store, or null when it has none that OpenRide knows. */
+    fun store(context: Context): MusicApp? = STORES
+        .filter { context.packageManager.getLaunchIntentForPackage(it) != null }
+        .firstNotNullOfOrNull { find(context, it) }
+
     /** [packageName] as a [MusicApp], or null when it's no longer installed. */
     fun find(context: Context, packageName: String): MusicApp? = try {
         val pm = context.packageManager

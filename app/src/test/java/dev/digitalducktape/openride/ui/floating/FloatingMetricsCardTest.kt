@@ -19,6 +19,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +38,7 @@ class FloatingMetricsCardTest {
         elapsedSec = 754,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 42, powerWatts = 186, speedMph = 19.4),
-        aggregates = LiveAggregates(avgCadence = 84, maxCadence = 102, avgPower = 161, maxPower = 244, avgResistance = 39),
+        aggregates = LiveAggregates(avgCadence = 84, maxCadence = 102, avgPower = 161, maxPower = 244, avgResistance = 39, outputKj = 121.394),
         distanceMiles = 3.92,
     )
 
@@ -209,7 +210,7 @@ class FloatingMetricsCardTest {
         compose.onNodeWithContentDescription("Card settings").performClick()
         compose.onNodeWithText("Distance").performClick()
         assertEquals(
-            listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance, FloatingMetricId.HeartRate, FloatingMetricId.Distance),
+            listOf(FloatingMetricId.Cadence, FloatingMetricId.Output, FloatingMetricId.Resistance, FloatingMetricId.HeartRate, FloatingMetricId.Distance),
             row,
         )
         compose.onNodeWithText("Cadence").performClick()
@@ -229,6 +230,42 @@ class FloatingMetricsCardTest {
     fun `offline sensors show dashes and say why`() {
         show(ride.copy(sensorsOffline = true))
         compose.onNodeWithText("Sensors offline").assertIsDisplayed()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `power gauge keeps card width and appears only when FTP is positive outside the bubble`() {
+        show()
+        for (view in FloatingMode.entries) {
+            for (see in listOf(false, true)) {
+                mode = view
+                seeThrough = see
+                shown = ride.copy(ftp = null)
+                compose.waitForIdle()
+                val without = cardSize()
+                for (ftp in listOf(0, 210)) {
+                    shown = ride.copy(ftp = ftp)
+                    compose.waitForIdle()
+                    val size = cardSize()
+                    assertEquals("$view see-through $see FTP $ftp", without.width, size.width)
+                    if (ftp > 0 && view != FloatingMode.Bubble) {
+                        assertTrue("$view grew vertically", size.height > without.height)
+                    } else {
+                        assertEquals(without.height, size.height)
+                    }
+                    val gauge = compose.onNodeWithContentDescription("Power zone 3, Tempo")
+                    if (ftp > 0 && view != FloatingMode.Bubble) gauge.assertIsDisplayed()
+                    else gauge.assertDoesNotExist()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `offline power leaves a neutral gauge when FTP is set`() {
+        show(ride.copy(ftp = 210, sensorsOffline = true))
+        compose.onNodeWithContentDescription("Power zones").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Power zone 3, Tempo").assertDoesNotExist()
     }
 
     // --- Heart-rate zones ---------------------------------------------------------------------
@@ -256,17 +293,16 @@ class FloatingMetricsCardTest {
     fun `the solid row shows the zone gauge under the heart rate`() {
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
-        compose.onNodeWithText("HR").assertIsDisplayed()
+        compose.onNodeWithText("Heart rate").assertIsDisplayed()
         compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
     @Test
-    fun `the see-through row names the zone beside the heart rate instead`() {
+    fun `the see-through row keeps the heart rate gauge and names the zone`() {
         seeThrough = true
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.
@@ -297,22 +333,67 @@ class FloatingMetricsCardTest {
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real fonts, so the sizes are the ones riders see.
     @Test
-    fun `more stats shows the zone on the heart rate line and keeps its size when it drops out`() {
+    fun `expanded primary row keeps the heart rate zone visible and stable when signal drops out`() {
         mode = FloatingMode.Expanded
-        details = true
         show(withHeartRate(138))
         for (see in listOf(false, true)) {
             seeThrough = see
             shown = withHeartRate(138)
             compose.waitForIdle()
-            compose.onNodeWithText("138 bpm").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Zone 3 Aerobic").assertIsDisplayed()
+            compose.onNodeWithText("138").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
             val live = cardSize()
             shown = withHeartRate(null)
             compose.waitForIdle()
-            compose.onNodeWithText("-- bpm").assertIsDisplayed()
+            compose.onNodeWithText("--").assertIsDisplayed()
             compose.onNodeWithContentDescription("Zone", substring = true).assertDoesNotExist()
             assertEquals("see-through $see", live, cardSize())
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `power and heart rate gauges share a baseline without widening either card`() {
+        val liveRide = withHeartRate(138).copy(ftp = 210)
+        show(liveRide)
+        for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
+            mode = view
+            for (see in listOf(false, true)) {
+                seeThrough = see
+                compose.waitForIdle()
+                val card = cardSize()
+                val powerGauge = compose.onNodeWithContentDescription("Power zone 3, Tempo", useUnmergedTree = true)
+                val hrGauge = compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic", useUnmergedTree = true)
+                assertEquals(powerGauge.fetchSemanticsNode().boundsInRoot.bottom, hrGauge.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+                shown = withHeartRate(138, maxHr = null).copy(ftp = null)
+                compose.waitForIdle()
+                assertEquals(card.width, cardSize().width)
+                shown = liveRide
+                compose.waitForIdle()
+            }
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `compact width stays steady across one two and three digit watts`() {
+        show(ride.copy(ftp = 210))
+        val threeDigits = cardSize().width
+        for (watts in listOf(5, 99, 100, 999)) {
+            shown = ride.copy(ftp = 210, metrics = ride.metrics.copy(powerWatts = watts))
+            compose.waitForIdle()
+            assertEquals(threeDigits, cardSize().width)
+        }
+    }
+
+    @Test
+    fun `both full peak markers are enabled in compact and expanded`() {
+        val highHr = withHeartRate(185)
+        show(highHr.copy(ftp = 210, metrics = highHr.metrics.copy(powerWatts = 420)))
+        for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
+            mode = view
+            compose.onNodeWithContentDescription("Power zone 7 neuromuscular, full blaze").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Heart rate at redline, zone 5 peak").assertIsDisplayed()
         }
     }
 

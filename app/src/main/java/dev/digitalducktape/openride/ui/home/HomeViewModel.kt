@@ -4,25 +4,35 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
+import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.RideEntryResult
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Home screen (PRD P0-7): greeting for the active profile plus "Quick Start" and the
- * pre-ride goal picker (PRD P1-3).
+ * Home screen (PRD P0-7): "Quick Start" with the pre-ride goal (PRD P1-3), the active rider's
+ * week so far, and their last class to take again.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val activeProfileHolder: ActiveProfileHolder,
     profileRepository: ProfileRepository,
     private val rideSessionManager: RideSessionManager,
+    rideRepository: RideRepository,
     private val routeLoaded: () -> Boolean,
+    private val nowEpochMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /** `null` while no profile is active, or if the active id doesn't (yet) match a loaded row. */
     val activeProfile: Flow<Profile?> =
@@ -33,34 +43,54 @@ class HomeViewModel(
     /** The pre-ride goal (PRD P1-3), settable here before starting a ride. */
     val goal: StateFlow<RideGoal> = rideSessionManager.goal
 
-    /**
-     * Sets the rider's pre-ride goal. Delegates to [RideSessionManager.setGoal], which only
-     * takes effect while the session is Idle (i.e. before a ride starts).
-     */
+    /** Worked out again each time Home comes back on screen, so a new week starts without a new ride. */
+    private val rides: Flow<HomeRides?> = activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
+        if (profileId == null) flowOf(null) else rideRepository.observeHistory(profileId).map { HomeRides.from(it, nowEpochMs()) }
+    }
+
     /**
      * The whole screen's state in one value. `WhileSubscribed(5_000)` stops the upstream work
      * while Home is off-screen (or the games activity is in front) but survives a rotation-length
      * gap without restarting.
      */
-    val uiState: StateFlow<HomeUiState> = combine(activeProfile, goal) { profile, goal ->
-        HomeUiState(profile = profile, goal = goal)
+    val uiState: StateFlow<HomeUiState> = combine(
+        activeProfile, goal, rideSessionManager.state, rideSessionManager.activeSession, rides,
+    ) { profile, goal, state, session, rides ->
+        HomeUiState(profile = profile, goal = goal, sessionState = state, activeSession = session, rides = rides)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = HomeUiState(goal = goal.value),
+        initialValue = HomeUiState(
+            goal = goal.value,
+            sessionState = rideSessionManager.state.value,
+            activeSession = rideSessionManager.activeSession.value,
+        ),
     )
 
     fun setGoal(goal: RideGoal) = rideSessionManager.setGoal(goal)
 
-    /**
-     * Starts a ride for the active profile. Returns `false` (and starts nothing) if no
-     * profile is active — the caller should treat that as "not navigable."
-     * [RideSessionManager.start] is itself synchronous and a no-op unless the session is
-     * currently idle, so this can be called directly from a click handler.
-     */
-    fun startQuickRide(): Boolean {
-        val profileId = activeProfileHolder.activeProfileId.value ?: return false
-        rideSessionManager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = routeLoaded())
-        return true
+    /** Requests Just Ride for the selected rider, or reports the current session. */
+    fun startQuickRide(): RideEntryResult {
+        val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
+        return rideSessionManager.requestRide(profileId, entry = RideEntry.HOME_QUICK_START, route = routeLoaded())
+    }
+
+    /** Just Ride once more, with the [goal] it had last time. */
+    fun rideAgain(goal: RideGoal): RideEntryResult {
+        setGoal(goal)
+        return startQuickRide()
+    }
+
+    fun returnOrStartRide(): RideEntryResult {
+        val session = rideSessionManager.activeSession.value
+        val profileId = activeProfileHolder.activeProfileId.value
+        return when (val state = rideSessionManager.state.value) {
+            is RideSessionState.Finished -> RideEntryResult.Finished(state.ride.id)
+            RideSessionState.Active, RideSessionState.Paused ->
+                if (session != null && !session.isGameRide && session.profileId == profileId) {
+                    RideEntryResult.Existing(session)
+                } else startQuickRide()
+            else -> startQuickRide()
+        }
     }
 }
