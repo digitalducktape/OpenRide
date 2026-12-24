@@ -22,7 +22,7 @@ object WebhookLabels {
     const val SECRET_HINT = "With a secret, each request is signed so your server can tell it came from OpenRide."
     const val LAST_DELIVERY = "Last delivery"
     const val NOTHING_SENT = "Nothing sent yet."
-    const val ROW_OFF = "Off. Sends rides to your server"
+    const val ROW_OFF = "Off"
 
     /** The Settings row's value: off, or on with the last result. */
     fun rowValue(state: WebhookState): String = when {

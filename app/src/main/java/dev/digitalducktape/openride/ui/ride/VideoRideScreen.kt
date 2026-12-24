@@ -50,7 +50,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.digitalducktape.openride.appContainer
 import dev.digitalducktape.openride.core.music.MusicApps
-import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.ClassPlayback
+import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
+import dev.digitalducktape.openride.core.ride.ClassPlayerToken
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
@@ -66,6 +69,7 @@ import dev.digitalducktape.openride.ui.music.FullscreenRailMusicControls
 import dev.digitalducktape.openride.ui.music.GutterMiniPlayer
 import dev.digitalducktape.openride.ui.music.GutterMusicSetupCard
 import dev.digitalducktape.openride.ui.music.LocalNowPlaying
+import dev.digitalducktape.openride.ui.music.MusicAccessDialog
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import dev.digitalducktape.openride.ui.music.openMusicAccessSettings
 import kotlinx.coroutines.delay
@@ -83,8 +87,10 @@ import kotlinx.coroutines.launch
  *
  * Ride state comes from the same [InRideViewModel] as the plain in-ride screen, and the
  * video tracks it: pausing the ride (Pause button or freewheel auto-pause) pauses the video
- * through the player API, resuming resumes it, and the video reaching its end finishes the
- * workout automatically.
+ * through the player API, resuming resumes it. The class's place, length and mute live with the
+ * ride ([ClassPlaybackTracker]), so leaving this screen and coming back picks the video up where it
+ * was. When the video ends under a rider who is still pedaling, [ClassCompletePanel] takes the
+ * player's place and asks whether to ride on; otherwise the ride finishes by itself.
  *
  * The rider can mute the class's own audio (#72) to ride to their music instead, which matters
  * most for scenic rides. It's a choice for this ride, not a setting: a class starts with its
@@ -108,24 +114,30 @@ fun VideoRideScreen(
     classTelemetry: ClassRideTelemetry = remember { ClassRideTelemetry(NoOpTelemetry) },
     /** The rider's "hide class captions" setting, read when the class starts. */
     hideCaptions: Boolean = false,
+    onMinimize: () -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
+    val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
+    val classPlayback = viewModel.classPlayback
+    val bookmarks by classPlayback.bookmarks.collectAsState()
+    val bookmark = bookmarks[videoId] ?: ClassPlayback(videoId)
     val scope = rememberCoroutineScope()
+    var minimizing by remember { mutableStateOf(false) }
     var overlayVisible by remember { mutableStateOf(true) }
     var timersCollapsed by rememberSaveable { mutableStateOf(false) }
     var showEndConfirmation by remember { mutableStateOf(false) }
     // A class started over the rider's own music starts muted: they chose the music first
-    // (rider, 2026-11-12). Asked once, as the screen opens, before the class makes any sound.
+    // (rider, 2026-11-12). Asked once, as the class opens, before it makes any sound; a class
+    // reopened during the same ride keeps the choice it had.
     val context = LocalContext.current
-    var classMuted by rememberSaveable { mutableStateOf(riderMusicPlaying(context)) }
+    var classMuted by rememberSaveable { mutableStateOf(classPlayback.bookmark(videoId).muted ?: riderMusicPlaying(context)) }
     var musicPanelOpen by rememberSaveable { mutableStateOf(classMuted) }
     var musicSetupOpen by remember { mutableStateOf(false) }
     var pendingMusicControl by rememberSaveable { mutableStateOf(false) }
     var fullscreenMusicOpen by remember { mutableStateOf(false) }
     var pickingMusicApp by remember { mutableStateOf(false) }
-    var videoDurationSec by remember(videoId) { mutableStateOf<Int?>(null) }
-    var anchorVideoSec by remember(videoId) { mutableIntStateOf(0) }
-    var anchorElapsedSec by remember(videoId) { mutableIntStateOf(0) }
+    var explainingMusicAccess by remember { mutableStateOf(false) }
+    // The ride's clock when the bookmark's position was last confirmed on this screen.
+    var anchorElapsedSec by remember(videoId) { mutableIntStateOf(uiState.elapsedSec) }
     val nowPlayingMonitor = LocalNowPlaying.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         nowPlayingMonitor?.refresh()
@@ -191,8 +203,8 @@ fun VideoRideScreen(
         }
     }
     val remainingSec = VideoHudLabels.remainingSec(
-        durationSec = videoDurationSec,
-        anchorVideoSec = anchorVideoSec,
+        durationSec = bookmark.durationSec?.toInt()?.takeIf { bookmark.stage == ClassStage.PLAYING },
+        anchorVideoSec = bookmark.positionSec.toInt(),
         anchorElapsedSec = anchorElapsedSec,
         currentElapsedSec = uiState.elapsedSec,
     )
@@ -201,33 +213,66 @@ fun VideoRideScreen(
     // once the ride is over, and the summary follows from ShowSummaryWhenFinished either way,
     // as it does for a ride ended from the floating metrics card (#100).
     val currentElapsedSec by rememberUpdatedState(uiState.elapsedSec)
-    LaunchedEffect(classMuted) { classTelemetry.muteState(classMuted) }
-    // Any other way the class ends still closes it out, once (ClassRideTelemetry.end is idempotent):
-    // the ride finishing or stopping without our buttons (sensor-driven or elsewhere), and the
-    // screen being left (back, navigation). Disposal during a configuration change is
-    // recreation, not leaving, so it is skipped; the new composition carries on with the same
-    // ride and the same ClassRideTelemetry.
-    val activity = context as? android.app.Activity
-    var sawLive by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.sessionState) {
-        when (uiState.sessionState) {
-            RideSessionState.Active, RideSessionState.Paused -> sawLive = true
-            is RideSessionState.Finished -> classTelemetry.end(currentElapsedSec.toLong(), false)
-            RideSessionState.Idle -> if (sawLive) classTelemetry.end(currentElapsedSec.toLong(), false)
-        }
+    LaunchedEffect(classMuted) {
+        classTelemetry.muteState(classMuted)
+        classPlayback.setMuted(videoId, classMuted)
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            if (activity?.isChangingConfigurations != true) {
-                classTelemetry.end(currentElapsedSec.toLong(), false)
+    RideBackHandler(
+        isPaused = uiState.isPaused,
+        dismissTransient = {
+            when {
+                pickingMusicApp -> {
+                    pickingMusicApp = false
+                    true
+                }
+                showEndConfirmation -> {
+                    showEndConfirmation = false
+                    true
+                }
+                musicSetupVisible -> {
+                    musicSetupOpen = false
+                    true
+                }
+                musicCardVisible && overlayVisible -> {
+                    musicPanelOpen = false
+                    true
+                }
+                !overlayVisible -> {
+                    overlayVisible = true
+                    true
+                }
+                else -> false
+            }
+        },
+        onPause = viewModel::pause,
+        onMinimize = {
+            minimizing = true
+            onMinimize()
+        },
+        onEnd = { showEndConfirmation = true },
+    )
+    var ending by remember { mutableStateOf(false) }
+    val endRideAndShowSummary: (finished: Boolean) -> Unit = end@{ finished ->
+        // One save at a time: a second tap, or the idle save below, mustn't start another.
+        // class_end follows from the session manager, however and wherever the ride ends.
+        if (ending || minimizing) return@end
+        ending = true
+        scope.launch {
+            try {
+                viewModel.endRide(classFinished = finished)
+            } finally {
+                ending = false
             }
         }
     }
-    val endRideAndShowSummary: (finished: Boolean) -> Unit = { finished ->
-        // class_end fires once however the ride ends (End ride button, or the video finishing):
-        // ClassRideTelemetry ignores the second call.
-        classTelemetry.end(currentElapsedSec.toLong(), finished)
-        scope.launch { viewModel.endRide() }
+    // The class ending used to save the ride by itself. While the rider hasn't answered the
+    // choice, one who has simply got off still gets that, rather than a ride left unsaved.
+    val currentEndRide by rememberUpdatedState(endRideAndShowSummary)
+    LaunchedEffect(bookmark.stage) {
+        if (bookmark.stage == ClassStage.COMPLETE) {
+            viewModel.awaitRiderStopped()
+            currentEndRide(true)
+        }
     }
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
@@ -256,14 +301,34 @@ fun VideoRideScreen(
 
             // Sits strictly between the left and right rails (or beside FullscreenControlRail
             // when HUD is hidden) so YouTube's player and controls are never overlapped.
-            ClassPlayer(
+            // The finished player is taken down rather than covered: resuming the ride after a
+            // pause tells the player to play, which starts an ended video again from 0:00.
+            if (bookmark.stage != ClassStage.PLAYING) {
+                ClassCompletePanel(
+                    stage = bookmark.stage,
+                    elapsedSec = uiState.elapsedSec,
+                    onKeepRiding = { classPlayback.setStage(videoId, ClassStage.COOLDOWN) },
+                    onFinish = { endRideAndShowSummary(true) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            } else ClassPlayer(
                 videoId = videoId,
+                playback = classPlayback,
                 paused = uiState.isPaused,
                 muted = classMuted,
                 hideCaptions = hideCaptions,
-                onVideoEnded = { endRideAndShowSummary(true) },
-                onPlayerPaused = viewModel::pause,
-                onPlayerResumed = viewModel::resume,
+                onVideoEnded = ended@{
+                    if (minimizing) return@ended
+                    if (viewModel.pedaledRecently()) {
+                        // The class is over even though the ride isn't.
+                        classTelemetry.end(currentElapsedSec.toLong(), true)
+                        classPlayback.setStage(videoId, ClassStage.COMPLETE)
+                    } else {
+                        endRideAndShowSummary(true)
+                    }
+                },
+                onPlayerPaused = { if (!minimizing) viewModel.pause() },
+                onPlayerResumed = { if (!minimizing) viewModel.resume() },
                 onPlayerMutedChanged = { mutedNow ->
                     classMuted = mutedNow
                     if (!mutedNow) {
@@ -274,15 +339,11 @@ fun VideoRideScreen(
                 },
                 onDuration = { seconds ->
                     classTelemetry.videoDuration(seconds)
-                    if (seconds.isFinite() && seconds > 0.0) {
-                        videoDurationSec = seconds.toInt()
-                    }
+                    classPlayback.setDuration(videoId, seconds)
                 },
                 onPosition = { seconds ->
-                    if (seconds.isFinite() && seconds >= 0.0) {
-                        anchorVideoSec = seconds.toInt()
-                        anchorElapsedSec = currentElapsedSec
-                    }
+                    classPlayback.setPosition(videoId, seconds)
+                    anchorElapsedSec = currentElapsedSec
                 },
                 onPlayerError = classTelemetry::playerError,
                 modifier = Modifier
@@ -340,10 +401,7 @@ fun VideoRideScreen(
                     } else if (musicSetupVisible) {
                         GutterMusicSetupCard(
                             musicAppLabel = musicAppToOpen?.label,
-                            onEnableControls = {
-                                pendingMusicControl = true
-                                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
-                            },
+                            onEnableControls = { explainingMusicAccess = true },
                             onOpenApp = {
                                 musicSetupOpen = false
                                 pendingMusicControl = false
@@ -364,6 +422,8 @@ fun VideoRideScreen(
                 }
             } else {
                 FullscreenControlRail(
+                    isPaused = uiState.isPaused,
+                    onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
                     showMusicToggle = showFullscreenMusic,
                     musicExpanded = fullscreenMusicOpen,
                     onRestoreHud = { overlayVisible = true },
@@ -383,7 +443,7 @@ fun VideoRideScreen(
             RideMetricsDock(uiState = uiState)
         }
 
-        val hiddenNotice = if (!overlayVisible) VideoHudLabels.dockNotice(uiState) else null
+        val hiddenNotice = if (!overlayVisible) VideoHudLabels.hiddenHudNotice(uiState) else null
         AnimatedVisibility(
             visible = hiddenNotice != null,
             enter = expandVertically(animationSpec = tween(150)) + fadeIn(animationSpec = tween(150)),
@@ -401,6 +461,17 @@ fun VideoRideScreen(
                 }
             }
         }
+    }
+
+    if (explainingMusicAccess) {
+        MusicAccessDialog(
+            onContinue = {
+                explainingMusicAccess = false
+                pendingMusicControl = true
+                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
+            },
+            onDismiss = { explainingMusicAccess = false },
+        )
     }
 
     if (pickingMusicApp) {
@@ -441,12 +512,14 @@ fun VideoRideScreen(
  * The WebView hosting YouTube's embedded player. Created once per [videoId]. [paused]
  * mirrors the *ride's* paused state into the player (see [YouTubeEmbed] for the page-side
  * functions), [muted] silences the class's own audio (#72), and [onVideoEnded] fires — already
- * on the UI thread — when playback completes.
+ * on the UI thread — when playback completes. It starts at [playback]'s bookmark for the video, and
+ * is heard only while it is [playback]'s current player.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ClassPlayer(
     videoId: String,
+    playback: ClassPlaybackTracker,
     paused: Boolean,
     muted: Boolean,
     hideCaptions: Boolean,
@@ -460,6 +533,7 @@ private fun ClassPlayer(
     modifier: Modifier = Modifier,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var player by remember { mutableStateOf<ClassPlayerToken?>(null) }
     val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
     val currentOnPlayerPaused by rememberUpdatedState(onPlayerPaused)
     val currentOnPlayerResumed by rememberUpdatedState(onPlayerResumed)
@@ -471,6 +545,8 @@ private fun ClassPlayer(
     AndroidView(
         modifier = modifier,
         factory = { context ->
+            val token = playback.attachPlayer()
+            player = token
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -484,15 +560,17 @@ private fun ClassPlayer(
                 webChromeClient = WebChromeClient()
                 addJavascriptInterface(
                     // JS-interface methods arrive on a WebView-internal thread; hop to the
-                    // UI thread before touching Compose/navigation state.
-                    VideoEndBridge(
-                        onEnded = { post { currentOnVideoEnded() } },
-                        onPaused = { post { currentOnPlayerPaused() } },
-                        onResumed = { post { currentOnPlayerResumed() } },
-                        onMutedChanged = { mutedNow -> post { currentOnPlayerMutedChanged(mutedNow) } },
-                        onDuration = { seconds -> post { currentOnDuration(seconds) } },
-                        onPosition = { seconds -> post { currentOnPosition(seconds) } },
-                        onError = { code -> post { currentOnPlayerError(code) } },
+                    // UI thread before touching Compose/navigation state. This player may have
+                    // been replaced or destroyed by then, so that is checked after the hop.
+                    ClassPlayerBridge(
+                        deliver = { event -> post { if (playback.owns(token)) event() } },
+                        onEnded = { currentOnVideoEnded() },
+                        onPaused = { currentOnPlayerPaused() },
+                        onResumed = { currentOnPlayerResumed() },
+                        onMutedChanged = { mutedNow -> currentOnPlayerMutedChanged(mutedNow) },
+                        onDuration = { seconds -> currentOnDuration(seconds) },
+                        onPosition = { seconds -> currentOnPosition(seconds) },
+                        onError = { code -> currentOnPlayerError(code) },
                     ),
                     YouTubeEmbed.BRIDGE_NAME,
                 )
@@ -512,7 +590,13 @@ private fun ClassPlayer(
                 if (webViewMute) WebViewCompat.setAudioMuted(this, muted)
                 loadDataWithBaseURL(
                     YouTubeEmbed.BASE_URL,
-                    YouTubeEmbed.html(videoId, startMuted = muted && !webViewMute, hideCaptions = hideCaptions),
+                    YouTubeEmbed.html(
+                        videoId,
+                        startMuted = muted && !webViewMute,
+                        hideCaptions = hideCaptions,
+                        startPaused = paused,
+                        startSec = playback.bookmark(videoId).positionSec,
+                    ),
                     "text/html",
                     "utf-8",
                     null,
@@ -533,7 +617,9 @@ private fun ClassPlayer(
         // Returning from another app (e.g. via the floating metrics card) leaves Chromium's
         // WebView hidden for ~200-500 ms; YouTube ignores playVideo() until visibility returns,
         // so re-check after the compositor settles (guarded by getPlayerState() !== 1).
-        val sync: () -> Unit = {
+        val sync: () -> Unit = sync@{
+            // Destroyed since this was posted: a dead WebView can't be scripted.
+            if (webView !== view) return@sync
             val js = if (currentPaused) {
                 "if (typeof openridePause === 'function') { openridePause(); }"
             } else {
@@ -558,12 +644,15 @@ private fun ClassPlayer(
 
     DisposableEffect(Unit) {
         onDispose {
+            // First, so nothing the page says from here on reaches the ride.
+            player?.let(playback::detachPlayer)
             webView?.apply {
                 // Stop audio immediately on navigation away (End Ride → summary) rather
                 // than whenever the view happens to be garbage collected.
                 loadUrl("about:blank")
                 destroy()
             }
+            webView = null
         }
     }
 }
@@ -572,8 +661,12 @@ private fun ClassPlayer(
 private fun riderMusicPlaying(context: Context): Boolean =
     (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true
 
-/** Page → app callback surface injected as `window.OpenRideBridge` (see [YouTubeEmbed]). */
-private class VideoEndBridge(
+/**
+ * Page → app callback surface injected as `window.OpenRideBridge` (see [YouTubeEmbed]). Every
+ * callback goes through [deliver], which picks the thread and drops those of a stale player.
+ */
+internal class ClassPlayerBridge(
+    private val deliver: (event: () -> Unit) -> Unit,
     private val onEnded: () -> Unit,
     private val onPaused: () -> Unit,
     private val onResumed: () -> Unit,
@@ -583,28 +676,28 @@ private class VideoEndBridge(
     private val onError: (Int) -> Unit,
 ) {
     @JavascriptInterface
-    fun onVideoEnded() = onEnded()
+    fun onVideoEnded() = deliver { onEnded() }
 
     @JavascriptInterface
-    fun onPlayerPaused() = onPaused()
+    fun onPlayerPaused() = deliver { onPaused() }
 
     @JavascriptInterface
-    fun onPlayerResumed() = onResumed()
+    fun onPlayerResumed() = deliver { onResumed() }
 
     @JavascriptInterface
-    fun onPlayerMutedChanged(muted: Boolean) = onMutedChanged(muted)
+    fun onPlayerMutedChanged(muted: Boolean) = deliver { onMutedChanged(muted) }
 
     /** The video's length in seconds, once the player knows it. */
     @JavascriptInterface
-    fun onDuration(seconds: Double) = onDuration.invoke(seconds)
+    fun onDuration(seconds: Double) = deliver { onDuration.invoke(seconds) }
 
-    /** The video's playback position in seconds, reported every 2 s while it plays. */
+    /** The video's playback position in seconds, reported every 2 s while it plays and as it pauses. */
     @JavascriptInterface
-    fun onPosition(seconds: Double) = onPosition.invoke(seconds)
+    fun onPosition(seconds: Double) = deliver { onPosition.invoke(seconds) }
 
     /** YouTube's numeric IFrame error code; nothing else crosses over. */
     @JavascriptInterface
-    fun onPlayerError(code: Int) = onError(code)
+    fun onPlayerError(code: Int) = deliver { onError(code) }
 }
 
 private const val HUD_ANIM_MS = 180

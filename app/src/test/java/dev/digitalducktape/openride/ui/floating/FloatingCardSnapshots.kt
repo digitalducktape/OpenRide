@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Writes PNGs of the card for design review; runs only with -Dopenride.snapshots=<dir>. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+@Config(qualifiers = "w1280dp-h672dp-land-hdpi")
 class FloatingCardSnapshots {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -43,7 +44,7 @@ class FloatingCardSnapshots {
         elapsedSec = 1268,
         sessionState = RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 84, resistancePercent = 38, powerWatts = 172, speedMph = 18.9),
-        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 97, avgPower = 158, maxPower = 241, avgResistance = 36),
+        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 97, avgPower = 158, maxPower = 241, avgResistance = 36, outputKj = 200.344),
         distanceMiles = 6.42,
         ftp = 200,
     )
@@ -58,7 +59,7 @@ class FloatingCardSnapshots {
         ride.copy(
             elapsedSec = 5025,
             metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
-            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88),
+            aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88, outputKj = 3075.3),
             distanceMiles = 41.07,
             ftp = null,
         ),
@@ -120,6 +121,19 @@ class FloatingCardSnapshots {
                 add(Shot("bright-full-$n", history, FloatingMode.Expanded, seeThrough = on, bright = true))
                 add(Shot("bright-row-$n", history, FloatingMode.Compact, seeThrough = on, bright = true))
                 add(Shot("bright-bubble-$n", history, FloatingMode.Bubble, seeThrough = on, bright = true))
+                val peak = heartRate(185).let { it.copy(ride = it.ride.copy(ftp = 210, metrics = it.ride.metrics.copy(powerWatts = 420))) }
+                add(Shot("bright-row-both-peak-$n", peak, FloatingMode.Compact, seeThrough = on, bright = true))
+                val recovery = heartRate(95).let { it.copy(ride = it.ride.copy(ftp = 210, metrics = it.ride.metrics.copy(powerWatts = 85))) }
+                add(Shot("bright-row-recovery-$n", recovery, FloatingMode.Compact, seeThrough = on, bright = true))
+                add(Shot("bright-full-recovery-$n", recovery, FloatingMode.Expanded, seeThrough = on, bright = true))
+                add(Shot("bright-full-both-peak-$n", peak, FloatingMode.Expanded, details = true, seeThrough = on, bright = true))
+                for (ftp in listOf(null, 210)) {
+                    for (maxHr in listOf(null, 185)) {
+                        val state = heartRate(138, maxHr).let { it.copy(ride = it.ride.copy(ftp = ftp)) }
+                        add(Shot("bright-row-ftp-$ftp-hr-$maxHr-$n", state, FloatingMode.Compact, seeThrough = on, bright = true))
+                        add(Shot("bright-full-ftp-$ftp-hr-$maxHr-$n", state, FloatingMode.Expanded, details = true, seeThrough = on, bright = true))
+                    }
+                }
             }
         }
         var shot by mutableStateOf(cases.first())
@@ -130,12 +144,16 @@ class FloatingCardSnapshots {
                     Brush.linearGradient(listOf(Color.White, Color(0xFFFFD54F), Color(0xFF29B6F6), Color.White, Color(0xFF263238))),
                 ) else Modifier.background(Color(0xFF3A4A5A))
                 Box(Modifier.testTag("shot").then(backdrop).padding(24.dp)) {
-                    FloatingMetricsCard(
-                        shot.state, shot.mode, shot.scale, FloatingMetricId.DEFAULT_ROW,
-                        FloatingMetricsActions({}, {}, {}, {}, {}, onOpenApp = {}, onClose = {}),
-                        details = shot.details,
-                        seeThrough = shot.seeThrough,
-                    )
+                    // These are independent screenshots, so don't carry the sprint demotion
+                    // hold from a peak shot into a recovery shot.
+                    key(shot.name) {
+                        FloatingMetricsCard(
+                            shot.state, shot.mode, shot.scale, FloatingMetricId.DEFAULT_ROW,
+                            FloatingMetricsActions({}, {}, {}, {}, {}, onOpenApp = {}, onClose = {}),
+                            details = shot.details,
+                            seeThrough = shot.seeThrough,
+                        )
+                    }
                 }
             }
         }

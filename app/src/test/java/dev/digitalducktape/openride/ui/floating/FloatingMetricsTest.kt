@@ -30,7 +30,7 @@ class FloatingMetricsTest {
         elapsedSec = elapsedSec,
         sessionState = if (paused) RideSessionState.Paused else RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = watts, speedMph = 18.25),
-        aggregates = LiveAggregates(avgCadence = 80, maxCadence = 95, avgPower = 150, maxPower = 260, avgResistance = 38),
+        aggregates = LiveAggregates(avgCadence = 80, maxCadence = 95, avgPower = 150, maxPower = 260, avgResistance = 38, outputKj = 150 * elapsedSec / 1000.0),
         sensorsOffline = offline,
         distanceMiles = 1.234,
         ftp = ftp,
@@ -108,12 +108,6 @@ class FloatingMetricsTest {
         assertNull(FloatingMetricsLabels.status(ride()))
         assertEquals("Paused", FloatingMetricsLabels.status(ride(paused = true)))
         assertEquals("Auto-paused", FloatingMetricsLabels.status(ride(paused = true, autoPaused = true)))
-    }
-
-    @Test
-    fun `the zone shows only with an FTP`() {
-        assertNull(FloatingMetricsLabels.zone(ride()))
-        assertEquals("Z3 Tempo", FloatingMetricsLabels.zone(ride(watts = 180, ftp = 210)))
     }
 
     @Test

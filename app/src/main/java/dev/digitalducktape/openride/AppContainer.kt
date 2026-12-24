@@ -210,12 +210,12 @@ class AppContainer(private val applicationContext: Context) {
                 context = applicationContext,
                 scope = containerScope,
                 // The strap's rule fits the board too: hold it while OpenRide is in front or a ride
-                // records, else Peloton's own app can't read the bike (DirectBikeDataSource).
+                // records (or has only just paused), else Peloton's own app can't read the bike (DirectBikeDataSource).
                 boardWanted = strapWanted(
                     foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                         .map { it.isAtLeast(Lifecycle.State.STARTED) },
                     // Read on first collection: rideSessionManager takes this source.
-                    rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                    rideActive = flow { emitAll(rideSessionManager.keepAwake) },
                     grace = 5.seconds,
                 ),
                 telemetry = telemetry,
@@ -259,6 +259,7 @@ class AppContainer(private val applicationContext: Context) {
                 profile?.effectiveMaxHeartRateBpm(rideYear)
             },
             onLifecycleEvent = AndroidRideLifecycleBroadcaster(applicationContext),
+            onClassEnded = { elapsed, finished -> classRideTelemetry.end(elapsed, finished) },
         )
     }
 
@@ -322,7 +323,7 @@ class AppContainer(private val applicationContext: Context) {
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
 
-    /** Whether YouTube classes start with captions hidden: off (YouTube decides) unless the rider turns it on. */
+    /** Whether YouTube classes start with captions hidden: on unless the rider turns it off (then YouTube decides). */
     val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }
 
     /**
@@ -422,7 +423,7 @@ class AppContainer(private val applicationContext: Context) {
                     .map { it.isAtLeast(Lifecycle.State.STARTED) },
                 // Read on first collection, not here: rideSessionManager takes this manager's
                 // bpm, so touching it while building this one loops forever (a crash on launch).
-                rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                rideActive = flow { emitAll(rideSessionManager.keepAwake) },
             ),
             fallbackSourceFactory = { DirConHeartRateDataSource(scope = containerScope) },
         )

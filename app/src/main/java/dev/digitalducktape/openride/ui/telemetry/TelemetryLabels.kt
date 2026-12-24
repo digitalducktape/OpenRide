@@ -49,7 +49,7 @@ object TelemetryLabels {
         "Good to know" to listOf(
             "Stored in the United States by Aptabase. A visit's events share a session ID that isn't tied to you",
             "One setting per tablet: it covers every rider",
-            "Turn it off in Settings, under Permissions: Share app usage metrics. Sending stops right away; " +
+            "Turn it off in Settings → Advanced → Bike & privacy: Share app usage metrics. Sending stops right away; " +
                 "events already queued are held in memory only and may still go out until the app closes",
             "Full list: docs/TELEMETRY.md at github.com/digitalducktape/openride",
         ),

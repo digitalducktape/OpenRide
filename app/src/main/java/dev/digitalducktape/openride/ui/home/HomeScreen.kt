@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -37,20 +39,20 @@ import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
 /**
  * Home tab, connected to its [HomeViewModel] (the Route half of docs/MAIN_UI_REFRESH.md §2's
- * Route/Screen split). Starting a ride only navigates when the view model actually started one,
- * i.e. when a rider is active.
+ * Route/Screen split). The shared entry handler resolves the requested workout and any conflict.
  */
 @Composable
 fun HomeRoute(
     viewModel: HomeViewModel,
-    onQuickStart: () -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
     modifier: Modifier = Modifier,
     onOpenGames: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     HomeScreen(
         uiState = uiState,
-        onStartRide = { if (viewModel.startQuickRide()) onQuickStart() },
+        onStartRide = { onRideRequest(viewModel::returnOrStartRide) },
+        onStartNewJustRide = { onRideRequest(viewModel::startQuickRide) },
         onSetGoal = viewModel::setGoal,
         onOpenGames = onOpenGames,
         modifier = modifier,
@@ -73,8 +75,12 @@ fun HomeScreen(
     onSetGoal: (RideGoal) -> Unit,
     onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
+    onStartNewJustRide: () -> Unit = onStartRide,
 ) {
     var showGoalDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.goalEditingEnabled) {
+        if (!uiState.goalEditingEnabled) showGoalDialog = false
+    }
 
     Column(
         modifier = modifier
@@ -93,6 +99,7 @@ fun HomeScreen(
             JustRideTile(
                 uiState = uiState,
                 onStartRide = onStartRide,
+                onStartNewJustRide = onStartNewJustRide,
                 onEditGoal = { showGoalDialog = true },
                 modifier = Modifier.weight(3f).fillMaxHeight(),
             )
@@ -103,7 +110,7 @@ fun HomeScreen(
         }
     }
 
-    if (showGoalDialog) {
+    if (showGoalDialog && uiState.goalEditingEnabled) {
         GoalDialog(
             currentGoal = uiState.goal,
             onDismiss = { showGoalDialog = false },
@@ -119,6 +126,7 @@ fun HomeScreen(
 private fun JustRideTile(
     uiState: HomeUiState,
     onStartRide: () -> Unit,
+    onStartNewJustRide: () -> Unit,
     onEditGoal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -147,13 +155,22 @@ private fun JustRideTile(
                 color = if (uiState.goal == RideGoal.None) OrColors.OnSurfaceMuted else OrColors.OnBackground,
                 modifier = Modifier.weight(1f),
             )
-            OrSecondaryButton(text = uiState.goalActionLabel, onClick = onEditGoal)
+            OrSecondaryButton(text = uiState.goalActionLabel, onClick = onEditGoal, enabled = uiState.goalEditingEnabled)
         }
-        OrPrimaryButton(
-            text = "Start ride",
-            onClick = onStartRide,
+        Row(
             modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.md),
-        )
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrPrimaryButton(
+                text = uiState.rideActionLabel,
+                onClick = onStartRide,
+                modifier = Modifier.weight(1f),
+            )
+            if (uiState.classInProgress) {
+                OrSecondaryButton(text = "Start Just Ride", onClick = onStartNewJustRide)
+            }
+        }
     }
 }
 

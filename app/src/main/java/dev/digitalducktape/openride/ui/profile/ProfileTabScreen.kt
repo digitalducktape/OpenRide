@@ -1,78 +1,76 @@
 package dev.digitalducktape.openride.ui.profile
 
+import android.content.ActivityNotFoundException
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import dev.digitalducktape.openride.overlay.RideOverlayService
-import dev.digitalducktape.openride.overlay.RideOverlaySettings
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
-import dev.digitalducktape.openride.ui.designsystem.OrIcons
-import dev.digitalducktape.openride.ui.designsystem.OrSize
-import dev.digitalducktape.openride.ui.designsystem.component.OrChip
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.digitalducktape.openride.core.backup.MediaStoreAutoBackupStore
-import dev.digitalducktape.openride.core.music.MusicApp
-import dev.digitalducktape.openride.core.route.RouteHolder
-import dev.digitalducktape.openride.ui.common.ExportShare
-import dev.digitalducktape.openride.core.data.Profile
-import dev.digitalducktape.openride.ui.common.ProfileAvatar
-import dev.digitalducktape.openride.ui.designsystem.OrColors
-import dev.digitalducktape.openride.ui.designsystem.OrSpacing
-import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.BuildConfig
+import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
+import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.music.MusicApp
+import dev.digitalducktape.openride.core.ride.AutoPauseSettings
+import dev.digitalducktape.openride.core.route.RouteHolder
+import dev.digitalducktape.openride.core.telemetry.Consent
+import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.core.units.UnitsSettings
+import dev.digitalducktape.openride.core.webhook.WebhookState
+import dev.digitalducktape.openride.overlay.RideOverlayService
+import dev.digitalducktape.openride.overlay.RideOverlaySettings
 import dev.digitalducktape.openride.ui.about.AboutLabels
+import dev.digitalducktape.openride.ui.common.ExportShare
+import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrShapes
+import dev.digitalducktape.openride.ui.designsystem.OrSpacing
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
-import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsDivider
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsGroup
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsRow
 import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
-import dev.digitalducktape.openride.core.telemetry.Consent
-import dev.digitalducktape.openride.core.units.UnitSystem
-import dev.digitalducktape.openride.core.units.UnitsSettings
-import dev.digitalducktape.openride.core.ride.AutoPauseSettings
-import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
-import dev.digitalducktape.openride.ui.telemetry.TelemetryLabels
-import dev.digitalducktape.openride.ui.webhook.WebhookLabels
-import dev.digitalducktape.openride.core.webhook.WebhookState
+import dev.digitalducktape.openride.ui.music.MusicAccessDialog
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class SettingsPage {
+    Main,
+    Advanced,
+}
+
 /**
- * The Settings tab (named Profile in code; renamed for riders 2026-12-05): one page, no scrolling,
- * in five groups. Rider (profile, units, heart-rate strap), Classes & music, Permissions (every
- * switch Android has to allow: home screen #47, Now playing, usage metrics #85, the overlay #100),
- * Data (GPX route, backup and restore, Peloton history import #83, ride webhook #105) and Other (About & support,
- * Android's own settings). Every row is at least 56 dp tall.
+ * The Settings tab (named Profile in code; renamed for riders 2026-12-05), in two pages. The main
+ * page holds everyday choices: your profile, ride preferences, classes and music, with a row for
+ * Android settings, About & support and Advanced ([AdvancedSettingsScreen]). Neither page scrolls
+ * (SettingsFitsTest holds them to that) except while a notice above takes some of the room.
+ *
+ * This owns both pages' actions and state, including Android permission and file flows, so dialogs
+ * and picker results don't depend on which page is showing.
  */
 @Composable
 fun ProfileTabScreen(
@@ -85,7 +83,7 @@ fun ProfileTabScreen(
     unitsSettings: UnitsSettings,
     /** Whether rides auto-pause when the rider stops pedaling (on by default). */
     autoPauseSettings: AutoPauseSettings,
-    /** Whether YouTube classes start with captions hidden (off by default). */
+    /** Whether YouTube classes start with captions hidden (on by default). */
     classCaptionsSettings: ClassCaptionsSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
@@ -125,6 +123,7 @@ fun ProfileTabScreen(
     var importResult by remember { mutableStateOf<String?>(null) }
     var importFailed by remember { mutableStateOf(false) }
     var pickingMusicApp by remember { mutableStateOf(false) }
+    var explainingMusicAccess by remember { mutableStateOf(false) }
 
     // The home-screen alias (#47, #63). Re-read on resume: the default is picked in a system
     // dialog or the Home settings page, outside this screen.
@@ -173,233 +172,15 @@ fun ProfileTabScreen(
         if (text != null) pendingRestoreContent = text
     }
 
-    // One page, laid out to fit without scrolling (the rider's ask, 2026-10-21; SettingsFitsTest
-    // holds it to that). It scrolls only while a notice above takes some of the room. Redone 2026-12-05 in plainer
-    // words: every on/off is a switch, everything Android must allow sits under Permissions, and
-    // no setting takes two rows.
     val units by unitsSettings.system.collectAsState()
     val autoPause by autoPauseSettings.enabled.collectAsState()
     val captionsHidden by classCaptionsSettings.hidden.collectAsState()
     var showOverlayInfo by remember { mutableStateOf(false) }
-    val sharing = consent == Consent.Granted
-    val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Main) }
+    val mainScroll = rememberScrollState()
+    val advancedScroll = rememberScrollState()
 
-    Row(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.md),
-        horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            OrSettingsGroup(title = "Rider") {
-                OrSettingsRow(
-                    title = "Edit profile",
-                    value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) } ?: "Name, weight, FTP, max HR, avatar",
-                    onClick = onEditProfile,
-                )
-                OrSettingsDivider()
-                OrSettingsRow(title = "Units", value = ProfileTabLabels.units(units)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs), modifier = Modifier.selectableGroup()) {
-                        OrChip(
-                            text = "Imperial",
-                            selected = units == UnitSystem.Imperial,
-                            onClick = { unitsSettings.set(UnitSystem.Imperial) },
-                        )
-                        OrChip(
-                            text = "Metric",
-                            selected = units == UnitSystem.Metric,
-                            onClick = { unitsSettings.set(UnitSystem.Metric) },
-                        )
-                    }
-                }
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Heart-rate strap",
-                    value = ProfileTabLabels.heartRateStrap(pairedStrap),
-                    valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
-                    onClick = onManageHeartRateStrap,
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Auto-pause",
-                    value = ProfileTabLabels.autoPause(autoPause),
-                ) {
-                    OrSwitch(
-                        checked = autoPause,
-                        onCheckedChange = autoPauseSettings::set,
-                        contentDescription = "Auto-pause when you stop pedaling",
-                    )
-                }
-            }
-
-            OrSettingsGroup(title = "Classes & music") {
-                OrSettingsRow(
-                    title = "Content sources",
-                    value = "Your creators and playlists",
-                    onClick = onManageContentSources,
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Set music app",
-                    value = ProfileTabLabels.musicApp(musicApp?.label),
-                    onClick = { pickingMusicApp = true },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Hide class captions",
-                    value = ProfileTabLabels.classCaptions(captionsHidden),
-                ) {
-                    OrSwitch(
-                        checked = captionsHidden,
-                        onCheckedChange = classCaptionsSettings::set,
-                        contentDescription = "Start classes with captions hidden",
-                    )
-                }
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            // What Android has to allow. Switches that need Android's own page go there; it's re-read on resume.
-            OrSettingsGroup(title = "Permissions") {
-                OrSettingsRow(
-                    title = "Set OpenRide as the home screen launcher",
-                    value = homeError,
-                    valueColor = OrColors.Warning,
-                ) {
-                    OrSwitch(
-                        checked = isHome,
-                        onCheckedChange = { on ->
-                            if (!on) {
-                                if (HomeScreenLauncher.hasOtherHome(context)) confirmHomeOff = true
-                                else homeError = "No other home app to fall back to"
-                            } else {
-                                homeError = null
-                                HomeScreenLauncher.setEnabled(context, true)
-                                isHome = HomeScreenLauncher.isHome(context)
-                                if (!isHome) chooseDefaultHome.launch(HomeScreenLauncher.chooseDefaultIntent(context))
-                            }
-                        },
-                        contentDescription = "Set OpenRide as the home screen launcher",
-                    )
-                }
-                OrSettingsDivider()
-                OrSettingsRow(title = "Enable music now playing notifications") {
-                    OrSwitch(
-                        checked = musicControlsOn,
-                        onCheckedChange = { onManageMusicControls() },
-                        contentDescription = "Enable music now playing notifications",
-                    )
-                }
-                OrSettingsDivider()
-                OrSettingsRow(title = TelemetryLabels.SETTINGS_TITLE) {
-                    InfoButton(contentDescription = TelemetryLabels.WHATS_COLLECTED, onClick = onShowTelemetryInfo)
-                    OrSwitch(
-                        checked = sharing,
-                        onCheckedChange = viewModel::setSharing,
-                        contentDescription = TelemetryLabels.SETTINGS_TITLE,
-                    )
-                }
-                OrSettingsDivider()
-                // #100: one switch for the overlay. Turning it on asks Android first when it must.
-                OrSettingsRow(title = "Display OpenRide in other apps") {
-                    InfoButton(contentDescription = OverlayInfoLabels.TITLE, onClick = { showOverlayInfo = true })
-                    OrSwitch(
-                        checked = overlayPermitted && overlayPrefs.enabled,
-                        onCheckedChange = { on ->
-                            rideOverlaySettings.update { it.copy(enabled = on) }
-                            onOverlaySwitched(on)
-                            if (on && !overlayPermitted) {
-                                runCatching {
-                                    context.startActivity(RideOverlayService.permissionIntent(context))
-                                    onOverlayPermissionOpened()
-                                }
-                            }
-                        },
-                        contentDescription = "Display OpenRide in other apps",
-                    )
-                }
-            }
-
-            OrSettingsGroup(title = "Other") {
-                OrSettingsRow(
-                    title = "About & support",
-                    value = AboutLabels.rowValue(BuildConfig.VERSION_NAME),
-                    onClick = onShowAbout,
-                )
-                OrSettingsDivider()
-                // PRD P1-5 (T12): Android's own settings, for when OpenRide is the launcher.
-                OrSettingsRow(
-                    title = "Android settings",
-                    value = "Wi-Fi, Bluetooth, volume, display",
-                    onClick = { launchSettings(context, Settings.ACTION_SETTINGS) },
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            OrSettingsGroup(title = "Data") {
-                OrSettingsRow(
-                    title = "Route (GPX)",
-                    value = routeError
-                        ?: activeRoute?.let { ProfileTabLabels.routeSummary(it.name, it.totalDistanceMeters, units) }
-                        ?: "No route loaded",
-                    valueColor = if (routeError != null) OrColors.Warning else OrColors.OnSurfaceMuted,
-                ) {
-                    if (activeRoute != null) {
-                        OrSecondaryButton(text = "Clear", onClick = {
-                            routeHolder.clear()
-                            routeError = null
-                        })
-                    }
-                    OrSecondaryButton(
-                        text = if (activeRoute == null) "Load" else "Change",
-                        onClick = { pickRouteFile.launch("*/*") },
-                    )
-                }
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Back up",
-                    value = "Also saved after every ride",
-                    onClick = {
-                        scope.launch {
-                            val backup = viewModel.createBackupContent()
-                            ExportShare.share(context, "openride_backup.json", backup, "application/json")
-                        }
-                    },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Restore from file",
-                    value = restoreError ?: "Replaces everything on this bike",
-                    valueColor = if (restoreError != null) OrColors.Warning else OrColors.OnSurfaceMuted,
-                    onClick = { pickBackupFile.launch("application/json") },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = "Import Peloton history",
-                    value = importResult ?: ProfileTabLabels.IMPORT_HINT,
-                    valueColor = when {
-                        importResult == null -> OrColors.OnSurfaceMuted
-                        importFailed -> OrColors.Warning
-                        else -> OrColors.Success
-                    },
-                    onClick = { pickHistoryFile.launch("*/*") },
-                )
-                OrSettingsDivider()
-                OrSettingsRow(
-                    title = WebhookLabels.TITLE,
-                    value = WebhookLabels.rowValue(webhookState),
-                    valueColor = when {
-                        webhookState.target == null || webhookState.lastResult == null -> OrColors.OnSurfaceMuted
-                        webhookState.lastResult.delivered -> OrColors.Success
-                        else -> OrColors.Warning
-                    },
-                    onClick = onManageWebhook,
-                )
-            }
-        }
-    }
+    BackHandler(enabled = page == SettingsPage.Advanced) { page = SettingsPage.Main }
 
     if (showOverlayInfo) OverlayInfoDialog(onDismiss = { showOverlayInfo = false })
 
@@ -414,6 +195,16 @@ fun ProfileTabScreen(
                 HomeScreenLauncher.setEnabled(context, false)
                 isHome = HomeScreenLauncher.isHome(context)
             },
+        )
+    }
+
+    if (explainingMusicAccess) {
+        MusicAccessDialog(
+            onContinue = {
+                explainingMusicAccess = false
+                onManageMusicControls()
+            },
+            onDismiss = { explainingMusicAccess = false },
         )
     }
 
@@ -453,13 +244,250 @@ fun ProfileTabScreen(
             },
         )
     }
+
+    when (page) {
+        SettingsPage.Main -> EverydaySettings(
+            activeProfile = activeProfile,
+            units = units,
+            autoPause = autoPause,
+            captionsHidden = captionsHidden,
+            musicApp = musicApp,
+            musicControlsOn = musicControlsOn,
+            routeDistanceMeters = activeRoute?.totalDistanceMeters,
+            onEditProfile = onEditProfile,
+            onManageHeartRateStrap = onManageHeartRateStrap,
+            onUnitsChanged = unitsSettings::set,
+            onAutoPauseChanged = autoPauseSettings::set,
+            onManageContentSources = onManageContentSources,
+            onCaptionsChanged = classCaptionsSettings::set,
+            onPickMusicApp = { pickingMusicApp = true },
+            // Android's own switch. Turning it on says what to do there first.
+            onMusicControlsChanged = { on -> if (on) explainingMusicAccess = true else onManageMusicControls() },
+            onAndroidSettings = { launchSettings(context, Settings.ACTION_SETTINGS) },
+            onShowAbout = onShowAbout,
+            onAdvanced = { page = SettingsPage.Advanced },
+            modifier = modifier.fillMaxSize().verticalScroll(mainScroll),
+        )
+        SettingsPage.Advanced -> AdvancedSettingsScreen(
+            activeRoute = activeRoute,
+            units = units,
+            routeError = routeError,
+            overlayOn = overlayPermitted && overlayPrefs.enabled,
+            importResult = importResult,
+            importFailed = importFailed,
+            webhookState = webhookState,
+            restoreError = restoreError,
+            isHome = isHome,
+            homeError = homeError,
+            sharing = consent == Consent.Granted,
+            onBack = { page = SettingsPage.Main },
+            onLoadRoute = { pickRouteFile.launch("*/*") },
+            onClearRoute = {
+                routeHolder.clear()
+                routeError = null
+            },
+            onOverlayInfo = { showOverlayInfo = true },
+            onOverlayChanged = { on ->
+                rideOverlaySettings.update { it.copy(enabled = on) }
+                onOverlaySwitched(on)
+                if (on && !overlayPermitted) {
+                    runCatching {
+                        context.startActivity(RideOverlayService.permissionIntent(context))
+                        onOverlayPermissionOpened()
+                    }
+                }
+            },
+            onImportHistory = { pickHistoryFile.launch("*/*") },
+            onManageWebhook = onManageWebhook,
+            onBackUp = {
+                scope.launch {
+                    val backup = viewModel.createBackupContent()
+                    ExportShare.share(context, "openride_backup.json", backup, "application/json")
+                }
+            },
+            onRestore = {
+                // The Bike+ ships with no file browser; unhandled, that closes the app and loses a live ride.
+                try {
+                    pickBackupFile.launch("application/json")
+                } catch (_: ActivityNotFoundException) {
+                    restoreError = ProfileTabLabels.NO_FILE_BROWSER
+                }
+            },
+            onHomeChanged = { on ->
+                if (!on) {
+                    if (HomeScreenLauncher.hasOtherHome(context)) confirmHomeOff = true
+                    else homeError = "No other home app to fall back to"
+                } else {
+                    homeError = null
+                    HomeScreenLauncher.setEnabled(context, true)
+                    isHome = HomeScreenLauncher.isHome(context)
+                    if (!isHome) chooseDefaultHome.launch(HomeScreenLauncher.chooseDefaultIntent(context))
+                }
+            },
+            onShowTelemetryInfo = onShowTelemetryInfo,
+            onSharingChanged = viewModel::setSharing,
+            modifier = modifier.fillMaxSize().verticalScroll(advancedScroll),
+        )
+    }
 }
 
-
-/** An ⓘ that opens a setting's explanation, at the smallest touch size. */
 @Composable
-private fun InfoButton(contentDescription: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(OrSize.TouchMin)) {
-        Icon(OrIcons.Info, contentDescription = contentDescription, tint = OrColors.OnSurfaceMuted)
+private fun EverydaySettings(
+    activeProfile: Profile?,
+    units: UnitSystem,
+    autoPause: Boolean,
+    captionsHidden: Boolean,
+    musicApp: MusicApp?,
+    musicControlsOn: Boolean,
+    routeDistanceMeters: Double?,
+    onEditProfile: () -> Unit,
+    onManageHeartRateStrap: () -> Unit,
+    onUnitsChanged: (UnitSystem) -> Unit,
+    onAutoPauseChanged: (Boolean) -> Unit,
+    onManageContentSources: () -> Unit,
+    onCaptionsChanged: (Boolean) -> Unit,
+    onPickMusicApp: () -> Unit,
+    onMusicControlsChanged: (Boolean) -> Unit,
+    onAndroidSettings: () -> Unit,
+    onShowAbout: () -> Unit,
+    onAdvanced: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
+
+    Column(
+        modifier = modifier.padding(
+            start = OrSpacing.ScreenGutter,
+            end = OrSpacing.ScreenGutter,
+            top = OrSpacing.sm,
+            bottom = OrSpacing.md,
+        ),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            ) {
+                OrSettingsGroup(title = "Your profile") {
+                    OrSettingsRow(
+                        title = "Edit profile",
+                        value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) }
+                            ?: "Name, weight, FTP, max HR, avatar",
+                        onClick = onEditProfile,
+                    )
+                    OrSettingsDivider()
+                    OrSettingsRow(
+                        title = "Heart-rate strap",
+                        value = ProfileTabLabels.heartRateStrap(pairedStrap),
+                        valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
+                        onClick = onManageHeartRateStrap,
+                    )
+                }
+                OrSettingsGroup(title = "Ride preferences") {
+                    OrSettingsRow(title = "Units", value = ProfileTabLabels.units(units)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+                            modifier = Modifier.selectableGroup(),
+                        ) {
+                            OrChip(
+                                text = "Imperial",
+                                selected = units == UnitSystem.Imperial,
+                                onClick = { onUnitsChanged(UnitSystem.Imperial) },
+                            )
+                            OrChip(
+                                text = "Metric",
+                                selected = units == UnitSystem.Metric,
+                                onClick = { onUnitsChanged(UnitSystem.Metric) },
+                            )
+                        }
+                    }
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Auto-pause", value = ProfileTabLabels.autoPause(autoPause)) {
+                        OrSwitch(
+                            checked = autoPause,
+                            onCheckedChange = onAutoPauseChanged,
+                            contentDescription = "Auto-pause when you stop pedaling",
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            ) {
+                OrSettingsGroup(title = "Classes") {
+                    OrSettingsRow(
+                        title = "Content sources",
+                        value = "Creators and playlists",
+                        onClick = onManageContentSources,
+                    )
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Hide captions at start") {
+                        OrSwitch(
+                            checked = captionsHidden,
+                            onCheckedChange = onCaptionsChanged,
+                            contentDescription = "Start classes with captions hidden",
+                        )
+                    }
+                }
+                OrSettingsGroup(title = "Music") {
+                    OrSettingsRow(
+                        title = "Music app",
+                        value = ProfileTabLabels.musicApp(musicApp?.label),
+                        onClick = onPickMusicApp,
+                    )
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Show music controls", value = "See and skip songs while you ride") {
+                        OrSwitch(
+                            checked = musicControlsOn,
+                            onCheckedChange = onMusicControlsChanged,
+                            contentDescription = "Show music controls",
+                        )
+                    }
+                }
+            }
+        }
+
+        SettingsUtilityRow(
+            routeDistanceMeters = routeDistanceMeters,
+            units = units,
+            onAndroidSettings = onAndroidSettings,
+            onShowAbout = onShowAbout,
+            onAdvanced = onAdvanced,
+        )
+    }
+}
+
+@Composable
+private fun SettingsUtilityRow(
+    routeDistanceMeters: Double?,
+    units: UnitSystem,
+    onAndroidSettings: () -> Unit,
+    onShowAbout: () -> Unit,
+    onAdvanced: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+    ) {
+        OrSettingsRow(
+            title = "Android settings",
+            value = "Wi-Fi, Bluetooth, volume, display",
+            modifier = Modifier.weight(1f).fillMaxHeight().clip(OrShapes.Medium).background(OrColors.Surface),
+            onClick = onAndroidSettings,
+        )
+        OrSettingsRow(
+            title = "About & support",
+            value = AboutLabels.version(BuildConfig.VERSION_NAME),
+            modifier = Modifier.weight(1f).fillMaxHeight().clip(OrShapes.Medium).background(OrColors.Surface),
+            onClick = onShowAbout,
+        )
+        OrSettingsRow(
+            title = "Advanced",
+            value = ProfileTabLabels.advancedSummary(routeDistanceMeters, units),
+            modifier = Modifier.weight(1f).fillMaxHeight().clip(OrShapes.Medium).background(OrColors.Surface),
+            onClick = onAdvanced,
+        )
     }
 }

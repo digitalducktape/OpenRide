@@ -10,7 +10,7 @@ You install it on the bike's own tablet with [OpenPelo](https://github.com/douda
 
 <p align="center">
   <img src="docs/screenshots/class.png" width="49%" alt="A class: the video, with time elapsed and remaining on the left, buttons on the right, and cadence, output, a live graph, resistance and heart rate below" />
-  <img src="docs/screenshots/live_ride.png" width="49%" alt="Just Ride: a large output number with its power zone, above the same metrics bar with heart rate on the graph" />
+  <img src="docs/screenshots/live_ride.png" width="49%" alt="Just Ride: large cadence, output and resistance numbers with the power zone, above the same metrics bar" />
 </p>
 
 [Install](#getting-the-app) · [What's new](CHANGELOG.md) · [Features](#what-it-does) · [Mini-games](#mini-games-beta) · [Get help](#help-and-feedback) · [Support the project](#support-openride)
@@ -47,9 +47,9 @@ Your numbers and the buttons sit around the video and never cover it. The screen
 **History** has your totals, personal records and a calendar of past rides. Open a ride to see its graphs, and your time in each heart rate zone if you've set one up. Everyone in the house gets their own profile, picture and history.
 
 - Export a ride as TCX or CSV.
-- Import your past rides from Peloton's workout-history CSV in **Settings → Import Peloton history**. That file only has a summary of each ride, so imported rides have no graphs.
+- Import your past rides from Peloton's workout-history CSV in **Settings → Advanced → Import Peloton history**. That file only has a summary of each ride, so imported rides have no graphs.
 - Send each ride to Home Assistant or your own server with a [ride webhook](docs/WEBHOOK.md).
-- OpenRide saves a backup on the bike after every ride. **Settings → Back up** makes a copy to keep somewhere else.
+- OpenRide saves a backup on the bike after every ride. **Settings → Advanced → Back up** makes a copy to keep somewhere else.
 
 <p align="center">
   <img src="docs/screenshots/history.png" width="49%" alt="The History tab: lifetime totals, personal records, past rides and a calendar" />
@@ -58,7 +58,7 @@ Your numbers and the buttons sit around the video and never cover it. The screen
 
 ### Use other apps while you ride
 
-Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. OpenRide asks once if you want this. You can change it later with **Settings → Display OpenRide in other apps**.
+Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide keeps recording, and your numbers float on top as a bubble, a single row or a full card with a graph. Drag it anywhere and pinch to resize it. OpenRide asks once if you want this. You can change it later with **Settings → Advanced → Display OpenRide in other apps**.
 
 <p align="center">
   <img src="docs/screenshots/overlay_bubble.png" width="32%" alt="The bubble: output, cadence and resistance in a small circle over a video of a dirt road" />
@@ -70,16 +70,18 @@ Start a ride, then switch to Netflix, Zoom, a browser or any other app. OpenRide
 
 OpenRide shows the song playing in your music app, with its cover and buttons for previous, play/pause and next. The player is in the top bar, on Just Ride, beside a class and in the games. It has been tried on the bike with Spotify, Apple Music, Pandora, SiriusXM and Plexamp.
 
-To set it up, open **Settings**, choose your app under **Set music app**, then turn on **Enable music now playing notifications**. Android will ask you to give OpenRide access to notifications, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
+To set it up, tap **Set up music** at the top of the screen, pick your app, and follow the steps to turn on OpenRide in Android's settings. Android calls this notification access, because that's how it shares what's playing. OpenRide doesn't read or store your notifications, and none of it leaves the bike.
+
+You can change either choice later in **Settings**, under **Music**.
 
 You still pick songs and playlists in the music app itself. If the player disappears after a long pause, press play in the music app to bring it back.
 
 ### Set it up your way
 
-Everything is on one **Settings** page: miles or kilometers, auto-pause, class captions, backups and what OpenRide is allowed to do on the tablet.
+Everything is in **Settings**: miles or kilometers, auto-pause, class captions, backups and what OpenRide is allowed to do on the tablet.
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="70%" alt="The Settings tab: rider, classes and music, permissions, data and other settings on one page" />
+  <img src="docs/screenshots/settings.png" width="70%" alt="The Settings tab: your profile, ride preferences, classes and music, with everything else under Advanced" />
 </p>
 
 ## Mini-games (BETA)
@@ -176,7 +178,7 @@ adb install -r openride-real-*.apk
 
 ### Make it the bike's home screen
 
-Turn on **Settings → Set OpenRide as the home screen launcher** and choose OpenRide when Android asks. Turning it off brings back the bike's own home screen. Before you rely on it, read the [install guide](docs/INSTALL.md). It covers how to stop a Peloton software update from undoing this, and what to do if Peloton's screen still appears on top.
+Turn on **Settings → Advanced → Use OpenRide as home** and choose OpenRide when Android asks. Turning it off brings back the bike's own home screen. Before you rely on it, read the [install guide](docs/INSTALL.md). It covers how to stop a Peloton software update from undoing this, and what to do if Peloton's screen still appears on top.
 
 ### Update
 
@@ -188,7 +190,7 @@ If OpenRide closes as soon as you open it, you probably have 1.4 or older and a 
 
 Your rides stay on the bike unless you export them, make a backup elsewhere or set up a ride webhook.
 
-OpenRide asks once if you'd like to share anonymous counts of which screens and features you use, and sends nothing unless you agree. The counts never include names, heart rate, power, or song or artist info. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what's sent, and you can change your mind in **Settings → Share app usage metrics**.
+OpenRide asks once if you'd like to share anonymous counts of which screens and features you use, and sends nothing unless you agree. The counts never include names, heart rate, power, or song or artist info. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists exactly what's sent, and you can change your mind in **Settings → Advanced → Share app usage metrics**.
 
 ## Help and feedback
 
