@@ -415,7 +415,7 @@ second), and `AudioDirector` follows it every frame: game music fades out over t
 crossfade when the rider's music starts, mid-segment too, and the game's kept request fades
 back in when it goes.
 
-- With Now playing access (Profile → Music), the rider's music is the app's mini player having a
+- With Now playing access (Settings → Music), the rider's music is the app's mini player having a
   track, playing or paused (`NowPlayingMonitor`, Android's media sessions). An app drops its
   session a while after a pause, and game music comes back then.
 - Without it, `OtherMusicDetector` guesses. `AudioManager.isMusicActive()` alone can't tell,
