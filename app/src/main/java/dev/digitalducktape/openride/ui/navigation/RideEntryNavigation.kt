@@ -21,6 +21,7 @@ import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
@@ -44,6 +45,19 @@ private data class PendingRideRequest(
     val current: ActiveSessionInfo,
     val request: () -> RideEntryResult,
 )
+
+/**
+ * What picking a class does: its page opens. The class already being ridden is gone back to
+ * instead, and one that can't start goes to its list's own refusal.
+ */
+internal fun RideSessionManager.chooseClass(
+    choice: ClassChoice,
+    onOpenPage: (ClassChoice) -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
+) {
+    val riding = activeSession.value?.videoId == choice.video.id
+    if (choice.video.startable && !riding) onOpenPage(choice) else onRideRequest(choice.start)
+}
 
 /** Shared entry handling for the tabs (including Random ride) and creator pages. */
 @Composable

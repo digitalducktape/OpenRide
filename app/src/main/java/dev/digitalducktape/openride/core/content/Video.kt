@@ -29,3 +29,7 @@ data class Video(
     val publishedEpochMs: Long,
     val startable: Boolean = true,
 )
+
+/** YouTube's own picture of a video, for when a listing doesn't give one. [size] is YouTube's name for it. */
+fun youTubeThumbnailUrl(videoId: String, size: String = "hqdefault"): String =
+    "https://i.ytimg.com/vi/$videoId/$size.jpg"

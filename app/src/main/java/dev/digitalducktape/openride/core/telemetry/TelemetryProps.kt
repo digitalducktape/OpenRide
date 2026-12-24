@@ -25,7 +25,7 @@ enum class Screen(override val wire: String) : Wire {
     PROFILE_SELECT("profile_select"), PROFILE_CREATE("profile_create"), PROFILE_EDIT("profile_edit"),
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
     HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
-    CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
+    CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"), CLASS_PAGE("class_page"),
 }
 
 enum class ConsentSource(override val wire: String) : Wire { FIRST_RUN("first_run"), SETTINGS("settings") }
@@ -38,7 +38,8 @@ enum class DeletedRideType(override val wire: String) : Wire {
 }
 
 enum class RideEntry(override val wire: String) : Wire {
-    HOME_QUICK_START("home_quick_start"), CLASSES("classes"), CREATOR("creator"), GAMES("games"),
+    HOME_QUICK_START("home_quick_start"), HOME_RIDE_AGAIN("home_ride_again"), CLASSES("classes"), CREATOR("creator"),
+    GAMES("games"),
 }
 
 enum class RideOutcome(override val wire: String) : Wire { SAVED("saved"), DISCARDED("discarded") }
@@ -60,7 +61,7 @@ enum class ChannelSource(override val wire: String) : Wire { CURATED("curated"),
 
 enum class ClassCategory(override val wire: String) : Wire { SCENIC("scenic"), WORKOUT("workout") }
 
-enum class ClassSource(override val wire: String) : Wire { CLASSES("classes"), CREATOR("creator") }
+enum class ClassSource(override val wire: String) : Wire { HOME("home"), CLASSES("classes"), CREATOR("creator") }
 
 enum class MuteState(override val wire: String) : Wire { NEVER("never"), FROM_START("from_start"), DURING("during") }
 

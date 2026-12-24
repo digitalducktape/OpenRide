@@ -216,13 +216,14 @@ fun OrStatBand(
 
 /**
  * A tappable list row on [OrColors.Surface] (a ride in History): [leading] on the left, filling
- * the width, [trailing] right-aligned. At least [OrSize.SettingsRow] tall.
+ * the width, [trailing] right-aligned, then a button of its own ([action]). At least [OrSize.SettingsRow] tall.
  */
 @Composable
 fun OrListRow(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     trailing: @Composable ColumnScope.() -> Unit = {},
+    action: (@Composable () -> Unit)? = null,
     leading: @Composable ColumnScope.() -> Unit,
 ) {
     val clickable = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
@@ -234,10 +235,12 @@ fun OrListRow(
             .background(OrColors.Surface)
             .then(clickable)
             .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.md),
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), content = leading)
         Column(horizontalAlignment = Alignment.End, content = trailing)
+        action?.invoke()
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +37,11 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.telemetry.TelemetryConsentDialog
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
-/** Rider select connected to its [ProfileSelectViewModel] (Route half of the Route/Screen split). */
+/**
+ * Rider select connected to its [ProfileSelectViewModel] (Route half of the Route/Screen split).
+ *
+ * @param skipOnlyRider the app is opening: go straight on when there is just one rider to pick.
+ */
 @Composable
 fun ProfileSelectRoute(
     viewModel: ProfileSelectViewModel,
@@ -44,16 +49,21 @@ fun ProfileSelectRoute(
     onAddRider: () -> Unit,
     onShowTelemetryInfo: () -> Unit,
     modifier: Modifier = Modifier,
+    skipOnlyRider: Boolean = false,
 ) {
     val showConsentPrompt by viewModel.showConsentPrompt.collectAsStateWithLifecycle()
     // null until the first database read, so "add your first rider" never flashes past.
     val profiles by viewModel.profiles.collectAsStateWithLifecycle(initialValue = null)
+    val select = { id: Long ->
+        viewModel.selectProfile(id)
+        onProfileSelected()
+    }
+    // The usage-data question is asked here, so it is answered first.
+    val onlyRider = profiles?.singleOrNull()?.takeIf { skipOnlyRider && !showConsentPrompt }
+    LaunchedEffect(onlyRider?.id) { onlyRider?.let { select(it.id) } }
     ProfileSelectScreen(
-        profiles = profiles,
-        onSelectProfile = { id ->
-            viewModel.selectProfile(id)
-            onProfileSelected()
-        },
+        profiles = profiles.takeIf { onlyRider == null },
+        onSelectProfile = select,
         onAddRider = onAddRider,
         modifier = modifier,
     )

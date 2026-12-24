@@ -19,9 +19,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.content.PlaylistSummary
 import dev.digitalducktape.openride.core.content.Video
+import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.classes.VideoShelf
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -41,12 +41,12 @@ import kotlinx.coroutines.launch
 
 /**
  * A creator's page, connected to its [CreatorViewModel] (the Route half of the Route/Screen
- * split): loads the creator on entry and resolves class entry through the shared ride handler.
+ * split): loads the creator on entry and hands a picked class on to its page.
  */
 @Composable
 fun CreatorRoute(
     viewModel: CreatorViewModel,
-    onRideRequest: (() -> RideEntryResult) -> Unit,
+    onClassChosen: (ClassChoice) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -64,7 +64,7 @@ fun CreatorRoute(
     CreatorScreen(
         uiState = uiState,
         takenVideos = takenVideos,
-        onVideoSelected = { video -> onRideRequest { viewModel.startRideForVideo(video) } },
+        onVideoSelected = { video -> onClassChosen(ClassChoice(video) { viewModel.startRideForVideo(video) }) },
         onPlaylistVisible = { playlistId -> viewModel.loadPlaylist(playlistId) },
         onRefresh = { scope.launch { viewModel.load() } },
         onBack = onBack,
