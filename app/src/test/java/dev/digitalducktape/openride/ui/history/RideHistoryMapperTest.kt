@@ -79,4 +79,20 @@ class RideHistoryMapperTest {
         assertEquals("Jan 1, 2026", rowInUtc.dateLabel)
         assertEquals("Jan 2, 2026", rowAheadOfUtc.dateLabel)
     }
+
+    @Test
+    fun `a class is listed by name, any other ride by date`() {
+        val ride = rideAt(LocalDate.of(2026, 3, 14))
+        fun titleAndDetail(ride: Ride) = RideHistoryMapper.map(ride, utc).let { it.title to it.detail }
+
+        assertEquals("Mar 14, 2026" to "02:05", titleAndDetail(ride))
+        val classRide = ride.copy(videoId = "classA", classTitle = "30 min Climb", classCreator = "Sam Rider", classFinished = true)
+        assertEquals("30 min Climb" to "Mar 14, 2026 · 02:05 · Sam Rider", titleAndDetail(classRide))
+        assertEquals(
+            "30 min Climb" to "Mar 14, 2026 · 02:05 · Sam Rider · Ended early",
+            titleAndDetail(classRide.copy(classFinished = false)),
+        )
+        // Ridden before names were kept.
+        assertEquals("Class" to "Mar 14, 2026 · 02:05", titleAndDetail(ride.copy(videoId = "classA")))
+    }
 }

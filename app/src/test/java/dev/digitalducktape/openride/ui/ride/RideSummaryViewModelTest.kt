@@ -381,4 +381,24 @@ class RideSummaryViewModelTest {
         viewModel.sampleCsvContent()
         assertEquals(listOf(RideExport(ExportFormat.TCX), RideExport(ExportFormat.CSV_RIDE)), telemetry.events)
     }
+
+    @Test
+    fun `load finds the earlier takes of the ride's class`() = runTest {
+        suspend fun take(at: Long) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = 270.0, calories = null, videoId = "classA", classFinished = true,
+            ),
+            emptyList(),
+        )
+        val first = take(1_000)
+        val second = take(2_000)
+        take(3_000)
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, second)
+        viewModel.load()
+
+        assertEquals(listOf(first), viewModel.earlierTakes.value.map { it.id })
+    }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.Ride
@@ -83,6 +84,7 @@ fun RideSummaryRoute(
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
     val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
+    val earlierTakes by viewModel.earlierTakes.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
@@ -96,7 +98,9 @@ fun RideSummaryRoute(
     LaunchedEffect(Unit) { viewModel.load() }
 
     RideSummaryScreen(
-        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary),
+        uiState = RideSummaryUiState(
+            ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes,
+        ),
         onExportTcx = {
             val id = ride?.id
             viewModel.tcxContent()?.let { tcx ->
@@ -163,12 +167,21 @@ fun RideSummaryScreen(
         verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = OrSpacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-                    OrLabel(text = "Ride complete", style = OrType.ScreenTitle, color = OrColors.OnBackground)
+                    Text(
+                        text = current.classTitle ?: "Ride complete",
+                        style = OrType.ScreenTitle,
+                        color = OrColors.OnBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     uiState.gameBadge?.let { GameBadge(it) }
                 }
                 OrLabel(text = RideSummaryUiState.subtitle(current), style = OrType.Body, color = OrColors.OnSurfaceMuted)
+                RideSummaryUiState.comparison(current, uiState.earlierTakes)?.let {
+                    OrLabel(text = it, style = OrType.Body, color = OrColors.Accent)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md), verticalAlignment = Alignment.CenterVertically) {
                 // Apart from Done, at the far end of the row, and behind a confirmation.

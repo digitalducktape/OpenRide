@@ -39,11 +39,15 @@ class RideRepository(
     /** Newest-first ride history, scoped to a single profile. */
     fun observeHistory(profileId: Long): Flow<List<Ride>> = rideDao.observeHistory(profileId)
 
-    /** Most recent take of each class this profile has ridden (v2 "taken" badges). */
+    /** Most recent take of each class this profile has finished (v2 "taken" badges). */
     fun observeTakenVideos(profileId: Long): Flow<List<TakenVideo>> =
         rideDao.observeTakenVideos(profileId)
 
     suspend fun getRide(rideId: Long): Ride? = rideDao.getById(rideId)
+
+    /** The rider's finished takes of [ride]'s class before it, newest first; empty without a class. */
+    suspend fun getEarlierTakes(ride: Ride): List<Ride> =
+        ride.videoId?.let { rideDao.getFinishedTakes(ride.profileId, it, ride.startEpochMs) }.orEmpty()
 
     suspend fun getSamples(rideId: Long): List<RideSample> = rideDao.getSamples(rideId)
 

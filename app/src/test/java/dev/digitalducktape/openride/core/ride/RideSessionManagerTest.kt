@@ -1095,4 +1095,76 @@ class RideSessionManagerTest {
 
         assertTrue(!manager.classPlayback.owns(player))
     }
+
+    // --- What a ride remembers about its class ----------------------------------------------
+
+    /** Rides a 10-second class at 200 W for [rideSec] seconds, with the video at [positionSec]. */
+    private fun TestScope.rideClass(rideSec: Int, positionSec: Double, stage: ClassStage = ClassStage.PLAYING): RideSessionManager {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(
+            profileId, videoId = "classA", classInfo = ClassInfo("10 sec Sprint", "Sam Rider", lengthSec = 12),
+            entry = RideEntry.CLASSES, route = false,
+        )
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 50, powerWatts = 200)
+        advanceTimeBy(rideSec * 1_000L)
+        runCurrent()
+        manager.classPlayback.setDuration("classA", 10.2)
+        manager.classPlayback.setPosition("classA", positionSec)
+        manager.classPlayback.setStage("classA", stage)
+        return manager
+    }
+
+    @Test
+    fun `a class is saved with its name, creator and the player's own length`() = runTest {
+        val saved = rideRepository.getRide(rideClass(rideSec = 5, positionSec = 5.0).stop()!!.id)!!
+
+        assertEquals("10 sec Sprint", saved.classTitle)
+        assertEquals("Sam Rider", saved.classCreator)
+        assertEquals(10, saved.classLengthSec)
+        assertEquals(1.0, saved.classOutputKj!!, 0.001)
+        assertEquals(false, saved.classFinished)
+    }
+
+    @Test
+    fun `a class counts as finished from its last tenth`() = runTest {
+        assertEquals(false, rideClass(rideSec = 9, positionSec = 9.1).stop()?.classFinished)
+        assertEquals(true, rideClass(rideSec = 9, positionSec = 9.2).stop()?.classFinished)
+    }
+
+    @Test
+    fun `riding on after a class leaves it finished, without adding to its output`() = runTest {
+        // Ended from the floating card, which doesn't know the video is over.
+        val saved = rideClass(rideSec = 15, positionSec = 4.0, stage = ClassStage.COOLDOWN).stop()!!
+
+        assertEquals(true, saved.classFinished)
+        assertEquals(3.0, saved.outputKj, 0.001)
+        assertEquals(2.0, saved.classOutputKj!!, 0.001)
+    }
+
+    @Test
+    fun `a class whose player never reported anything uses the listed length`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        manager.start(
+            profileId, videoId = "classA", classInfo = ClassInfo("Live ride", "Sam Rider", lengthSec = 1800),
+            entry = RideEntry.CLASSES, route = false,
+        )
+        val saved = manager.stop()!!
+
+        assertEquals(1800, saved.classLengthSec)
+        assertEquals(false, saved.classFinished)
+    }
+
+    @Test
+    fun `a ride without a class has no class details, even after one with`() = runTest {
+        val manager = rideClass(rideSec = 5, positionSec = 5.0)
+        manager.stop()
+        manager.reset()
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val saved = manager.stop()!!
+
+        assertEquals(
+            listOf(null, null, null, null, null),
+            listOf(saved.classTitle, saved.classCreator, saved.classLengthSec, saved.classFinished, saved.classOutputKj),
+        )
+    }
 }

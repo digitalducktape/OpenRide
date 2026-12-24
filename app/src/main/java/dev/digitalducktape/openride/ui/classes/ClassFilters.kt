@@ -34,7 +34,9 @@ enum class LengthFilter(val label: String, val minSec: Int, val maxSec: Int?) {
     About20("About 20 min", 17 * 60 + 30, 25 * 60),
     About30("About 30 min", 25 * 60, 37 * 60 + 30),
     About45("About 45 min", 37 * 60 + 30, 52 * 60 + 30),
-    About60("About 60+ min", 52 * 60 + 30, null),
+    About60("About 60+ min", 52 * 60 + 30, null);
+
+    fun matches(durationSec: Int): Boolean = durationSec >= minSec && (maxSec == null || durationSec < maxSec)
 }
 
 /**
@@ -64,7 +66,7 @@ object ClassFiltering {
     fun matchesLength(video: Video, length: LengthFilter): Boolean {
         if (length == LengthFilter.Any) return true
         val duration = video.durationSec ?: return false
-        return duration >= length.minSec && (length.maxSec == null || duration < length.maxSec)
+        return length.matches(duration)
     }
 
     private fun forCategory(sections: List<ChannelSection>, category: CategoryFilter): List<ChannelSection> =

@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.history
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,15 +18,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import dev.digitalducktape.openride.ui.common.GameBadge
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrEmptyState
+import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
+import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrListRow
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatBand
+import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import dev.digitalducktape.openride.ui.designsystem.component.OrTile
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.time.LocalDate
@@ -101,6 +109,29 @@ fun HistoryScreen(
                     onMonthChange = { month = it },
                     today = today,
                 )
+                val classRecords = HistoryLabels.classRecords(uiState.stats)
+                // A six-week month with the return-to-ride strip showing leaves no room for them.
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    if (classRecords.isNotEmpty() && maxHeight >= ClassRecordsHeight) ClassRecords(classRecords)
+                }
+            }
+        }
+    }
+}
+
+private val ClassRecordsHeight = 60.dp
+
+/** One compact line under the calendar, [ClassRecordsHeight] tall with its title and gap. */
+@Composable
+private fun ClassRecords(records: List<OrStatValue>) {
+    Column(modifier = Modifier.padding(top = OrSpacing.md), verticalArrangement = Arrangement.spacedBy(OrSpacing.xs)) {
+        OrEyebrow(text = "Best by class length (kJ)", color = OrColors.Accent)
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+            records.forEach { record ->
+                Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs)) {
+                    OrLabel(text = record.label, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+                    OrLabel(text = record.value, style = OrType.Caption.copy(fontWeight = FontWeight.Bold), color = OrColors.OnBackground)
+                }
             }
         }
     }
@@ -115,8 +146,8 @@ private fun RideRow(row: RideHistoryRow, onClick: () -> Unit) {
             Text(text = row.avgCadenceLabel, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
         },
     ) {
-        Text(text = row.dateLabel, style = OrType.Subtitle, color = OrColors.OnBackground)
-        Text(text = row.durationLabel, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+        Text(row.title, style = OrType.Subtitle, color = OrColors.OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(row.detail, style = OrType.Caption, color = OrColors.OnSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         row.gameBadge?.let { GameBadge(it, modifier = Modifier.padding(top = OrSpacing.xs)) }
     }
 }
@@ -129,11 +160,14 @@ private fun HistoryScreenPreview() {
         HistoryScreen(
             uiState = HistoryUiState(
                 rows = listOf(
-                    RideHistoryRow(3, "Oct 21, 2026", "45:12", "412.0 kJ", "84 rpm avg"),
+                    RideHistoryRow(
+                        3, "Oct 21, 2026", "45:12", "412.0 kJ", "84 rpm avg",
+                        className = "45 min Power Zone Endurance Ride", classNote = "Ben Alldis",
+                    ),
                     RideHistoryRow(2, "Oct 20, 2026", "20:00", "180.4 kJ", "78 rpm avg", gameBadge = "Demo · 20 min"),
                     RideHistoryRow(1, "Oct 3, 2026", "1:02:40", "655.1 kJ", "88 rpm avg"),
                 ),
-                stats = HistoryStats(3, 7672, 1247.5, 655.1, 174, 3760),
+                stats = HistoryStats(3, 7672, 1247.5, 655.1, 174, 3760, mapOf(LengthFilter.About45 to 412.0)),
                 rideDates = setOf(LocalDate.of(2026, 10, 3), LocalDate.of(2026, 10, 20), today),
             ),
             onRideSelected = {},

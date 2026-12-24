@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -167,5 +167,20 @@ val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
         db.execSQL("ALTER TABLE profiles ADD COLUMN birthYear INTEGER")
         db.execSQL("ALTER TABLE profiles ADD COLUMN maxHeartRateBpm INTEGER")
         db.execSQL("ALTER TABLE rides ADD COLUMN maxHeartRateBpm INTEGER")
+    }
+}
+
+/**
+ * Rides remember their class: its title, creator and length, whether it was finished, and the
+ * output within it. Nullable with no backfill: a class ridden before this has only its video id,
+ * and whether it was finished can't be known now.
+ */
+val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN classTitle TEXT")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classCreator TEXT")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classLengthSec INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classFinished INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classOutputKj REAL")
     }
 }

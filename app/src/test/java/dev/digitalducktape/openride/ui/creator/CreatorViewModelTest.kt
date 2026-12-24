@@ -277,6 +277,24 @@ class CreatorViewModelTest {
     }
 
     @Test
+    fun `a class from a playlist is saved under the page's creator, not the playlist`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        viewModel.load()
+        viewModel.loadPlaylist("PLtheme000000001")
+        val fromPlaylist = (viewModel.uiState.value as CreatorUiState.Loaded).playlistRows.first().videos.first()
+
+        viewModel.startRideForVideo(fromPlaylist)
+        val saved = requireNotNull(manager.stop())
+
+        assertEquals(fromPlaylist.title, saved.classTitle)
+        assertEquals("Test Cycling Channel", saved.classCreator)
+    }
+
+    @Test
     fun `startRideForVideo rejects request with no active profile`() = runTest {
         val (viewModel, manager) = viewModel(backgroundScope)
 

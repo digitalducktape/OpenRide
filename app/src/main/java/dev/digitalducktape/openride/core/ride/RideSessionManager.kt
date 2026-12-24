@@ -163,10 +163,11 @@ class RideSessionManager(
     fun requestRide(
         profileId: Long,
         videoId: String? = null,
+        classInfo: ClassInfo? = null,
         entry: RideEntry,
         route: Boolean,
     ): RideEntryResult {
-        if (start(profileId, videoId, entry = entry, route = route)) {
+        if (start(profileId, videoId, classInfo = classInfo, entry = entry, route = route)) {
             return RideEntryResult.Started(checkNotNull(activeSession.value))
         }
         return when (val current = state.value) {
@@ -185,6 +186,7 @@ class RideSessionManager(
 
     private var profileId: Long = 0
     private var videoId: String? = null
+    private var classInfo: ClassInfo? = null
     private var gamePlan: String? = null
     private var rideType: RideType = RideType.JUST_RIDE
 
@@ -213,6 +215,7 @@ class RideSessionManager(
      * Starts a new ride for [profileId]. No-op if not currently [RideSessionState.Idle].
      * [videoId] is the class the ride plays in the in-app player (v2), recorded on the
      * persisted ride for the Classes tab's "taken" badges; `null` for a Quick Start.
+     * [classInfo] is what that class is called, saved with it.
      * [gamePlan] is the mini-games session plan the ride records (#35), saved as
      * [Ride.gamePlan]; `null` for any other ride. [entry] and [route] (a GPX route is loaded) only
      * feed `ride_start` telemetry.
@@ -223,6 +226,7 @@ class RideSessionManager(
         profileId: Long,
         videoId: String? = null,
         gamePlan: String? = null,
+        classInfo: ClassInfo? = null,
         entry: RideEntry,
         route: Boolean,
     ): Boolean = synchronized(sessionLock) {
@@ -230,6 +234,7 @@ class RideSessionManager(
 
         this.profileId = profileId
         this.videoId = videoId
+        this.classInfo = classInfo
         this.gamePlan = gamePlan
         rideStartEpochMs = epochMillisProvider()
         val candidateRideId = (rideStartEpochMs / 1000L).toInt().takeIf { it != 0 } ?: 1
@@ -409,6 +414,10 @@ class RideSessionManager(
             null
         }
 
+        val playback = videoId?.let(classPlayback::bookmark)
+        // The player knows the length best; the catalog's stands in until it has reported one.
+        val classLengthSec = playback?.durationSec?.roundToInt() ?: classInfo?.lengthSec
+
         val ride = Ride(
             profileId = profileId,
             startEpochMs = rideStartEpochMs,
@@ -423,6 +432,13 @@ class RideSessionManager(
             videoId = videoId,
             gamePlan = gamePlan,
             maxHeartRateBpm = rideMaxHr,
+            classTitle = classInfo?.title,
+            classCreator = classInfo?.creator,
+            classLengthSec = classLengthSec,
+            classFinished = playback?.let { classFinished || it.finished },
+            classOutputKj = playback?.let {
+                savedSamples.take(classLengthSec ?: savedSamples.size).sumOf { it.power } / 1000.0
+            },
         )
 
         val rideId = rideRepository.saveRide(ride, savedSamples)

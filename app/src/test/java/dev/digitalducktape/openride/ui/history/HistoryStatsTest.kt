@@ -1,6 +1,8 @@
 package dev.digitalducktape.openride.ui.history
 
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.ui.classes.LengthFilter
+import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -74,6 +76,29 @@ class HistoryStatsTest {
         assertEquals(
             setOf(LocalDate.of(1970, 1, 2), LocalDate.of(1970, 1, 3)),
             dates,
+        )
+    }
+
+    @Test
+    fun `class records take the best finished class of each length, by output within the class`() {
+        fun classRide(lengthSec: Int, kj: Double, finished: Boolean? = true) =
+            ride(1, outputKj = 999.0).copy(classLengthSec = lengthSec, classFinished = finished, classOutputKj = kj)
+
+        val stats = HistoryStats.from(
+            listOf(
+                classRide(45 * 60, 400.0),
+                classRide(30 * 60 + 12, 251.0),
+                classRide(29 * 60, 262.0),
+                classRide(20 * 60, 300.0, finished = false),
+                classRide(20 * 60, 300.0, finished = null),
+                ride(2),
+            ),
+        )
+
+        assertEquals(listOf(LengthFilter.About30 to 262.0, LengthFilter.About45 to 400.0), stats.bestClassKj.toList())
+        assertEquals(
+            listOf(OrStatValue("30 min", "262"), OrStatValue("45 min", "400")),
+            HistoryLabels.classRecords(stats),
         )
     }
 }

@@ -72,6 +72,10 @@ class RideSummaryViewModel(
     /** Cached per-zone HR durations for this ride's snapshotted max HR, or `null` if unavailable. */
     val hrZoneSummary: StateFlow<HeartRateZoneSummary?> = _hrZoneSummary.asStateFlow()
 
+    private val _earlierTakes = MutableStateFlow<List<Ride>>(emptyList())
+    /** The rider's finished takes of this ride's class before it, newest first. */
+    val earlierTakes: StateFlow<List<Ride>> = _earlierTakes.asStateFlow()
+
     suspend fun load() {
         val loadedRide = rideRepository.getRide(rideId)
         val loadedSamples = rideRepository.getSamples(rideId)
@@ -83,6 +87,7 @@ class RideSummaryViewModel(
         _currentFtp.value = ftp
         _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
+        _earlierTakes.value = loadedRide?.let { rideRepository.getEarlierTakes(it) }.orEmpty()
     }
 
     /**

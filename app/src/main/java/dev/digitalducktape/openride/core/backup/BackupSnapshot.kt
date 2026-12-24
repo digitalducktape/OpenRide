@@ -58,6 +58,12 @@ data class RideBackup(
     val uuid: String? = null,
     /** [Ride.maxHeartRateBpm] snapshot when recorded; absent from older backups. */
     val maxHeartRateBpm: Int? = null,
+    /** The class columns, added with schema 11; absent from older backups. */
+    val classTitle: String? = null,
+    val classCreator: String? = null,
+    val classLengthSec: Int? = null,
+    val classFinished: Boolean? = null,
+    val classOutputKj: Double? = null,
 )
 
 @Serializable
@@ -86,12 +92,12 @@ fun ProfileBackup.toEntity() = Profile(
 
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
-    uuid, maxHeartRateBpm,
+    uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
-    maxHeartRateBpm,
+    maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj,
 )
 
 /** A mini-games segment result (#35). */

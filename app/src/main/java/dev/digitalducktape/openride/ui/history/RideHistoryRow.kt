@@ -16,7 +16,16 @@ data class RideHistoryRow(
     val avgCadenceLabel: String,
     /** The game badge for a mini-games ride (#35), e.g. "Demo · 20 min"; null otherwise. */
     val gameBadge: String? = null,
-)
+    /** The class's name; null for a ride without one. */
+    val className: String? = null,
+    /** "Ben Alldis · Ended early": what else is known about the class, if anything. */
+    val classNote: String? = null,
+) {
+    /** A class is known by its name, any other ride by its date. */
+    val title: String get() = className ?: dateLabel
+    val detail: String
+        get() = listOfNotNull(dateLabel.takeIf { className != null }, durationLabel, classNote).joinToString(" · ")
+}
 
 /**
  * Pure mapping from a persisted [Ride] to its history-row display strings — kept separate
@@ -35,6 +44,14 @@ object RideHistoryMapper {
             outputKjLabel = "%.1f kJ".format(ride.outputKj),
             avgCadenceLabel = "${ride.avgCadence} rpm avg",
             gameBadge = GameLabels.planBadge(ride.gamePlan),
+            // Classes ridden before their names were kept are still classes.
+            className = ride.classTitle ?: ride.videoId?.let { "Class" },
+            classNote = classNote(ride),
         )
     }
+
+    /** The class's creator and whether it was cut short, or null when neither says anything. */
+    fun classNote(ride: Ride): String? =
+        listOfNotNull(ride.classCreator, "Ended early".takeIf { ride.classFinished == false })
+            .joinToString(" · ").ifEmpty { null }
 }
