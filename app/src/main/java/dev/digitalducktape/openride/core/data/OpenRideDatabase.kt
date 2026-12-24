@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 10,
+    version = 13,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -167,5 +167,38 @@ val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
         db.execSQL("ALTER TABLE profiles ADD COLUMN birthYear INTEGER")
         db.execSQL("ALTER TABLE profiles ADD COLUMN maxHeartRateBpm INTEGER")
         db.execSQL("ALTER TABLE rides ADD COLUMN maxHeartRateBpm INTEGER")
+    }
+}
+
+/**
+ * Rides remember their class: its title, creator and length, whether it was finished, and the
+ * output within it. Nullable with no backfill: a class ridden before this has only its video id,
+ * and whether it was finished can't be known now.
+ */
+val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN classTitle TEXT")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classCreator TEXT")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classLengthSec INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classFinished INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN classOutputKj REAL")
+    }
+}
+
+/**
+ * Each second of a class ride remembers its place in the class, so a later take can be compared at
+ * the same point. Nullable with no backfill: a ride from before this can't be raced.
+ */
+val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE ride_samples ADD COLUMN classSec INTEGER")
+    }
+}
+
+/** A ride remembers its goal, so it can be ridden again. Nullable with no backfill: older goals are gone. */
+val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN goalSec INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN goalKj REAL")
     }
 }

@@ -10,7 +10,9 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
@@ -24,6 +26,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -153,6 +156,20 @@ class RideSummaryViewModelTest {
         assertEquals(RideSessionState.Idle, manager.state.value)
     }
 
+    @Test
+    fun `dismissing an older summary preserves the pending finished ride`() = runTest {
+        val olderId = savedRide()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val finished = requireNotNull(manager.stop())
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, olderId)
+
+        viewModel.dismiss()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+        viewModel.deleteRide()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+    }
+
     // --- FTP suggestion (T13/#13) ------------------------------------------------------------
 
     private fun longRideOf(power: Int): Ride = Ride(
@@ -193,6 +210,32 @@ class RideSummaryViewModelTest {
         viewModel.load()
 
         assertEquals(190, viewModel.suggestedFtp.value) // 95% of 200W
+    }
+
+    private suspend fun TestScope.summaryAtFtp(ftp: Int?): RideSummaryViewModel {
+        profileRepository.updateProfile(requireNotNull(profileRepository.getProfile(profileId)).copy(ftp = ftp))
+        val samples = (0 until 1200).map { t -> RideSample(rideId = 0L, tSec = t, cadence = 90, resistance = 50, power = 200) }
+        val rideId = rideRepository.saveRide(longRideOf(power = 200), samples) // estimates 190 W
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        return RideSummaryViewModel(rideRepository, profileRepository, manager, rideId).also { it.load() }
+    }
+
+    @Test
+    fun `an estimate that doesn't beat the rider's FTP is not suggested`() = runTest {
+        assertNull(summaryAtFtp(240).suggestedFtp.value)
+        assertNull(summaryAtFtp(190).suggestedFtp.value)
+    }
+
+    @Test
+    fun `a higher estimate is suggested beside the FTP it would replace`() = runTest {
+        val viewModel = summaryAtFtp(180)
+        assertEquals(190, viewModel.suggestedFtp.value)
+        assertEquals(180, viewModel.currentFtp.value)
+
+        viewModel.applySuggestedFtp()
+
+        assertEquals(190, profileRepository.getProfile(profileId)?.ftp)
+        assertEquals(180, viewModel.currentFtp.value) // still says what it went up from
     }
 
     @Test
@@ -340,5 +383,98 @@ class RideSummaryViewModelTest {
         viewModel.tcxContent()
         viewModel.sampleCsvContent()
         assertEquals(listOf(RideExport(ExportFormat.TCX), RideExport(ExportFormat.CSV_RIDE)), telemetry.events)
+    }
+
+    @Test
+    fun `load finds the earlier takes of the ride's class`() = runTest {
+        suspend fun take(at: Long) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = 270.0, calories = null, videoId = "classA", classFinished = true,
+            ),
+            emptyList(),
+        )
+        val first = take(1_000)
+        val second = take(2_000)
+        take(3_000)
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, second)
+        viewModel.load()
+
+        assertEquals(listOf(first), viewModel.earlierTakes.value.map { it.id })
+    }
+
+    @Test
+    fun `a record counts against the class and every other of its length`() = runTest {
+        suspend fun ride(at: Long, video: String, kj: Double, finished: Boolean = true, lengthSec: Int? = 1_800) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = kj, calories = null, videoId = video, classFinished = finished,
+                classOutputKj = kj, classLengthSec = lengthSec,
+            ),
+            emptyList(),
+        )
+        suspend fun recordOf(id: Long) = RideSummaryViewModel(
+            rideRepository, profileRepository, RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }, id,
+        ).apply { load() }.also { assertFalse("not just ridden", it.celebrate) }.record.value
+
+        assertNull("the first of its length has nothing to beat", recordOf(ride(1_000, "a", 200.0)))
+        ride(2_000, "long", 900.0, lengthSec = 3_600)
+        ride(3_000, "a", 900.0, finished = false)
+        assertEquals(NewRecord(210.0, overClass = null, overLength = 10.0), recordOf(ride(4_000, "b", 210.0)))
+        assertEquals(NewRecord(205.0, overClass = 5.0, overLength = null), recordOf(ride(5_000, "a", 205.0)))
+        assertEquals(NewRecord(220.0, overClass = 15.0, overLength = 10.0), recordOf(ride(6_000, "a", 220.0)))
+        assertEquals("length unknown", NewRecord(230.0, overClass = 10.0, overLength = null), recordOf(ride(7_000, "a", 230.0, lengthSec = null)))
+        assertNull(recordOf(ride(8_000, "a", 150.0)))
+        assertNull("cut short", recordOf(ride(9_000, "a", 950.0, finished = false)))
+    }
+
+    @Test
+    fun `the summary celebrates only a class that skipped its own complete screen`() = runTest {
+        suspend fun celebrates(videoEnded: Boolean): Boolean {
+            val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+            manager.start(profileId, videoId = "classA", entry = RideEntry.CLASSES, route = false)
+            advanceTimeBy(2_000)
+            runCurrent()
+            if (videoEnded) manager.classPlayback.setStage("classA", ClassStage.COMPLETE)
+            val ride = requireNotNull(manager.stop(classFinished = true))
+            val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, ride.id)
+            viewModel.load()
+            return viewModel.celebrate
+        }
+        assertTrue(celebrates(videoEnded = false))
+        assertFalse(celebrates(videoEnded = true))
+    }
+
+    @Test
+    fun `a timed Just Ride has records of its own, and celebrates them once`() = runTest {
+        suspend fun ride(at: Long, kj: Double, minutes: Int = 30, video: String? = null) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = minutes * 60, avgCadence = 80, maxCadence = 90, avgPower = 150, maxPower = 200,
+                avgResistance = 40, outputKj = kj, calories = null, videoId = video, classFinished = true, classOutputKj = kj,
+                classLengthSec = (minutes * 60).takeIf { minutes == 30 }, goalSec = (minutes * 60).takeIf { video == null },
+            ),
+            emptyList(),
+        )
+        suspend fun recordOf(id: Long) = RideSummaryViewModel(
+            rideRepository, profileRepository, RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }, id,
+        ).apply { load() }.record.value
+
+        ride(1_000, 200.0, video = "a")
+        assertNull(recordOf(ride(2_000, 150.0)))
+        assertEquals(NewRecord(160.0, overClass = 10.0, overLength = null), recordOf(ride(3_000, 160.0)))
+        assertEquals(NewRecord(210.0, overClass = 50.0, overLength = 10.0), recordOf(ride(4_000, 210.0)))
+        assertNull("another time", recordOf(ride(5_000, 300.0, minutes = 25)))
+        assertEquals("never the best of a length", NewRecord(310.0, overClass = 10.0, overLength = null), recordOf(ride(6_000, 310.0, minutes = 25)))
+
+        suspend fun celebrates(seen: Boolean): Boolean {
+            val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+            manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+            manager.recordCelebrated = seen
+            return RideSummaryViewModel(rideRepository, profileRepository, manager, requireNotNull(manager.stop()).id).celebrate
+        }
+        assertTrue("the time was up while the rider was in another app", celebrates(seen = false))
+        assertFalse(celebrates(seen = true))
     }
 }

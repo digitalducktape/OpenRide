@@ -2,6 +2,7 @@ package dev.digitalducktape.openride.ui.classes
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -23,30 +25,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.content.ChannelSection
 import dev.digitalducktape.openride.core.content.ContentCategory
 import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
+import dev.digitalducktape.openride.ui.designsystem.OrIcons
+import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.component.OrBanner
 import dev.digitalducktape.openride.ui.designsystem.component.OrBannerTone
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrDropdownChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrEmptyState
+import dev.digitalducktape.openride.ui.designsystem.component.OrIconButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrLoading
+import dev.digitalducktape.openride.ui.designsystem.component.OrSpinner
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import kotlinx.coroutines.launch
 
 /**
  * Classes tab, connected to its [ClassesViewModel] (the Route half of the Route/Screen split):
  * refreshes the catalog on entry, shows the view model's one-off messages as toasts, and only
- * navigates to a video ride when the view model actually started one. Random ride lives in the
+ * navigates once the requested workout is resolved. Random ride lives in the
  * shared top bar (`MainScaffold`).
  */
 @Composable
 fun ClassesRoute(
     viewModel: ClassesViewModel,
-    onStartVideoRide: (videoId: String) -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
     onOpenCreator: (sourceId: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -72,7 +79,7 @@ fun ClassesRoute(
         onSortSelected = viewModel::setSort,
         onLengthSelected = viewModel::setLength,
         onHideTakenToggled = viewModel::setHideTaken,
-        onVideoSelected = { video -> if (viewModel.startRideForVideo(video)) onStartVideoRide(video.id) },
+        onVideoSelected = { video -> onRideRequest { viewModel.startRideForVideo(video) } },
         onOpenCreator = onOpenCreator,
         onRetry = { scope.launch { viewModel.refresh() } },
         modifier = modifier,
@@ -117,6 +124,8 @@ fun ClassesScreen(
             onSortSelected = onSortSelected,
             onLengthSelected = onLengthSelected,
             onHideTakenToggled = onHideTakenToggled,
+            refreshing = state.refreshing,
+            onRefresh = onRetry,
         )
 
         if (state.refreshFailed) {
@@ -169,6 +178,8 @@ private fun FilterBar(
     onSortSelected: (ClassSort) -> Unit,
     onLengthSelected: (LengthFilter) -> Unit,
     onHideTakenToggled: (Boolean) -> Unit,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -202,6 +213,11 @@ private fun FilterBar(
             selected = filters.hideTaken,
             onClick = { onHideTakenToggled(!filters.hideTaken) },
         )
+        if (refreshing) {
+            Box(Modifier.size(OrSize.TouchMin), contentAlignment = Alignment.Center) { OrSpinner() }
+        } else {
+            OrIconButton(icon = OrIcons.Refresh, contentDescription = "Refresh classes", onClick = onRefresh)
+        }
     }
 }
 

@@ -26,6 +26,12 @@ class RideSummaryUiStateTest {
     }
 
     @Test
+    fun `the FTP suggestion says what it would replace`() {
+        assertEquals("Up from 200 W\n95% of your best 20 minutes", RideSummaryUiState.ftpBasis(200))
+        assertEquals("95% of your best 20 minutes", RideSummaryUiState.ftpBasis(null))
+    }
+
+    @Test
     fun `side column only when there are games or an FTP suggestion`() {
         assertFalse(RideSummaryUiState(ride = ride).hasSideColumn)
         assertTrue(RideSummaryUiState(ride = ride, suggestedFtp = 210).hasSideColumn)
@@ -75,5 +81,26 @@ class RideSummaryUiStateTest {
         assertNotNull(summary)
         assertEquals(1, summary!!.secondsIn(HeartRateZone.EASY))
         assertEquals(1, summary.secondsIn(HeartRateZone.AEROBIC))
+    }
+
+    @Test
+    fun `a class says whose it was, and that it was cut short`() {
+        val classRide = ride.copy(classCreator = "Sam Rider", classFinished = true)
+        assertEquals("45:12 · 412 kJ · Sam Rider", RideSummaryUiState.subtitle(classRide))
+        assertEquals("45:12 · 412 kJ · Sam Rider · Ended early", RideSummaryUiState.subtitle(classRide.copy(videoId = "a", classFinished = false)))
+    }
+
+    @Test
+    fun `a finished class is compared with the rider's best`() {
+        fun take(kj: Double?, finished: Boolean? = true) = ride.copy(classFinished = finished, classOutputKj = kj)
+        fun compare(now: Ride, vararg earlier: Ride) = RideSummaryUiState.comparison(now, earlier.toList())
+
+        assertNull("a new record has its own words", compare(take(230.2), take(218.0), take(225.0)))
+        assertEquals("2.0 kJ behind your best", compare(take(223.0), take(218.0), take(225.0)))
+        assertEquals("Level with your best", compare(take(218.04), take(218.0)))
+        assertNull("nothing to compare with", compare(take(230.0)))
+        assertNull("cut short", compare(take(230.0, finished = false), take(218.0)))
+        assertNull("sensors were down", compare(take(0.0), take(218.0)))
+        assertNull("sensors were down before", compare(take(230.0), take(0.0)))
     }
 }

@@ -15,6 +15,8 @@ data class ClassesScreenState(
     val refreshFailed: Boolean = false,
     /** Video id to when the active rider last finished it, for the TAKEN badge. */
     val takenVideos: Map<String, Long> = emptyMap(),
+    /** The catalog is being fetched again while the current one stays on screen. */
+    val refreshing: Boolean = false,
 ) {
     /** The filter bar and banner only show once the catalog has loaded. */
     val showFilters: Boolean get() = body !is ClassesBody.Loading
@@ -48,7 +50,7 @@ data class ClassesScreenState(
                     gridVideos != null -> ClassesBody.Grid(gridVideos)
                     else -> ClassesBody.Shelves(rows)
                 }
-                ClassesScreenState(body, filters, uiState.anyRefreshFailed, takenVideos)
+                ClassesScreenState(body, filters, uiState.anyRefreshFailed, takenVideos, uiState.refreshing)
             }
         }
     }

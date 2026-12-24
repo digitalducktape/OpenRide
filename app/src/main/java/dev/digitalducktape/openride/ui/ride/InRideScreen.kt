@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,34 +20,44 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
+import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
+import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
+import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.music.NowPlayingPanel
 import kotlinx.coroutines.launch
 
 /**
  * The core screen (PRD P0-7/P0-9/P0-10, v2 redesign spec): bike-app arrangement — elapsed
- * timer top-left with the goal hairline across the top edge, the huge zone-colored
- * current-output numeral in the middle, and the shared [RideMetricsDock] pinned along the bottom
- * edge. Keep-screen-on is driven from [dev.digitalducktape.openride.MainActivity] observing
- * [dev.digitalducktape.openride.core.ride.RideSessionManager.isRideActive] directly, not
+ * timer top-left with the goal hairline across the top edge, a three-metric dashboard or
+ * prominent ride status in the center, and [RideMetricsDock] pinned along the bottom edge.
+ * Keep-screen-on is driven from [dev.digitalducktape.openride.MainActivity] observing
+ * [dev.digitalducktape.openride.core.ride.RideSessionManager.keepAwake] directly, not
  * from this screen, so the flag can't be left dangling across navigation/recomposition.
  */
 @Composable
@@ -54,34 +65,71 @@ fun InRideScreen(
     viewModel: InRideViewModel,
     onRideEnded: (rideId: Long) -> Unit,
     modifier: Modifier = Modifier,
+    onMinimize: () -> Unit = {},
+    raceHidden: Boolean = false,
+    onRaceHiddenChange: (Boolean) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
+    val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val scope = rememberCoroutineScope()
     var showEndConfirmation by remember { mutableStateOf(false) }
+    RideBackHandler(
+        isPaused = uiState.isPaused,
+        dismissTransient = {
+            if (showEndConfirmation) {
+                showEndConfirmation = false
+                true
+            } else false
+        },
+        onPause = viewModel::pause,
+        onMinimize = onMinimize,
+        onEnd = { showEndConfirmation = true },
+    )
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
+
+    val timedSec = viewModel.timedGoalSec
+    val standings by produceState<RaceStandings?>(null, timedSec) {
+        if (timedSec != null) viewModel.race(timedSec).collect { value = it }
+    }
+    val race = standings?.let { TimedRace(it, timedSec ?: 0, finished = uiState.elapsedSec >= (timedSec ?: 0), hidden = raceHidden) }
+    // Once a ride, however often the rider comes back to this screen.
+    val celebrate = remember { !viewModel.recordCelebrated }
+    LaunchedEffect(race?.record != null) { if (race?.record != null) viewModel.recordCelebrated = true }
 
     InRideContent(
         uiState = uiState,
         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
         onEndRide = { showEndConfirmation = true },
+        onStayPaused = { viewModel.pause() },
         modifier = modifier,
+        race = race,
+        onRaceHiddenChange = onRaceHiddenChange,
+        celebrate = celebrate,
     )
 
     if (showEndConfirmation) {
-        OrConfirmDialog(
-            title = "End ride?",
-            text = "This will stop and save your ride.",
-            confirmText = "End ride",
-            // The rider's colour, not red (rider's ask, 2026-10-21).
-            destructive = false,
-            onConfirm = {
+        EndRideDialog(
+            elapsedSec = uiState.elapsedSec,
+            onSave = {
                 showEndConfirmation = false
                 // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
                 scope.launch { viewModel.endRide() }
             },
+            onDiscard = {
+                showEndConfirmation = false
+                if (viewModel.discardRide()) onMinimize()
+            },
             onDismiss = { showEndConfirmation = false },
         )
     }
+}
+
+/** A Just Ride of [timedSec] against the rider's own best; [finished] once that time is up, though the ride may go on. */
+internal data class TimedRace(val standings: RaceStandings, val timedSec: Int, val finished: Boolean, val hidden: Boolean = false) {
+    val record: NewRecord? get() = standings.record.takeIf { finished }
+
+    /** Like a class of the same length ("30 min"), or a time of the rider's own ("25 min"). */
+    val lengthLabel: String
+        get() = if (standings.lengthCounts) LengthFilter.of(timedSec).shortLabel else "${timedSec / 60} min"
 }
 
 /** Stateless body of [InRideScreen], extracted for direct Compose testing and previews. */
@@ -90,63 +138,122 @@ internal fun InRideContent(
     uiState: InRideUiState,
     onPauseResume: () -> Unit,
     onEndRide: () -> Unit,
+    onStayPaused: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
-        // Goal progress runs across the very top edge (matching the video ride's strip).
+    race: TimedRace? = null,
+    onRaceHiddenChange: (Boolean) -> Unit = {},
+    celebrate: Boolean = false,
+    musicPanel: @Composable () -> Unit = { NowPlayingPanel() },
+) = Box(modifier.fillMaxSize().background(OrColors.Background)) {
+    val showDashboard = uiState.sensorsAvailable && !uiState.isPaused
+    val manualPause = uiState.isPaused && !uiState.autoPaused
+
+    // The sparks fly behind the numbers, which the rider still needs.
+    val record = race?.record
+    val show = if (record != null) rememberCelebration(celebrate, record) else null
+    if (record != null && show != null) Fireworks(record, show, centerY = 0.2f, modifier = Modifier.fillMaxSize())
+
+    Column(Modifier.fillMaxSize()) {
         uiState.goalProgress?.let { GoalHairline(it) }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = OrSpacing.md, start = OrSpacing.ScreenGutter),
-            ) {
-                Text(
-                    text = TimeFormat.elapsed(uiState.elapsedSec),
-                    style = OrType.MetricTimer,
-                    color = OrColors.OnBackground,
-                )
-                OrEyebrow(
-                    if (uiState.goal != RideGoal.None) "Elapsed · ${goalShortLabel(uiState.goal)}" else "Elapsed",
-                )
+        // Independent layout regions keep music, metrics and route progress from drawing over
+        // one another, including in the 1280 × 672 dp Bike+ window.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .padding(top = OrSpacing.md, start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter),
+        ) {
+            Column(modifier = Modifier.align(Alignment.TopStart)) {
+                if (showDashboard) {
+                    Text(
+                        text = TimeFormat.elapsed(uiState.elapsedSec),
+                        style = OrType.MetricTimer,
+                        color = OrColors.OnBackground,
+                    )
+                    OrEyebrow(
+                        if (uiState.goal != RideGoal.None) "Elapsed · ${goalShortLabel(uiState.goal)}" else "Elapsed",
+                    )
+                    if (uiState.sessionState == RideSessionState.Active) {
+                        OrEyebrow("● Recording", color = OrColors.Success)
+                    }
+                } else {
+                    if (!uiState.sensorsAvailable && uiState.isPaused) {
+                        OrEyebrow(if (uiState.autoPaused) "Auto-paused" else "Paused", color = OrColors.Warning)
+                    }
+                    if (uiState.goal != RideGoal.None) OrEyebrow(goalShortLabel(uiState.goal))
+                }
             }
 
-            RidePauseEndControls(
-                isPaused = uiState.isPaused,
-                onPauseResume = onPauseResume,
-                onEndRide = onEndRide,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = OrSpacing.lg, end = OrSpacing.ScreenGutter),
-            )
-
-            // The rider's music, beside the output: the space either side of it is otherwise
-            // empty, so the panel can be read and tapped from the saddle (rider's ask, 2026-10-27).
-            NowPlayingPanel(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = OrSpacing.ScreenGutter),
-            )
-
-            OutputHero(
-                uiState = uiState,
-                modifier = Modifier.align(Alignment.Center),
-            )
-
-            uiState.routePosition?.let { position ->
-                RouteProgressRow(
-                    routeName = uiState.route?.name,
-                    position = position,
-                    units = uiState.units,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.md),
+            if (manualPause && uiState.sensorsAvailable) {
+                // Resume is the primary action in the center stage. Keep End in its usual place.
+                RideEndButton(onClick = onEndRide, modifier = Modifier.align(Alignment.BottomEnd))
+            } else {
+                RidePauseEndControls(
+                    isPaused = uiState.isPaused,
+                    onPauseResume = onPauseResume,
+                    onEndRide = onEndRide,
+                    modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
         }
 
-        RideMetricsDock(uiState = uiState)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = OrSpacing.ScreenGutter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+        ) {
+            race?.let {
+                ClassRaceStrip(
+                    race = it.standings,
+                    lengthLabel = it.lengthLabel,
+                    finished = it.finished,
+                    hidden = it.hidden,
+                    onHiddenChange = onRaceHiddenChange,
+                    modifier = Modifier.fillMaxHeight(),
+                    justRide = true,
+                )
+            }
+            musicPanel()
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    !uiState.sensorsAvailable -> BikeConnectionLostStage(uiState)
+                    uiState.isPaused -> PausedStage(uiState, onPauseResume, onStayPaused)
+                    else -> PrimaryDashboard(uiState)
+                }
+            }
+        }
+
+        uiState.routePosition?.let { position ->
+            RouteProgressRow(
+                routeName = uiState.route?.name,
+                position = position,
+                units = uiState.units,
+                modifier = Modifier.padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.md),
+            )
+        }
+
+        // The class's bar. The stage above already says when the ride is paused or offline.
+        RideMetricsDock(uiState = uiState, showNotices = false)
+    }
+
+    if (record != null && show != null) {
+        // Between the plane and the numbers.
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 100.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            HappyCrown(show)
+            OrLabel(record.headline, style = OrType.ScreenTitle, color = OrColors.OnBackground, modifier = Modifier.padding(top = OrSpacing.xs))
+            OrLabel(
+                "%.0f kJ · %s".format(record.kj, record.detail(race.lengthLabel, justRide = true)),
+                style = OrType.Body,
+                color = OrColors.OnBackground,
+            )
+        }
     }
 }
 
@@ -174,41 +281,141 @@ internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * The screen's centerpiece: current output in watts, zone-colored once the rider has an
- * FTP set, with the zone named beneath. "--" (never a fake zero, P0-9) while sensors are down.
- */
+/** The primary bike controls and effort, in the rider's natural scanning order. */
 @Composable
-private fun OutputHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
+private fun PrimaryDashboard(uiState: InRideUiState) {
     val zone = uiState.currentZone
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        OrEyebrow("Output (W)")
-        Text(
-            text = if (uiState.sensorsAvailable) "${uiState.metrics.powerWatts}" else "--",
-            style = OrType.MetricHero,
-            color = if (zone != null) zoneColor(zone) else OrColors.OnBackground,
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        PrimaryMetric(
+            label = "Cadence (RPM)",
+            value = uiState.metrics.cadenceRpm.toString(),
+            modifier = Modifier.weight(1f),
         )
-        if (zone != null) {
-            ZoneChip(zone)
-        } else if (uiState.ftp == null) {
-            Text(
-                text = "Set an FTP in your profile to see power zones",
-                style = OrType.Body,
-                color = OrColors.OnSurfaceMuted,
+        Column(
+            modifier = Modifier.weight(1.6f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PrimaryMetric(
+                label = "Output (W)",
+                value = uiState.metrics.powerWatts.toString(),
+                style = OrType.MetricHero,
+                color = zone?.let { zoneColor(it) } ?: OrColors.OnBackground,
+                modifier = Modifier.fillMaxWidth(),
             )
+            if (zone != null) {
+                ZoneChip(zone)
+            } else if (uiState.ftp == null) {
+                Text(
+                    text = "Set an FTP in your profile to see power zones",
+                    style = OrType.Body,
+                    color = OrColors.OnSurfaceMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if ((uiState.ftp ?: 0) > 0) {
+                PowerZoneGauge(
+                    zone = zone,
+                    powerWatts = uiState.metrics.powerWatts,
+                    ftpWatts = uiState.ftp,
+                    modifier = Modifier.padding(top = OrSpacing.sm).width(280.dp),
+                    segmentHeight = 6.dp,
+                    gap = OrSpacing.xs,
+                )
+            }
         }
-        if ((uiState.ftp ?: 0) > 0) {
-            PowerZoneGauge(
-                zone = if (uiState.sensorsAvailable) zone else null,
-                powerWatts = if (uiState.sensorsAvailable) uiState.metrics.powerWatts else null,
-                ftpWatts = uiState.ftp,
-                modifier = Modifier
-                    .padding(top = OrSpacing.sm)
-                    .width(280.dp),
-                segmentHeight = 6.dp,
-                gap = OrSpacing.xs,
-            )
+        PrimaryMetric(
+            label = "Resistance (%)",
+            value = uiState.metrics.resistancePercent.toString(),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun PrimaryMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = OrType.MetricPrimary,
+    color: Color = OrColors.OnBackground,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        OrEyebrow(label)
+        Box(modifier = Modifier.height(120.dp), contentAlignment = Alignment.Center) {
+            Text(text = value, style = style, color = color, maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun PausedStage(
+    uiState: InRideUiState,
+    onResume: () -> Unit,
+    onStayPaused: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        Text(
+            text = if (uiState.autoPaused) "AUTO-PAUSED" else "PAUSED",
+            style = OrType.StatValue,
+            color = OrColors.Warning,
+        )
+        Text(
+            text = TimeFormat.elapsed(uiState.elapsedSec),
+            style = OrType.MetricPrimary,
+            color = OrColors.OnBackground,
+        )
+        Text("Ride time stopped", style = OrType.Body, color = OrColors.OnSurfaceMuted)
+
+        if (uiState.autoPaused) {
+            Text("Pedal to resume", style = OrType.Title, color = OrColors.OnBackground)
+            OrSecondaryButton("Stay paused", onClick = onStayPaused, modifier = Modifier.width(200.dp))
+            if (uiState.heartRateConnected && uiState.heartRateBpm != null) {
+                Text("♥ ${uiState.heartRateBpm} BPM", style = OrType.Subtitle, color = OrColors.OnBackground)
+            }
+        } else {
+            if (uiState.sensorsAvailable && uiState.metrics.cadenceRpm > 0) {
+                Text(
+                    "Still paused · Tap Resume to record",
+                    style = OrType.Title,
+                    color = OrColors.Warning,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            OrPrimaryButton("Resume", onClick = onResume, icon = OrIcons.Play, modifier = Modifier.width(200.dp))
+        }
+    }
+}
+
+@Composable
+private fun BikeConnectionLostStage(uiState: InRideUiState) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        Text(
+            text = "BIKE CONNECTION LOST",
+            style = OrType.StatValue,
+            color = OrColors.Warning,
+            textAlign = TextAlign.Center,
+        )
+        Text("Your recorded ride is intact", style = OrType.Title, color = OrColors.OnBackground)
+        Text(
+            text = TimeFormat.elapsed(uiState.elapsedSec),
+            style = OrType.MetricPrimary,
+            color = OrColors.OnBackground,
+        )
+        OrEyebrow("Recorded ride time")
+        Text(
+            text = "%.2f %s  ·  %.0f kJ".format(
+                uiState.units.distance(uiState.distanceMiles), uiState.units.distanceUnit, uiState.liveOutputKj,
+            ),
+            style = OrType.Title,
+            color = OrColors.OnBackground,
+        )
+        Text("Reconnecting to bike…", style = OrType.Body, color = OrColors.OnSurfaceMuted)
     }
 }
 

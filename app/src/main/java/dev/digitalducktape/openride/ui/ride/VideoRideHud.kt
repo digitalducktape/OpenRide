@@ -63,7 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.digitalducktape.openride.core.ride.ClassPlayback.Companion.MAX_POSITION_AGE_SEC
 import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.common.TimeFormat
@@ -77,6 +80,7 @@ import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 /**
  * Display state for the permanent Heart Rate slot in [RideMetricsDock].
@@ -113,9 +117,6 @@ object VideoHudLabels {
     /** True once the clock crosses 1 hour (`H:MM:SS`) so the pillarbox timer scales to fit. */
     fun isLongElapsed(elapsedSec: Int): Boolean = elapsedSec >= 3_600
 
-    /** The player reports its position every 2 s while it plays; twice that is a video standing still. */
-    private const val MAX_POSITION_AGE_SEC = 4
-
     /**
      * Remaining seconds in the class video, anchored at the player's last reported position so
      * manual timeline scrubs stay accurate between periodic position updates from the player.
@@ -135,6 +136,20 @@ object VideoHudLabels {
         return (durationSec - estimatedPos).coerceAtLeast(0)
     }
 
+    /**
+     * A race card's last line, from the rounded kJ on the cards so that the numbers add up. Words and
+     * not only colour say who is ahead.
+     */
+    fun raceGap(race: RaceStandings, rival: Racer): Pair<String, Color> {
+        val gap = race.kj.getValue(rival).roundToInt() - race.kj.getValue(Racer.YOU).roundToInt()
+        return when {
+            gap > 0 -> "$gap to catch" to OrColors.Warning
+            gap < 0 -> "+${-gap} ahead" to OrColors.Success
+            race.leads(rival) -> "Just ahead" to OrColors.Success
+            else -> "Even" to OrColors.OnBackground
+        }
+    }
+
     fun goalLabel(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "GOAL ${TimeFormat.elapsed(goal.targetSec)}"
         is RideGoal.Output -> "GOAL %.0f KJ".format(goal.targetKj)
@@ -147,6 +162,10 @@ object VideoHudLabels {
         uiState.autoPaused -> VideoDockNotice("AUTO-PAUSED", "Pedal to resume")
         else -> null
     }
+
+    /** Hidden HUD also needs a manual-pause notice, since its elapsed panel is hidden. */
+    fun hiddenHudNotice(uiState: InRideUiState): VideoDockNotice? =
+        dockNotice(uiState) ?: if (uiState.isPaused) VideoDockNotice("PAUSED", "Ride time stopped") else null
 
     /** True when the rider has a paired HR strap or an active/recently-dropped HR bridge. */
     fun showHeartRate(uiState: InRideUiState): Boolean =
@@ -254,7 +273,7 @@ private val VideoStatusInlineStyle = TextStyle(
 )
 
 private val DockHeight = 96.dp
-private val PillarboxWidth = 128.dp
+internal val VideoPillarboxWidth = 128.dp
 internal val FullscreenRailWidth = 64.dp
 private val RightControlWidth = 104.dp
 
@@ -280,7 +299,7 @@ fun VideoElapsedPanel(
 
     Column(
         modifier = modifier
-            .width(PillarboxWidth)
+            .width(VideoPillarboxWidth)
             .padding(horizontal = OrSpacing.xs, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -695,7 +714,7 @@ internal fun RidePauseEndControls(
  * accent fill, spaced 16 dp below Pause to prevent accidental mid-ride taps.
  */
 @Composable
-private fun RideEndButton(
+internal fun RideEndButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -727,8 +746,8 @@ private fun RideEndButton(
  * equal 64 dp pure-black left rail so the 16:9 YouTube player stays dead-center with 0% overlap
  * and never shifts or resizes when music controls fade in.
  *
- * At rest: Restore HUD button + optional Music toggle (only when class audio is muted and a
- * media session is active). Defaults open when music is active; tapping Music toggles
+ * At rest: Restore HUD and dedicated ride Pause/Resume, plus an optional Music toggle
+ * (only when class audio is muted and a media session is active). Defaults open when music is active; tapping Music toggles
  * [expandedMusicContent] (album cover art + vertical Prev / Play-Pause / Next transport buttons)
  * directly inside the same 64 dp rail.
  */
@@ -738,6 +757,8 @@ fun FullscreenControlRail(
     musicExpanded: Boolean,
     onRestoreHud: () -> Unit,
     onToggleMusic: () -> Unit,
+    isPaused: Boolean,
+    onPauseResume: () -> Unit,
     modifier: Modifier = Modifier,
     expandedMusicContent: @Composable () -> Unit = {},
 ) {
@@ -761,7 +782,30 @@ fun FullscreenControlRail(
             onClick = onRestoreHud,
             modifier = Modifier.size(OrSize.Button),
         )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+        ) {
+            Text("RIDE", style = VideoHeaderStyle, color = OrColors.OnSurfaceMuted)
+            HudIconButton(
+                icon = if (isPaused) OrIcons.Play else OrIcons.Pause,
+                contentDescription = if (isPaused) "Resume ride" else "Pause ride",
+                containerColor = if (isPaused) OrColors.Accent else OrColors.SurfaceRaised,
+                contentColor = if (isPaused) OrColors.OnAccent else OrColors.OnBackground,
+                borderColor = if (isPaused) null else OrColors.Outline,
+                onClick = onPauseResume,
+                modifier = Modifier.size(OrSize.Button),
+            )
+            Text(
+                if (isPaused) "PAUSED" else "● REC",
+                style = VideoHeaderStyle.copy(letterSpacing = 0.sp),
+                color = if (isPaused) OrColors.Warning else OrColors.Success,
+                maxLines = 1,
+            )
+        }
         if (showMusicToggle) {
+            Box(Modifier.width(40.dp).height(1.dp).background(OrColors.Outline))
+            Text("MUSIC", style = VideoHeaderStyle, color = OrColors.OnSurfaceMuted)
             HudIconButton(
                 icon = OrIcons.MusicNote,
                 contentDescription = if (showExpanded) "Hide music player" else "Show music player",
@@ -816,12 +860,14 @@ private fun HudIconButton(
 }
 
 /**
- * Solid bottom telemetry dock (at least 96 dp tall, tuned for the 1280x720 dp Bike+ landscape
- * viewport) shared by [InRideScreen] (Just Ride) and [VideoRideScreen].
+ * Solid bottom telemetry dock (at least 96 dp tall, tuned for the 1280 × 672 dp Bike+ window)
+ * shared by [VideoRideScreen] and [InRideScreen].
  *
- * Consolidates Cadence, Output (with optional 7-zone FTP gauge), a rolling 2.5-minute
- * [EffortGraphDockCell], Resistance, optional Heart Rate, and Speed / Distance / Total Output
- * into a single tier with inline auto-pause / sensors-offline notices. Tapping any primary
+ * Consolidates Cadence, Output (with optional 7-zone FTP gauge), Resistance, a rolling 2.5-minute
+ * [EffortGraphDockCell], optional Heart Rate, and Speed / Distance / Total Output into a single
+ * tier. The three numbers a rider reads together stay side by side, in the order of Just Ride's big
+ * ones, with the moving graph after them. Auto-pause / sensors-offline notices show inline unless
+ * [showNotices] is off, for a screen that already says so itself. Tapping any primary
  * metric cell focuses that metric on the graph; tapping the graph cycles through the available
  * metrics. [selectedGraphMetric] is optional for callers (such as snapshot tests) that pin a
  * specific metric externally; otherwise the dock manages selection internally.
@@ -832,12 +878,13 @@ fun RideMetricsDock(
     modifier: Modifier = Modifier,
     selectedGraphMetric: EffortGraphMetric? = null,
     onSelectGraphMetric: ((EffortGraphMetric) -> Unit)? = null,
+    showNotices: Boolean = true,
 ) {
     val live = uiState.sensorsAvailable
     val dash = VideoHudLabels.DASH
     val dividerColor = OrColors.Outline
     val showHr = VideoHudLabels.showHeartRate(uiState)
-    val dockNotice = VideoHudLabels.dockNotice(uiState)
+    val dockNotice = if (showNotices) VideoHudLabels.dockNotice(uiState) else null
 
     var localMetric by rememberSaveable { mutableStateOf(EffortGraphMetric.OUTPUT) }
     val rawMetric = selectedGraphMetric ?: localMetric
@@ -875,9 +922,9 @@ fun RideMetricsDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Horizontal weights match the 1256 dp usable Bike+ budget (1280 dp - 24 dp padding):
-        // 6 cells with HR (216 | 244 | 196 | 186 | 162 | 252) or 5 wider cells without HR
-        // (244 | 276 | 256 | 212 | 268). During auto-pause, Cadence + Output merge into the
-        // centered notice while the effort graph, Resistance, HR, and Trip stay fixed in place.
+        // 6 cells with HR (216 | 244 | 186 | 196 | 162 | 252) or 5 wider cells without HR
+        // (244 | 276 | 212 | 256 | 268). During auto-pause, Cadence + Output merge into the
+        // centered notice while Resistance, the effort graph, HR, and Trip stay fixed in place.
         Crossfade(
             targetState = dockNotice,
             animationSpec = tween(150),
@@ -888,19 +935,18 @@ fun RideMetricsDock(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when {
-                    notice != null && !live -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = DockHeight)
-                                .dockCellDivider(enabled = true),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            VideoStatusNotice(notice = notice)
-                        }
+                if (notice != null && !live) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = DockHeight)
+                            .dockCellDivider(enabled = true),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VideoStatusNotice(notice = notice)
                     }
-                    notice != null -> {
+                } else {
+                    if (notice != null) {
                         Box(
                             modifier = Modifier
                                 .weight(if (showHr) 460f else 520f)
@@ -910,31 +956,7 @@ fun RideMetricsDock(
                         ) {
                             VideoStatusNotice(notice = notice)
                         }
-                        EffortGraphDockCell(
-                            metric = activeMetric,
-                            samples = uiState.recentSamples,
-                            currentZone = uiState.currentZone,
-                            ftp = uiState.ftp,
-                            showRightDivider = true,
-                            onClick = cycleMetric,
-                            heartRateZone = uiState.currentHrZone,
-                            modifier = Modifier.weight(if (showHr) 196f else 256f),
-                        )
-                        PrimaryDockCell(
-                            header = "RESISTANCE · %",
-                            value = "${uiState.metrics.resistancePercent}",
-                            valueMinWidth = if (showHr) 72.dp else 82.dp,
-                            avg = "${uiState.aggregates.avgResistance}",
-                            avgTrend = VideoHudLabels.trend(true, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
-                            best = null,
-                            showRightDivider = true,
-                            compact = showHr,
-                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.RESISTANCE) OrColors.Warning else null,
-                            onClick = { selectMetric(EffortGraphMetric.RESISTANCE) },
-                            modifier = Modifier.weight(if (showHr) 186f else 212f),
-                        )
-                    }
-                    else -> {
+                    } else {
                         PrimaryDockCell(
                             header = "CADENCE · RPM",
                             value = if (live) "${uiState.metrics.cadenceRpm}" else dash,
@@ -978,30 +1000,30 @@ fun RideMetricsDock(
                             },
                             modifier = Modifier.weight(if (showHr) 244f else 276f),
                         )
-                        EffortGraphDockCell(
-                            metric = activeMetric,
-                            samples = uiState.recentSamples,
-                            currentZone = uiState.currentZone,
-                            ftp = uiState.ftp,
-                            showRightDivider = true,
-                            onClick = cycleMetric,
-                            heartRateZone = uiState.currentHrZone,
-                            modifier = Modifier.weight(if (showHr) 196f else 256f),
-                        )
-                        PrimaryDockCell(
-                            header = "RESISTANCE · %",
-                            value = if (live) "${uiState.metrics.resistancePercent}" else dash,
-                            valueMinWidth = if (showHr) 72.dp else 82.dp,
-                            avg = "${uiState.aggregates.avgResistance}",
-                            avgTrend = VideoHudLabels.trend(live, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
-                            best = null,
-                            showRightDivider = true,
-                            compact = showHr,
-                            selectedIndicatorColor = if (activeMetric == EffortGraphMetric.RESISTANCE) OrColors.Warning else null,
-                            onClick = { selectMetric(EffortGraphMetric.RESISTANCE) },
-                            modifier = Modifier.weight(if (showHr) 186f else 212f),
-                        )
                     }
+                    PrimaryDockCell(
+                        header = "RESISTANCE · %",
+                        value = if (live) "${uiState.metrics.resistancePercent}" else dash,
+                        valueMinWidth = if (showHr) 72.dp else 82.dp,
+                        avg = "${uiState.aggregates.avgResistance}",
+                        avgTrend = VideoHudLabels.trend(live, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
+                        best = null,
+                        showRightDivider = true,
+                        compact = showHr,
+                        selectedIndicatorColor = if (activeMetric == EffortGraphMetric.RESISTANCE) OrColors.Warning else null,
+                        onClick = { selectMetric(EffortGraphMetric.RESISTANCE) },
+                        modifier = Modifier.weight(if (showHr) 186f else 212f),
+                    )
+                    EffortGraphDockCell(
+                        metric = activeMetric,
+                        samples = uiState.recentSamples,
+                        currentZone = uiState.currentZone,
+                        ftp = uiState.ftp,
+                        showRightDivider = true,
+                        onClick = cycleMetric,
+                        heartRateZone = uiState.currentHrZone,
+                        modifier = Modifier.weight(if (showHr) 196f else 256f),
+                    )
                 }
             }
         }
@@ -1293,7 +1315,7 @@ private fun TripDockCell(
     val live = uiState.sensorsAvailable
     val dash = VideoHudLabels.DASH
     val speedValue = if (live) "%.1f".format(uiState.units.speed(uiState.metrics.speedMph)) else dash
-    val distanceValue = if (live) "%.2f".format(uiState.units.distance(uiState.distanceMiles)) else dash
+    val distanceValue = "%.2f".format(uiState.units.distance(uiState.distanceMiles))
     val totalValue = "%.0f".format(uiState.liveOutputKj)
 
     Box(
