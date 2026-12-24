@@ -62,8 +62,8 @@ import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
-import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSwatch
 import dev.digitalducktape.openride.ui.designsystem.component.OrTextField
@@ -233,7 +233,7 @@ fun ProfileEditorScreen(
                 title = title,
                 actions = {
                     OrSecondaryButton(text = "Cancel", onClick = onCancel)
-                    OrPrimaryButton(text = "Save", onClick = onSave)
+                    OrAccentButton(text = "Save", onClick = onSave)
                 },
             )
             Row(

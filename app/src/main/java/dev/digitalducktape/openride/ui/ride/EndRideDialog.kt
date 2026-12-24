@@ -26,6 +26,7 @@ internal fun EndRideDialog(
         confirmText = if (short) "Save ride" else "End ride",
         // The rider's colour, not red (rider's ask, 2026-10-21).
         destructive = false,
+        dismissText = "Keep riding",
         alternativeText = if (short) "Discard ride" else null,
         onAlternative = onDiscard,
         onConfirm = onSave,
