@@ -16,22 +16,24 @@ data class HistoryStats(
     val totalRides: Int,
     val totalDurationSec: Long,
     val totalOutputKj: Double,
-    /** Personal records; all `null` while there are no rides. */
+    /** Personal records; all `null` while no ride counts for them. */
     val bestOutputKj: Double?,
     val bestAvgPower: Int?,
     val longestRideSec: Int?,
     /** Best output within a finished class, for each class length that has one, shortest first. */
     val bestClassKj: Map<LengthFilter, Double> = emptyMap(),
 ) {
+    val hasPrs: Boolean get() = bestOutputKj != null
+
     companion object {
-        fun from(rides: List<Ride>): HistoryStats = HistoryStats(
+        fun from(rides: List<Ride>, counted: List<Ride> = rides.filter { it.countsForPr }): HistoryStats = HistoryStats(
             totalRides = rides.size,
             totalDurationSec = rides.sumOf { it.durationSec.toLong() },
             totalOutputKj = rides.sumOf { it.outputKj },
-            bestOutputKj = rides.maxOfOrNull { it.outputKj },
-            bestAvgPower = rides.maxOfOrNull { it.avgPower },
-            longestRideSec = rides.maxOfOrNull { it.durationSec },
-            bestClassKj = bestClassKj(rides.filter { it.classFinished == true }),
+            bestOutputKj = counted.maxOfOrNull { it.outputKj },
+            bestAvgPower = counted.maxOfOrNull { it.avgPower },
+            longestRideSec = counted.maxOfOrNull { it.durationSec },
+            bestClassKj = bestClassKj(counted.filter { it.classFinished == true }),
         )
 
         private fun bestClassKj(finished: List<Ride>): Map<LengthFilter, Double> =

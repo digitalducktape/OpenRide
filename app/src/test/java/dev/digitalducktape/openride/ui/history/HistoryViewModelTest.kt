@@ -147,4 +147,32 @@ class HistoryViewModelTest {
 
         assertEquals(listOf(RideExport(ExportFormat.CSV_HISTORY)), telemetry.events)
     }
+
+    @Test
+    fun `resetting PRs keeps the rides and totals, and leaves the other rider alone`() = runTest {
+        val (a, b) = listOf("A", "B").map {
+            profileRepository.createProfile(Profile(name = it, avatarEmoji = "🚴", avatarColor = 0, weightKg = null, ftp = null))
+        }
+        fun classRide(profileId: Long, at: Long, kj: Double) =
+            ride(profileId, at).copy(outputKj = kj, videoId = "classA", classLengthSec = 1_800, classFinished = true, classOutputKj = kj)
+        rideRepository.saveRide(classRide(a, 1_000L, 190.0), emptyList())
+        rideRepository.saveRide(classRide(b, 1_000L, 170.0), emptyList())
+        activeProfileHolder.setActiveProfile(a)
+        val viewModel = HistoryViewModel(activeProfileHolder, rideRepository)
+        val before = viewModel.stats.first()
+        assertTrue(before.hasPrs)
+
+        rideRepository.resetPrs(a)
+
+        val after = viewModel.stats.first()
+        assertEquals(before.copy(bestOutputKj = null, bestAvgPower = null, longestRideSec = null, bestClassKj = emptyMap()), after)
+        assertEquals(listOf(false), viewModel.rows.first().map { it.isPr })
+
+        rideRepository.saveRide(classRide(a, 2_000L, 150.0), emptyList())
+        assertEquals(150.0, viewModel.stats.first().bestOutputKj!!, 0.001)
+        assertEquals("newest first", listOf(true, false), viewModel.rows.first().map { it.isPr })
+
+        activeProfileHolder.setActiveProfile(b)
+        assertEquals(listOf(true), viewModel.rows.first().map { it.isPr })
+    }
 }

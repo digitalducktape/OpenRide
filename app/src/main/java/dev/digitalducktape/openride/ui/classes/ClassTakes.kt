@@ -21,8 +21,8 @@ fun Ride.classVideo(): Video? {
 
 private val Ride.countedKj: Double? get() = classOutputKj?.takeIf { it > 0 }
 
-/** The PR among these takes of one class: the finished one with the most output. */
-fun List<Ride>.bestTake(): Ride? = filter { it.classFinished == true && it.countedKj != null }.maxByOrNull { it.countedKj ?: 0.0 }
+/** The PR among these takes of one class: the finished one with the most output that still counts. */
+fun List<Ride>.bestTake(): Ride? = filter { it.countsForPr && it.classFinished == true && it.countedKj != null }.maxByOrNull { it.countedKj ?: 0.0 }
 
 /** One of the rider's rides on a class: "Dec 9", "268 kJ". */
 data class ClassTake(val date: String, val result: String, val isBest: Boolean = false)

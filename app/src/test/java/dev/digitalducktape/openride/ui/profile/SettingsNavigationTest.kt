@@ -125,6 +125,7 @@ class SettingsNavigationTest {
                 onEditProfile = { callbacks += "profile" },
                 onRestoreComplete = {},
                 onManageHeartRateStrap = { callbacks += "heart" },
+                onResetPrs = { callbacks += "reset" },
                 onShowAbout = { callbacks += "about" },
                 onShowTelemetryInfo = { callbacks += "telemetry" },
                 onManageContentSources = { callbacks += "sources" },
@@ -268,7 +269,7 @@ class SettingsNavigationTest {
     @Test
     fun callbacksAndStateSurviveNavigation() {
         show()
-        listOf("Edit profile", "Heart-rate strap", "Content sources")
+        listOf("Edit profile", "Heart-rate strap", "Reset PRs", "Content sources")
             .forEach { compose.onNodeWithText(it).performClick() }
         compose.onNodeWithContentDescription("Show music controls").performClick()
         compose.onNodeWithText("About & support").performClick()
@@ -291,7 +292,7 @@ class SettingsNavigationTest {
         compose.onNodeWithText("Advanced").performClick()
         compose.onNodeWithContentDescription(TelemetryLabels.SETTINGS_TITLE).assertIsOn()
         assertEquals(
-            listOf("profile", "heart", "sources", "music", "about", "webhook", "telemetry"),
+            listOf("profile", "heart", "reset", "sources", "music", "about", "webhook", "telemetry"),
             callbacks,
         )
     }

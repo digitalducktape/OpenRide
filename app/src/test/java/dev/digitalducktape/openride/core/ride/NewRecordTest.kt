@@ -40,4 +40,18 @@ class NewRecordTest {
         val both = finish.copy(finalKj = mapOf(Racer.THIS_CLASS to 156.0, Racer.LENGTH_BEST to 163.0))
         assertEquals(NewRecord(160.0, overClass = 4.0, overLength = null), both.record)
     }
+
+    @Test
+    fun `the first ride back after a reset is a record, and says what it set`() {
+        fun back(old: Double?, oldLength: Double?, lengthBest: Double? = null) = NewRecord.of(150.0, null, lengthBest, old, oldLength)
+
+        val both = back(old = 190.0, oldLength = 270.0)!!
+        assertEquals("Two new personal records!", both.headline)
+        assertEquals("Your new best on this class and any 30 min ride", both.detail("30 min"))
+        assertEquals("Your new best on a 30 min Just Ride and any 30 min ride", both.detail("30 min", justRide = true))
+        assertEquals("Your new best on any 30 min ride", back(old = null, oldLength = 270.0)!!.detail("30 min"))
+        assertEquals("Your new best on this class", back(old = 190.0, oldLength = 270.0, lengthBest = 200.0)!!.detail("30 min"))
+        assertEquals("Your new best on this class · +10 kJ on any 30 min ride", back(old = 190.0, oldLength = 270.0, lengthBest = 140.0)!!.detail("30 min"))
+        assertNull("a class and length they never rode", back(old = null, oldLength = null))
+    }
 }

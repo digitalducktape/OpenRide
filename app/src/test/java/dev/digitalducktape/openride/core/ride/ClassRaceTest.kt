@@ -91,4 +91,17 @@ class ClassRaceTest {
         assertNull(race().tick(LiveAggregates()))
         assertNull(ClassRace(emptyMap()).tick(LiveAggregates(classSec = 5, classOutputKj = 1.0)))
     }
+
+    @Test
+    fun `after a reset there is nobody to race, but a record to set`() {
+        val race = ClassRace(emptyMap(), oldBests = mapOf(Racer.THIS_CLASS to 150.0, Racer.LENGTH_BEST to 200.0))
+        assertNull("the class isn't playing yet", race.tick(LiveAggregates()))
+
+        val finish = race.ride(sec = 100, watts = 100)
+        assertFalse(finish.racing)
+        assertFalse(finish.gaining)
+        assertEquals(0, finish.passes)
+        assertEquals(NewRecord(10.0, overClass = 10.0, overLength = 10.0), finish.record)
+        assertNull("nobody to race and no reset", ClassRace(emptyMap()).tick(LiveAggregates(classSec = 5, classOutputKj = 1.0)))
+    }
 }

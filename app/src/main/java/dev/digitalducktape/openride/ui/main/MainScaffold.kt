@@ -171,6 +171,20 @@ fun MainScaffold(
         }
     }
 
+    var confirmResetPrs by remember { mutableStateOf(false) }
+    if (confirmResetPrs) {
+        OrConfirmDialog(
+            title = "Reset PRs for ${activeProfile?.name ?: "this rider"}?",
+            text = "Are you sure? This is permanent. Every PR and crown goes, and you start fresh. Your rides and totals stay.",
+            confirmText = "Reset PRs",
+            onDismiss = { confirmResetPrs = false },
+            onConfirm = {
+                confirmResetPrs = false
+                historyViewModel.resetPrs()
+            },
+        )
+    }
+
     if (showRiderWarning) {
         OrConfirmDialog(
             title = "Ride in progress",
@@ -340,6 +354,7 @@ fun MainScaffold(
                             is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
                         }
                     },
+                    onResetPrs = { confirmResetPrs = true },
                 )
             }
             composable(MainTabs.Profile) {
@@ -372,6 +387,7 @@ fun MainScaffold(
                         // "switch rider": pairing is a full-screen flow, not a fifth tab.
                         outerNavController.navigate(Destinations.HrPairing)
                     },
+                    onResetPrs = { confirmResetPrs = true }.takeIf { history?.stats?.hasPrs == true },
                     onShowAbout = { outerNavController.navigate(Destinations.About) },
                     onShowTelemetryInfo = { outerNavController.navigate(Destinations.TelemetryInfo) },
                     onManageContentSources = {

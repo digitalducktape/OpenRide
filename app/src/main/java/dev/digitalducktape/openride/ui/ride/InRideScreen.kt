@@ -206,7 +206,7 @@ internal fun InRideContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
         ) {
-            race?.let {
+            race?.takeIf { it.standings.racing }?.let {
                 ClassRaceStrip(
                     race = it.standings,
                     lengthLabel = it.lengthLabel,

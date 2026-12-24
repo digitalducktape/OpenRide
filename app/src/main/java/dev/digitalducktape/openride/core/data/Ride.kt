@@ -39,6 +39,8 @@ import java.util.UUID
  *   one that classes have.
  * @param goalSec the time the rider set out to ride, and [goalKj] the output: at most one of them.
  *   Added in schema version 13 ([MIGRATION_12_13]); `null` without a goal, and for rides before then.
+ * @param countsForPr whether this ride can be a personal record; cleared for good on every ride the
+ *   rider has when they reset their PRs. Added in schema version 14 ([MIGRATION_13_14]).
  */
 @Entity(
     tableName = "rides",
@@ -75,4 +77,5 @@ data class Ride(
     val classOutputKj: Double? = null,
     val goalSec: Int? = null,
     val goalKj: Double? = null,
+    @ColumnInfo(defaultValue = "1") val countsForPr: Boolean = true,
 )

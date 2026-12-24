@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -200,5 +200,12 @@ val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE rides ADD COLUMN goalSec INTEGER")
         db.execSQL("ALTER TABLE rides ADD COLUMN goalKj REAL")
+    }
+}
+
+/** A ride can stop counting for personal records, for when the rider resets them. Every ride so far counts. */
+val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN countsForPr INTEGER NOT NULL DEFAULT 1")
     }
 }

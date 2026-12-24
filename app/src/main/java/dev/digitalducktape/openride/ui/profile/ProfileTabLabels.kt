@@ -39,6 +39,9 @@ object ProfileTabLabels {
     /** The heart-rate row's value. */
     fun heartRateStrap(paired: Boolean): String = if (paired) "Paired" else "Not paired"
 
+    /** The Reset PRs row's value: what the rider keeps, or that there's nothing to reset. */
+    fun resetPrs(hasPrs: Boolean): String = if (hasPrs) "Start fresh. Your rides stay" else "No PRs right now. Your next ride sets them"
+
     /** The Auto-pause row's value: what happens when the rider stops pedaling. */
     fun autoPause(on: Boolean): String =
         if (on) "On. Stop pedaling and the ride pauses" else "Off. The ride and class keep going"

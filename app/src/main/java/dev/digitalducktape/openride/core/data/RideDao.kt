@@ -51,6 +51,10 @@ interface RideDao {
     @Query("DELETE FROM rides WHERE id = :rideId")
     suspend fun deleteRide(rideId: Long)
 
+    /** Starts this profile's personal records over: none of the rides it has count toward them any more. */
+    @Query("UPDATE rides SET countsForPr = 0 WHERE profileId = :profileId")
+    suspend fun resetPrs(profileId: Long)
+
     /** When each of this profile's rides started: what a history import (#83) already has. */
     @Query("SELECT startEpochMs FROM rides WHERE profileId = :profileId")
     suspend fun getStartTimes(profileId: Long): List<Long>
