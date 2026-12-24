@@ -109,6 +109,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var dragFromX = 0
     private var dragFromY = 0
     private var params: WindowManager.LayoutParams? = null
+    /** Where the rider put the card; null until the window's first layout. Resizing never changes it. */
+    private var spot: OverlaySpot? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -161,8 +163,8 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }.distinctUntilChanged().collect { view -> appContainer.rideSessionTracker?.overlayShowing(view) }
         }
         scope.launch {
-            // The overlay window keeps the screen on while the ride is moving, as the ride screen does.
-            rides.isRideActive.collect { active -> updateParams { setKeepScreenOn(active) } }
+            // The overlay window keeps the screen on through the ride and brief pauses, as the ride screen does.
+            rides.keepAwake.collect { awake -> updateParams { setKeepScreenOn(awake) } }
         }
     }
 
@@ -216,15 +218,21 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             gravity = Gravity.TOP or Gravity.START
             x = if (prefs.x == RideOverlayPrefs.UNPLACED) 0 else prefs.x
             y = if (prefs.y == RideOverlayPrefs.UNPLACED) margin else prefs.y
-            setKeepScreenOn(rides.isRideActive.value)
+            setKeepScreenOn(rides.keepAwake.value)
         }
-        // First time: top-right, where video players usually keep the least. Known after the first layout.
-        var unplaced = prefs.x == RideOverlayPrefs.UNPLACED
         val view = DragFrame(
             this,
             onDragStart = { params?.let { dragFromX = it.x; dragFromY = it.y } },
-            onDrag = { dx, dy -> updateParams { x = dragFromX + dx; y = dragFromY + dy } },
-            onDragEnd = { params?.let { p -> settings.update { it.copy(x = p.x, y = p.y) } } },
+            onDrag = { dx, dy ->
+                updateParams { x = dragFromX + dx; y = dragFromY + dy }
+                // Kept as it goes, so a number changing width mid-drag doesn't pull the card back.
+                val view = frame
+                val layout = params
+                if (view != null && layout != null) spot = OverlaySpot(layout.x, layout.y, view.width, view.height)
+            },
+            onDragEnd = {
+                spot?.let { s -> settings.update { it.copy(x = s.x, y = s.y, width = s.width, height = s.height) } }
+            },
             onPinch = { factor ->
                 val from = pinchScale.value ?: settings.prefs.value.scale
                 pinchScale.value = FloatingScale.clamp(from * factor)
@@ -241,8 +249,19 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // size change: updating the window lays it out again, which would call this again.
             addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                 if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
-                updateParams { if (unplaced && v.width > 0) x = metricsDm.widthPixels - v.width - margin }
-                if (v.width > 0) unplaced = false
+                if (v.width == 0) return@addOnLayoutChangeListener
+                val from = spot ?: prefs.spot(
+                    // First time: top-right, where video players usually keep the least.
+                    unplacedX = metricsDm.widthPixels - v.width - margin,
+                    unplacedY = margin,
+                    width = v.width,
+                    height = v.height,
+                ).also { spot = it }
+                updateParams {
+                    val (newX, newY) = from.place(v.width, v.height, metricsDm.widthPixels, metricsDm.heightPixels)
+                    x = newX
+                    y = newY
+                }
             }
         }
         try {
@@ -259,6 +278,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val view = frame ?: return
         frame = null
         params = null
+        spot = null
         runCatching { windowManager.removeView(view) }
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -381,7 +401,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * past the touch slop (moving the window by the finger's raw screen movement) or a second
      * finger comes down (pinching the card bigger or smaller).
      */
-    private class DragFrame(
+    internal class DragFrame(
         context: Context,
         private val onDragStart: () -> Unit,
         /** The finger's travel since it went down, in whole pixels (not per event: rounding each lost ~40 %). */
@@ -430,7 +450,12 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             scaleDetector.onTouchEvent(ev)
-            if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) pinching = true
+            if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                // The drag ends where the pinch starts, and that spot is kept.
+                if (dragging) onDragEnd()
+                dragging = false
+                pinching = true
+            }
             if (pinching) {
                 // A pinch never turns into a drag: the window would jump as fingers lift one by one.
                 if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {

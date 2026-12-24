@@ -27,6 +27,20 @@ import java.util.UUID
  * @param maxHeartRateBpm snapshot of the rider's effective max HR when this ride was recorded, so
  *   future profile edits or birthdays do not rewrite historical HR zone summaries. `null` for
  *   rides recorded before schema version 10 ([MIGRATION_9_10]) or without max HR configured.
+ * @param classTitle the class's name when it was ridden, kept here because the catalog moves on.
+ *   This and the class columns below were added in schema version 11 ([MIGRATION_10_11]); all are
+ *   `null` for a ride without a class, and for classes ridden before then.
+ * @param classCreator who the class was listed under.
+ * @param classLengthSec the class's own length, unlike [durationSec], which is the time ridden.
+ * @param classFinished whether the rider got to the end of the class; `null` means nobody knows.
+ * @param classOutputKj output within the class's length, so that riding on afterwards doesn't make
+ *   one take of a class look better than another.
+ *   A Just Ride with a time to ride has the last three as well, for that time; its length only if it is
+ *   one that classes have.
+ * @param goalSec the time the rider set out to ride, and [goalKj] the output: at most one of them.
+ *   Added in schema version 13 ([MIGRATION_12_13]); `null` without a goal, and for rides before then.
+ * @param countsForPr whether this ride can be a personal record; cleared for good on every ride the
+ *   rider has when they reset their PRs. Added in schema version 14 ([MIGRATION_13_14]).
  */
 @Entity(
     tableName = "rides",
@@ -56,4 +70,12 @@ data class Ride(
     val gamePlan: String? = null,
     @ColumnInfo(defaultValue = "") val uuid: String = UUID.randomUUID().toString(),
     val maxHeartRateBpm: Int? = null,
+    val classTitle: String? = null,
+    val classCreator: String? = null,
+    val classLengthSec: Int? = null,
+    val classFinished: Boolean? = null,
+    val classOutputKj: Double? = null,
+    val goalSec: Int? = null,
+    val goalKj: Double? = null,
+    @ColumnInfo(defaultValue = "1") val countsForPr: Boolean = true,
 )

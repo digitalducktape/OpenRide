@@ -6,6 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -14,8 +18,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.digitalducktape.openride.AppContainer
 import dev.digitalducktape.openride.BuildConfig
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.games.session.VisitDestination
 import dev.digitalducktape.openride.viewModelFactory
+import dev.digitalducktape.openride.ui.classes.ClassChoice
+import dev.digitalducktape.openride.ui.classes.ClassPage
+import dev.digitalducktape.openride.ui.classes.ClassTakes
 import dev.digitalducktape.openride.ui.creator.CreatorRoute
 import dev.digitalducktape.openride.ui.creator.CreatorViewModel
 import dev.digitalducktape.openride.ui.sources.ContentSourcesRoute
@@ -38,10 +46,22 @@ import dev.digitalducktape.openride.ui.ride.InRideViewModel
 import dev.digitalducktape.openride.ui.ride.VideoRideScreen
 import dev.digitalducktape.openride.ui.ride.RideSummaryRoute
 import dev.digitalducktape.openride.ui.ride.RideSummaryViewModel
+import kotlinx.coroutines.flow.map
+
+/**
+ * Where the app opens: on "Who's riding?", or straight on the tabs when a ride is still recording
+ * or paused. Android can close the screen and keep the ride; asking who's riding then would let
+ * someone else's targets and heart-rate strap onto a ride that saves to the first rider.
+ */
+internal fun startDestinationFor(ride: RideSessionState, activeProfileId: Long?): String {
+    val riding = ride == RideSessionState.Active || ride == RideSessionState.Paused
+    return if (riding && activeProfileId != null) Destinations.Main else Destinations.ProfileSelect
+}
 
 /**
  * The app's single outer [androidx.navigation.NavHost] (T11). Start destination is profile
- * select (PRD P0-8: fresh launch always lands there). [Destinations.Main] hosts its own
+ * select (PRD P0-8: fresh launch always lands there), unless a ride is still going
+ * ([startDestinationFor]). [Destinations.Main] hosts its own
  * nested tab graph (see [MainScaffold]) so starting/ending a ride and switching riders can
  * push/pop that whole tabbed section as one unit.
  */
@@ -61,9 +81,24 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         appContainer.visitNavigator.consume(destination)
     }
 
+    // Asked once per screen: the graph's start mustn't move while the rider is using it.
+    val startDestination = rememberSaveable {
+        startDestinationFor(appContainer.rideSessionManager.state.value, appContainer.activeProfileHolder.activeProfileId.value)
+    }
+
+    // Until the tabs have shown once, a bike with one rider doesn't ask who that is. "Switch rider" does.
+    var launching by rememberSaveable { mutableStateOf(true) }
+
+    // The class whose page is open. In memory only: a restarted app goes back from the page instead.
+    var chosenClass by remember { mutableStateOf<ClassChoice?>(null) }
+    val openClassPage = { choice: ClassChoice ->
+        chosenClass = choice
+        navController.navigate(Destinations.ClassPage) { launchSingleTop = true }
+    }
+
     NavHost(
         navController = navController,
-        startDestination = Destinations.ProfileSelect,
+        startDestination = startDestination,
         // No transitions anywhere, as in the tabs (MainScaffold).
         enterTransition = { EnterTransition.None },
         exitTransition = { ExitTransition.None },
@@ -83,6 +118,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             )
             ProfileSelectRoute(
                 viewModel = viewModel,
+                skipOnlyRider = launching,
                 onProfileSelected = {
                     navController.navigate(Destinations.Main) {
                         popUpTo(Destinations.ProfileSelect) { inclusive = true }
@@ -142,7 +178,8 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         }
 
         composable(Destinations.Main) {
-            MainScaffold(appContainer = appContainer, outerNavController = navController)
+            LaunchedEffect(Unit) { launching = false }
+            MainScaffold(appContainer = appContainer, outerNavController = navController, onOpenClassPage = openClassPage)
         }
 
         composable(Destinations.HrPairing) {
@@ -191,7 +228,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
 
         composable(Destinations.Webhook) {
             // Per rider: the rider whose Settings opened it. None (a restore just ran) goes back.
-            val rider = appContainer.activeProfile.value
+            val rider = appContainer.activeProfile.collectAsState().value
             if (rider == null) {
                 LaunchedEffect(Unit) { navController.popBackStack() }
                 return@composable
@@ -238,6 +275,9 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             )
             InRideScreen(
                 viewModel = viewModel,
+                raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
+                onRaceHiddenChange = appContainer.raceSettings::set,
+                onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
                         popUpTo(Destinations.Main) { inclusive = false }
@@ -270,7 +310,10 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 viewModel = viewModel,
                 videoId = videoId,
                 classTelemetry = appContainer.classRideTelemetry,
-                hideCaptions = appContainer.classCaptionsSettings.hidden.value,
+                hideCaptions = appContainer.classCaptionsSettings.hidden.collectAsState().value,
+                raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
+                onRaceHiddenChange = appContainer.raceSettings::set,
+                onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
                         popUpTo(Destinations.Main) { inclusive = false }
@@ -299,11 +342,29 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                     )
                 },
             )
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
             CreatorRoute(
                 viewModel = viewModel,
-                onStartVideoRide = { videoId ->
-                    navController.navigate(Destinations.videoRide(videoId))
-                },
+                onClassChosen = { appContainer.rideSessionManager.chooseClass(it, openClassPage, requestRide) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Destinations.ClassPage) {
+            val choice = chosenClass
+            val riderId = appContainer.activeProfileHolder.activeProfileId.collectAsState().value
+            if (choice == null || riderId == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+            val takes by remember(choice, riderId) {
+                appContainer.rideRepository.observeHistory(riderId).map { ClassTakes.of(it, choice.video.id) }
+            }.collectAsState(initial = null)
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
+            ClassPage(
+                video = choice.video,
+                takes = takes,
+                onStart = { requestRide(choice.start) },
                 onBack = { navController.popBackStack() },
             )
         }

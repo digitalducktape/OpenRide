@@ -6,7 +6,7 @@ We use it to see which screens and features get used, and where things fail, so 
 
 ## Turning it on or off
 
-Go to **Profile, then Device, then Share usage metrics**. Sending stops right away when you turn it off. Events already handed to the sender are held in memory only and may still be sent until the app closes. Nothing is stored on the tablet.
+Go to **Settings, then Advanced, then Bike & privacy, then Share app usage metrics**. Sending stops right away when you turn it off. Events already handed to the sender are held in memory only and may still be sent until the app closes. Nothing is stored on the tablet.
 
 The choice is **per tablet**. It covers every rider who uses that tablet. The in-app **What's collected** screen shows a short version of this page.
 
@@ -31,7 +31,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `app_open` | `tablet`: bike, bike_plus, other. `firmware`: RQ.250113.A, QT.250804.A, other. `profiles`: 1, 2, 3+. `flavor`: real, mock | Which tablets and software versions to support |
-| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
+| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook, class_page | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
 | `telemetry_enabled` | `source`: first_run, settings | Your answer to the prompt, sent when you say yes |
 | `profile_created` | `has_photo`: true, false | Whether the photo step is worth keeping |
 
@@ -39,7 +39,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, classes, creator, games. `route`: true, false | How rides are started |
+| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, home_ride_again, classes, creator, games. `route`: true, false | How rides are started |
 | `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). The last three are Just Ride and classes only | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, and whether the floating metrics card is used |
 
 ### Floating metrics
@@ -49,13 +49,13 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | `overlay_setting` | `value`: on, off | Whether riders turn the floating metrics card off |
 | `overlay_permission` | `result`: granted, denied | Whether Android's "display over other apps" permission gets granted. Sent the first time you come back from that settings page |
 
-On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Profile. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
+On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Settings → Advanced. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
 
 ### Classes
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `class_start` | `channel`, `channel_source`: curated, custom. `category`: scenic, workout. `source`: classes, creator | Which kinds of classes are used. Sent only when a class starts a new ride |
+| `class_start` | `channel`, `channel_source`: curated, custom. `category`: scenic, workout. `source`: home, classes, creator | Which kinds of classes are used. Sent only when a class starts a new ride |
 | `class_end` | `channel`, `channel_source`, `video_length`: bucket, `watched`: bucket, `finished`: true, false. `muted`: never, from_start, during | Whether classes get finished |
 | `class_player_error` | `code`: the YouTube player error number, `channel` | Which playback errors happen |
 | `content_source_added` | `channel`, `kind`: channel, playlist | Whether adding sources is used |

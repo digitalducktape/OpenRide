@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.backup.BackupRepository
@@ -39,7 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Settings is one page on the bike: whatever the rider has filled in, nothing scrolls or is cut off. */
+/** On the bike, neither Settings page scrolls or is cut off, whatever the rider has filled in. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
@@ -51,6 +53,61 @@ class SettingsFitsTest {
         name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = weightKg, ftp = ftp,
         birthYear = birthYear, maxHeartRateBpm = maxHr, pairedHrDeviceAddress = "00:00:00:00:00:00",
     )
+
+    @Test
+    fun `advanced fits between the top bar and the tabs`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = database.db
+        val units = InMemoryUnitsSettings()
+        val route = RouteHolder()
+        checkNotNull(route.load(
+            """<gpx><trk><name>Sample route</name><trkseg><trkpt lat="40.0" lon="-73.0"/><trkpt lat="40.01" lon="-73.0"/></trkseg></trk></gpx>"""
+                .byteInputStream(),
+        ))
+        val viewModel = ProfileTabViewModel(
+            ActiveProfileHolder(context), ProfileRepository(db.profileDao()),
+            BackupRepository(db, db.profileDao(), db.rideDao()), RideRepository(db, db.rideDao()),
+            RecordingTelemetry(), InMemoryTelemetryConsentStore(Consent.Declined),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                ProfileTabScreen(
+                    viewModel = viewModel,
+                    activeProfile = rider(79.4, 120),
+                    rideOverlaySettings = InMemoryRideOverlaySettings(),
+                    unitsSettings = units,
+                    autoPauseSettings = InMemoryAutoPauseSettings(),
+                    classCaptionsSettings = InMemoryClassCaptionsSettings(),
+                    onEditProfile = {}, onRestoreComplete = {}, onManageHeartRateStrap = {}, onResetPrs = {}, onShowAbout = {},
+                    onShowTelemetryInfo = {}, onManageContentSources = {},
+                    webhookState = WebhookState(null, null), onManageWebhook = {},
+                    routeHolder = route,
+                    musicApp = null, onMusicAppChosen = {},
+                    musicControlsOn = false, onManageMusicControls = {},
+                    modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height - OrSize.TopBar - OrSize.BottomBar),
+                )
+            }
+        }
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNodeWithText("‹ Settings").assertExists()
+        val overflow = buildMap {
+            for (system in UnitSystem.entries) {
+                units.set(system)
+                for (loaded in listOf(true, false)) {
+                    if (!loaded) route.clear()
+                    compose.waitForIdle()
+                    val range = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                    put("$system, route loaded $loaded", range.maxValue())
+                }
+                route.load(
+                    """<gpx><trk><name>Sample route</name><trkseg><trkpt lat="40.0" lon="-73.0"/><trkpt lat="40.01" lon="-73.0"/></trkseg></trk></gpx>"""
+                        .byteInputStream(),
+                )
+            }
+        }
+        assertEquals("px too tall: $overflow", emptyMap<String, Float>(), overflow.filterValues { it > 0f })
+    }
 
     @Test
     fun `everything fits between the top bar and the tabs`() {
@@ -81,7 +138,7 @@ class SettingsFitsTest {
                     unitsSettings = units,
                     autoPauseSettings = autoPause,
                     classCaptionsSettings = captions,
-                    onEditProfile = {}, onRestoreComplete = {}, onManageHeartRateStrap = {}, onShowAbout = {},
+                    onEditProfile = {}, onRestoreComplete = {}, onManageHeartRateStrap = {}, onResetPrs = {}, onShowAbout = {},
                     onShowTelemetryInfo = {}, onManageContentSources = {},
                     webhookState = WebhookState(null, null), onManageWebhook = {},
                     routeHolder = RouteHolder(),

@@ -1,9 +1,16 @@
 package dev.digitalducktape.openride.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,24 +19,43 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.ui.classes.ClassTake
+import dev.digitalducktape.openride.ui.classes.ClassTakes
+import dev.digitalducktape.openride.ui.classes.LengthFilter
+import dev.digitalducktape.openride.ui.classes.classByline
+import dev.digitalducktape.openride.ui.classes.previewVideos
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrBetaBadge
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
+import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrTile
@@ -37,31 +63,38 @@ import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
 /**
  * Home tab, connected to its [HomeViewModel] (the Route half of docs/MAIN_UI_REFRESH.md §2's
- * Route/Screen split). Starting a ride only navigates when the view model actually started one,
- * i.e. when a rider is active.
+ * Route/Screen split). The shared entry handler resolves the requested workout and any conflict;
+ * the class actions belong to the shell, which has the class catalog.
  */
 @Composable
 fun HomeRoute(
     viewModel: HomeViewModel,
-    onQuickStart: () -> Unit,
+    onRideRequest: (() -> RideEntryResult) -> Unit,
+    onRideAgain: (Video) -> Unit,
+    onOpenClass: (Video) -> Unit,
+    onBrowseClasses: (LengthFilter) -> Unit,
+    onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenGames: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     HomeScreen(
         uiState = uiState,
-        onStartRide = { if (viewModel.startQuickRide()) onQuickStart() },
+        onStartRide = { onRideRequest(viewModel::returnOrStartRide) },
+        onStartNewJustRide = { onRideRequest(viewModel::startQuickRide) },
         onSetGoal = viewModel::setGoal,
+        onRideAgain = onRideAgain,
+        onOpenClass = onOpenClass,
+        onBrowseClasses = onBrowseClasses,
         onOpenGames = onOpenGames,
         modifier = modifier,
     )
 }
 
 /**
- * Home tab (PRD P0-7), stateless: the update notice and two tiles side by side, under the shared
- * top bar (which carries the rider). *Just ride* holds the screen's one primary action, **Start
- * ride**, with the pre-ride goal (PRD P1-3) just above it; *Games* (BETA) opens the games hub.
- * The curated classes live in the Classes tab, not here.
+ * Home tab (PRD P0-7), stateless, under the shared top bar (which carries the rider): the week so
+ * far, then *Ride again* (the rider's last class, with the result to beat, and the ones before it) beside *Just ride*,
+ * which holds the screen's one primary action, **Start ride**, under its time goals. Along the
+ * bottom, classes by length, and Games.
  *
  * Laid out for the 1280 × 528 dp between the top and bottom bars; the tiles take whatever height
  * is left, so the shell's notices (update, sensors offline) fit above without scrolling.
@@ -71,17 +104,25 @@ fun HomeScreen(
     uiState: HomeUiState,
     onStartRide: () -> Unit,
     onSetGoal: (RideGoal) -> Unit,
+    onRideAgain: (Video) -> Unit,
+    onOpenClass: (Video) -> Unit,
+    onBrowseClasses: (LengthFilter) -> Unit,
     onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
+    onStartNewJustRide: () -> Unit = onStartRide,
 ) {
     var showGoalDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.goalEditingEnabled) {
+        if (!uiState.goalEditingEnabled) showGoalDialog = false
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.sm, bottom = OrSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, bottom = OrSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
+        Text(text = uiState.rides?.weekLabel.orEmpty(), style = OrType.Body, color = OrColors.OnSurfaceMuted)
         Row(
             // Both tiles share whatever height the shell leaves (less when a notice shows above),
             // so Start sits low, near the rider's hand, and nothing ever scrolls.
@@ -90,20 +131,26 @@ fun HomeScreen(
                 .weight(1f),
             horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
         ) {
+            RideAgainTile(
+                rides = uiState.rides,
+                onRideAgain = onRideAgain,
+                onOpenClass = onOpenClass,
+                onBrowseClasses = { onBrowseClasses(LengthFilter.Any) },
+                modifier = Modifier.weight(4f).fillMaxHeight(),
+            )
             JustRideTile(
                 uiState = uiState,
                 onStartRide = onStartRide,
-                onEditGoal = { showGoalDialog = true },
+                onStartNewJustRide = onStartNewJustRide,
+                onSetGoal = onSetGoal,
+                onOtherGoal = { showGoalDialog = true },
                 modifier = Modifier.weight(3f).fillMaxHeight(),
             )
-            GamesTile(
-                onOpenGames = onOpenGames,
-                modifier = Modifier.weight(2f).fillMaxHeight(),
-            )
         }
+        BrowseTile(onBrowseClasses = onBrowseClasses, onOpenGames = onOpenGames)
     }
 
-    if (showGoalDialog) {
+    if (showGoalDialog && uiState.goalEditingEnabled) {
         GoalDialog(
             currentGoal = uiState.goal,
             onDismiss = { showGoalDialog = false },
@@ -115,75 +162,210 @@ fun HomeScreen(
     }
 }
 
+/** The rider's last class, one tap from starting. Empty while [rides] loads, so nothing flashes past. */
 @Composable
-private fun JustRideTile(
-    uiState: HomeUiState,
-    onStartRide: () -> Unit,
-    onEditGoal: () -> Unit,
+private fun RideAgainTile(
+    rides: HomeRides?,
+    onRideAgain: (Video) -> Unit,
+    onOpenClass: (Video) -> Unit,
+    onBrowseClasses: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OrTile(modifier = modifier) {
-        OrEyebrow(text = "Just ride", color = OrColors.Accent)
-        Text(
-            text = "Quick start",
-            style = OrType.Title,
-            color = OrColors.OnBackground,
-            modifier = Modifier.padding(top = OrSpacing.sm),
-        )
-        Text(
-            text = "Free ride with live cadence, resistance and output",
-            style = OrType.Body,
-            color = OrColors.OnSurfaceMuted,
-            modifier = Modifier.padding(top = OrSpacing.xs),
-        )
-        Spacer(modifier = Modifier.weight(1f).heightIn(min = OrSpacing.lg))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    OrTile(modifier = modifier, contentPadding = PaddingValues(OrSpacing.lg)) {
+        if (rides == null) return@OrTile
+        OrEyebrow(text = "Ride again", color = OrColors.Accent)
+        val again = rides.rideAgain
+        if (again == null) {
             Text(
-                text = uiState.goalLabel,
-                style = OrType.Subtitle,
-                color = if (uiState.goal == RideGoal.None) OrColors.OnSurfaceMuted else OrColors.OnBackground,
-                modifier = Modifier.weight(1f),
+                text = "Your last class will be here",
+                style = OrType.Title,
+                color = OrColors.OnBackground,
+                modifier = Modifier.padding(top = OrSpacing.sm),
             )
-            OrSecondaryButton(text = uiState.goalActionLabel, onClick = onEditGoal)
+            Text(
+                text = "Finish one, then take it again and try to beat it.",
+                style = OrType.Body,
+                color = OrColors.OnSurfaceMuted,
+                modifier = Modifier.padding(top = OrSpacing.xs),
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            OrAccentButton(text = "Browse classes", onClick = onBrowseClasses, modifier = Modifier.fillMaxWidth())
+            return@OrTile
         }
-        OrPrimaryButton(
-            text = "Start ride",
-            onClick = onStartRide,
-            modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.md),
-        )
+        BoxWithConstraints(modifier = Modifier.weight(1f).padding(top = OrSpacing.md)) {
+            // A notice above, or a rider with one class so far, leaves the last class the whole tile.
+            val room = (maxHeight - CompactHeight - OrSpacing.md) / (RecentRowHeight + OrSpacing.sm)
+            val recent = rides.recent.take(room.toInt().coerceAtLeast(0))
+            val compact = recent.isNotEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+                Row(
+                    modifier = if (compact) Modifier.padding(bottom = OrSpacing.sm).height(CompactHeight) else Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+                ) {
+                    ClassThumbnail(again.video, Modifier.heightIn(max = if (compact) CompactHeight else ThumbnailHeight))
+                    Column(modifier = Modifier.weight(1f)) {
+                        RideAgainText(again, modifier = Modifier.weight(1f))
+                        if (compact) RideAgainButtons(again, onRideAgain, onOpenClass)
+                    }
+                }
+                if (!compact) RideAgainButtons(again, onRideAgain, onOpenClass, modifier = Modifier.padding(top = OrSpacing.sm))
+                recent.forEach { RecentClassRow(it, onRideAgain, onOpenClass) }
+            }
+        }
     }
 }
 
 @Composable
-private fun GamesTile(onOpenGames: () -> Unit, modifier: Modifier = Modifier) {
-    OrTile(modifier = modifier, onClick = onOpenGames) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OrEyebrow(text = "🎮  Games", color = OrColors.Accent)
-            OrBetaBadge(modifier = Modifier.padding(start = OrSpacing.md))
+private fun ClassThumbnail(video: Video, modifier: Modifier = Modifier) = AsyncImage(
+    model = video.thumbnailUrl,
+    contentDescription = null,
+    contentScale = ContentScale.Crop,
+    modifier = modifier
+        .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+        .clip(OrShapes.Small)
+        .background(OrColors.SurfaceRaised),
+)
+
+@Composable
+private fun RideAgainText(again: RideAgain, modifier: Modifier = Modifier) = BoxWithConstraints(modifier = modifier) {
+    val roomForCreator = maxHeight >= CreatorFitsFrom
+    Column {
+        Text(text = again.video.title, style = OrType.Subtitle, color = OrColors.OnBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text = again.resultLabel, style = OrType.Body, color = OrColors.OnBackground, modifier = Modifier.padding(top = OrSpacing.xs))
+        if (roomForCreator) {
+            Text(
+                text = classByline(again.video),
+                style = OrType.Caption,
+                color = OrColors.OnSurfaceMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+    }
+}
+
+@Composable
+private fun RideAgainButtons(again: RideAgain, onRideAgain: (Video) -> Unit, onOpenClass: (Video) -> Unit, modifier: Modifier = Modifier) =
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+        OrAccentButton(text = again.actionLabel, onClick = { onRideAgain(again.video) }, modifier = Modifier.weight(1f))
+        OrSecondaryButton(text = "Details", onClick = { onOpenClass(again.video) })
+    }
+
+/** An earlier class: tap it for its page, or the button to start it. */
+@Composable
+private fun RecentClassRow(again: RideAgain, onRideAgain: (Video) -> Unit, onOpenClass: (Video) -> Unit) = Row(
+    modifier = Modifier
+        .fillMaxWidth()
+        .height(RecentRowHeight)
+        .clip(OrShapes.Small)
+        .background(OrColors.SurfaceRaised)
+        .clickable(role = Role.Button) { onOpenClass(again.video) }
+        .padding(end = RecentRowInset),
+    horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    ClassThumbnail(again.video, Modifier.fillMaxHeight())
+    Column(modifier = Modifier.weight(1f)) {
+        Text(text = again.video.title, style = OrType.Body.copy(fontWeight = FontWeight.SemiBold), color = OrColors.OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = again.resultLabel, style = OrType.Caption, color = OrColors.OnSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    OrSecondaryButton(text = "Ride again", onClick = { onRideAgain(again.video) })
+}
+
+@Composable
+private fun JustRideTile(
+    uiState: HomeUiState,
+    onStartRide: () -> Unit,
+    onStartNewJustRide: () -> Unit,
+    onSetGoal: (RideGoal) -> Unit,
+    onOtherGoal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OrTile(modifier = modifier, contentPadding = PaddingValues(OrSpacing.lg)) {
+        OrEyebrow(text = "Just ride", color = OrColors.Accent)
         Text(
-            text = "Play your workout",
+            text = uiState.justRideTitle,
             style = OrType.Title,
             color = OrColors.OnBackground,
             modifier = Modifier.padding(top = OrSpacing.sm),
         )
-        Text(
-            text = "Games, circuits and your own builds, in one ride. New, and still being tuned.",
-            style = OrType.Body,
-            color = OrColors.OnSurfaceMuted,
-            modifier = Modifier.padding(top = OrSpacing.xs),
-        )
-        Spacer(modifier = Modifier.weight(1f).heightIn(min = OrSpacing.lg))
-        OrSecondaryButton(
-            text = "Enter Games",
-            onClick = onOpenGames,
+        // A ride under way keeps the goal it started with.
+        if (uiState.goalEditingEnabled) {
+            GoalChips(uiState, onSetGoal, onOtherGoal, modifier = Modifier.padding(top = OrSpacing.md))
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        )
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrPrimaryButton(
+                text = uiState.rideActionLabel,
+                onClick = onStartRide,
+                modifier = Modifier.weight(1f),
+            )
+            if (uiState.classInProgress) {
+                OrSecondaryButton(text = "Start Just Ride", onClick = onStartNewJustRide, modifier = Modifier.height(OrSize.PrimaryAction))
+            }
+        }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalChips(uiState: HomeUiState, onSetGoal: (RideGoal) -> Unit, onOtherGoal: () -> Unit, modifier: Modifier) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        OrChip(text = "None", selected = uiState.goal == RideGoal.None, onClick = { onSetGoal(RideGoal.None) })
+        HomeUiState.GOAL_MINUTES.forEach { minutes ->
+            val goal = HomeUiState.minutesGoal(minutes)
+            val last = minutes == HomeUiState.GOAL_MINUTES.last()
+            OrChip(
+                text = if (last) "$minutes min" else "$minutes",
+                selected = uiState.goal == goal,
+                onClick = { onSetGoal(goal) },
+                modifier = Modifier.semantics { contentDescription = "$minutes minute goal" },
+            )
+        }
+        OrChip(text = uiState.otherGoalLabel, selected = uiState.hasOtherGoal, onClick = onOtherGoal)
+    }
+}
+
+/** Classes by length, and the way into Games. */
+@Composable
+private fun BrowseTile(onBrowseClasses: (LengthFilter) -> Unit, onOpenGames: () -> Unit, modifier: Modifier = Modifier) {
+    OrTile(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = OrSpacing.lg, vertical = OrSpacing.sm + OrSpacing.xs),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrLabel(text = "Classes", style = OrType.Subtitle, color = OrColors.OnBackground)
+            BrowseLengths.forEach { length ->
+                OrSecondaryButton(text = length.label.removePrefix("About "), onClick = { onBrowseClasses(length) })
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            OrBetaBadge()
+            OrSecondaryButton(text = "Games", onClick = onOpenGames)
+        }
+    }
+}
+
+private val ThumbnailHeight = 190.dp
+
+/** The last class with others listed under it, its buttons beside the picture. */
+private val CompactHeight = 148.dp
+private val RecentRowHeight = 62.dp
+private val RecentRowInset = 7.dp
+
+/** Two notices above leave the tile less than this, and the creator's line would be cut in half. */
+private val CreatorFitsFrom = 110.dp
+private val BrowseLengths = listOf(LengthFilter.About20, LengthFilter.About30, LengthFilter.About45, LengthFilter.About60)
 
 private val previewRider = Profile(
     id = 1,
@@ -197,11 +379,22 @@ private val previewRider = Profile(
 @BikePreview
 @Composable
 private fun HomeScreenPreview() {
+    val best = ClassTake("Dec 9", "268 kJ", isBest = true)
     OpenRideTheme {
         HomeScreen(
-            uiState = HomeUiState(profile = previewRider, goal = RideGoal.Duration(30 * 60)),
+            uiState = HomeUiState(
+                profile = previewRider,
+                goal = RideGoal.Duration(30 * 60),
+                rides = HomeRides(
+                    weekLabel = "This week: 2 rides · 62 min · 541 kJ",
+                    rideAgain = RideAgain(previewVideos.first(), ClassTakes(listOf(best), best)),
+                ),
+            ),
             onStartRide = {},
             onSetGoal = {},
+            onRideAgain = {},
+            onOpenClass = {},
+            onBrowseClasses = {},
             onOpenGames = {},
         )
     }

@@ -39,19 +39,26 @@ object ProfileTabLabels {
     /** The heart-rate row's value. */
     fun heartRateStrap(paired: Boolean): String = if (paired) "Paired" else "Not paired"
 
+    /** The Reset PRs row's value: what the rider keeps, or that there's nothing to reset. */
+    fun resetPrs(hasPrs: Boolean): String = if (hasPrs) "Start fresh. Your rides stay" else "No PRs right now. Your next ride sets them"
+
     /** The Auto-pause row's value: what happens when the rider stops pedaling. */
     fun autoPause(on: Boolean): String =
         if (on) "On. Stop pedaling and the ride pauses" else "Off. The ride and class keep going"
 
-    /** The Hide class captions row's value. */
-    fun classCaptions(hidden: Boolean): String =
-        if (hidden) "On. Classes start without captions" else "Off. YouTube decides"
-
-    /** The Set music app row's value: the chosen app, or that none is yet. */
+    /** The Music app row's value: the chosen app, or that none is yet. */
     fun musicApp(label: String?): String = label ?: "Not chosen yet"
+
+    /** The Advanced row's value: what's in there, or the loaded route. */
+    fun advancedSummary(totalDistanceMeters: Double?, units: UnitSystem = UnitSystem.Imperial): String =
+        if (totalDistanceMeters == null) "Routes, backup, privacy"
+        else "Route loaded · %.1f %s".format(units.distanceFromMeters(totalDistanceMeters), units.distanceUnit)
 
     /** The Import row's value before anything is imported. */
     const val IMPORT_HINT = "From a workout-history CSV"
+
+    /** The Restore row's value when the tablet has no app to pick a file with, as on the Bike+. */
+    const val NO_FILE_BROWSER = "No file browser on this tablet"
 
     /** The Import row's value when the picked file isn't the export. */
     const val IMPORT_FAILED = "That isn't a Peloton workout-history CSV"

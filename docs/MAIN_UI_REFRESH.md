@@ -51,7 +51,7 @@ owns full-screen flows; `Main` hosts the tabbed section with an inner `NavHost` 
 | 6 | **Creator page** | `ui/creator/*` | LATEST shelf plus one shelf per playlist; back |
 | 7 | **Games** tab | `ui/games/GamesLauncherScreen.kt` | One "Enter Games" launcher (from games-hub); "saving your last games ride" notice. The hub itself is Godot and out of scope |
 | 8 | **History** tab | `ui/history/*` | Lifetime stats band, records band, month calendar with ride dots, ride list (game badge for game rides), Export CSV of all rides, tap → Ride summary |
-| 9 | **Profile** tab (settings) | `ui/profile/ProfileTabScreen.kt`, `SettingsShortcuts.kt` | Avatar, name, weight, FTP; Edit profile; Switch rider (confirm); Wi-Fi and device settings; HR strap; App updates; Content sources; GPX route load/change/clear; Back up / Restore (confirm, then back to rider select); auto-backup path note |
+| 9 | **Profile** tab (settings) | `ui/profile/ProfileTabScreen.kt`, `AdvancedSettingsScreen.kt`, `SettingsShortcuts.kt` | Edit profile; HR strap; units; auto-pause; Content sources; captions; music app and controls; Android settings; About & support. **Advanced**: GPX route load/change/clear; other-apps display; Peloton import; webhook; Back up / Restore (confirm, then back to rider select); home launcher; usage metrics |
 | 10 | **HR strap pairing** | `ui/profile/HrPairingScreen.kt`, `HrPairingViewModel` | BLE permission flow, scan list, pick, forget, open settings |
 | 11 | **App updates** | `ui/update/*` | Check → Download → Install, each an explicit tap |
 | 12 | **Content sources** | `ui/sources/*` | Look up a creator or playlist, classify Workout / Scenic, hide built-ins |
@@ -137,10 +137,13 @@ just enough to stay at 4.5 : 1 both ways; lime (`DefaultAccent`) before a rider 
 **Screens.**
 - *Rider select*: wordmark top-left, avatars centred in a row (they already work well), an
   `OrSecondaryButton` "Add rider".
-- *Home*: two columns. Left, the Just Ride tile: a full-width **Start ride** and the goal. Right,
-  the Games BETA tile. The tiles take the height left after any notice.
-- *Profile → Settings*: grouped `OrSettingsRow` lists (Rider, Ride, Classes, Device, Backup) in
-  three columns on one page; Edit profile is the Rider group's row.
+- *Home*: this week so far, then two columns. Left, the last class to ride again, with the result
+  to beat. Right, the Just Ride tile: a full-width **Start ride** and the time goals. Under them,
+  classes by length and Games (BETA). The tiles take the height left after any notice.
+- *Class page*: a picked class before it starts, with its length and the rider's results on it.
+  Nothing records until **Start class**.
+- *Profile → Settings*: grouped `OrSettingsRow` lists in two columns on one page (Your profile, Ride
+  preferences, Classes, Music), with what a rider sets once on a second page, **Advanced**.
 - *History, Classes, Creator, Sources, Summary, Updates, HR*: same structure, re-skinned with the
   components and the bike type scale.
 - *Ride summary*: one screen (header with Export and Done; graph left; games and FTP right).
@@ -278,9 +281,16 @@ kept for when nothing plays).
 - **Built on Android's media sessions** (`NowPlayingMonitor`), the data the system's own media
   controls use. Reading another app's session needs Notification access; the do-nothing
   `NowPlayingListenerService` exists only so the rider can grant it.
-- **Two settings, in Profile → Music** (rider's ask, 2026-10-27): *Music app*, the app the
-  player opens, picked from icon tiles; and *Now playing*, which opens OpenRide's Notification
-  access switch and says what it reads before Android's own warning ("all notifications") does.
+- **Two settings, in Settings → Music** (rider's ask, 2026-10-27): *Music app*, the app the
+  player opens, picked from icon tiles; and *Show music controls*, which opens OpenRide's
+  Notification access switch and says what it reads before Android's own warning ("all
+  notifications") does.
+- **One button to set it up** (bike walkthrough as a new rider, 2026-12-23): two buttons, *Enable
+  music* and *Music*, gave no hint that both were needed. *Set up music* now picks the app, says
+  what to do on Android's Notification access page, then opens it. A rider who chooses *Just open*
+  isn't asked again; **Settings → Music** has both choices. With no music app installed, the
+  picker opens the tablet's app store (bikes have Aurora Store, not the Play Store). It also says
+  to finish an app's own setup if it isn't listed: Metrolist can't be found until then.
 - **Controls are media-button events**, the way a headset sends them: SiriusXM ignored another
   app's direct play/pause, and Spotify doesn't offer a plain "play".
 - **Where:** a compact card in the top bar of every tab, and a larger panel in Just Ride, left
@@ -292,7 +302,7 @@ kept for when nothing plays).
   place, dimmed, when an app doesn't offer them (Pandora has no previous and limits skips).
   Tapping the song opens the app.
 - **With nothing playing** the button reads "Open Spotify" (the rider's music app) and opens it
-  in one tap; before an app is chosen it asks with the same picker. Just Ride's panel keeps its
+  in one tap; before that it is *Set up music*, or *Choose music app* if only the app is missing. Just Ride's panel keeps its
   size then, so nothing shifts when a song starts. Every app drops its session a while after a
   pause (Spotify at once, SiriusXM in minutes), so this is the usual state before a ride.
 - **No playlist picking in OpenRide.** On the bike (2026-10-27) only SiriusXM let OpenRide browse
