@@ -298,6 +298,8 @@ class ClassesViewModelTest {
 
         assertTrue(started is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(listOf("videoAbc123 Ride", "Chan", 1800), listOf(saved.classTitle, saved.classCreator, saved.classLengthSec))
     }
 
     @Test

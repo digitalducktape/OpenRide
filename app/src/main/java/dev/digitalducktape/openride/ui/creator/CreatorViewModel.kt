@@ -6,6 +6,7 @@ import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.ClassInfo
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
@@ -143,7 +144,9 @@ class CreatorViewModel(
             _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
             return RideEntryResult.Rejected
         }
-        val result = rideSessionManager.requestRide(profileId, video.id, entry = RideEntry.CREATOR, route = routeLoaded())
+        // A playlist's videos carry the playlist's name, so the creator is the page's.
+        val classInfo = ClassInfo(video.title, source?.displayName ?: video.channelName, video.durationSec)
+        val result = rideSessionManager.requestRide(profileId, video.id, classInfo, RideEntry.CREATOR, routeLoaded())
         if (result is RideEntryResult.Started) reportClassStart()
         return result
     }

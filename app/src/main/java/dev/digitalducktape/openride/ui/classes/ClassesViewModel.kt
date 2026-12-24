@@ -10,6 +10,7 @@ import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.ClassInfo
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
@@ -81,10 +82,10 @@ class ClassesViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
-     * When the active profile last rode each class, keyed by video id (v2 "taken" badges).
+     * When the active profile last finished each class, keyed by video id (v2 "taken" badges).
      * Live Room flow, so finishing a video ride badges its card as soon as the rider is
-     * back on this tab. A `rides` row exists only for a finished, saved ride, so this is
-     * exactly the set of *completed* classes the "Hide completed" filter acts on.
+     * back on this tab. A class ended early isn't in it, so this is exactly the set of
+     * *completed* classes the "Hide completed" filter acts on.
      */
     val takenVideos: StateFlow<Map<String, Long>> =
         activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
@@ -187,7 +188,8 @@ class ClassesViewModel(
             _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
             return RideEntryResult.Rejected
         }
-        val result = rideSessionManager.requestRide(profileId, video.id, entry = RideEntry.CLASSES, route = routeLoaded())
+        val classInfo = ClassInfo(video.title, video.channelName, video.durationSec)
+        val result = rideSessionManager.requestRide(profileId, video.id, classInfo, RideEntry.CLASSES, routeLoaded())
         if (result is RideEntryResult.Started) reportClassStart(video)
         return result
     }

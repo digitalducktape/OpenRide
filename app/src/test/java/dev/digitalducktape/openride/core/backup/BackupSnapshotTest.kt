@@ -132,4 +132,15 @@ class BackupSnapshotTest {
         assertEquals(null, parsed.profiles.single().toEntity().maxHeartRateBpm)
         assertEquals(null, parsed.rides.single().toEntity().maxHeartRateBpm)
     }
+
+    @Test
+    fun `a ride's class details round-trip`() {
+        val ride = Ride(
+            id = 4, profileId = 9, startEpochMs = 0, durationSec = 1800, avgCadence = 85, maxCadence = 100, avgPower = 150,
+            maxPower = 300, avgResistance = 45, outputKj = 270.0, calories = 260, videoId = "classA",
+            classTitle = "30 min Climb", classCreator = "Sam Rider", classLengthSec = 1812, classFinished = false,
+            classOutputKj = 268.5,
+        )
+        assertEquals(ride, ride.toBackup().toEntity())
+    }
 }

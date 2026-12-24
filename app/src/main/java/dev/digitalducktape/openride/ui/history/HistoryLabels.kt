@@ -22,6 +22,11 @@ object HistoryLabels {
         OrStatValue("Longest", TimeFormat.elapsed(stats.longestRideSec ?: 0)),
     )
 
+    /** "30 min" to its best in kJ, for each length the rider has finished a class of; may be empty. */
+    fun classRecords(stats: HistoryStats): List<OrStatValue> = stats.bestClassKj.map { (length, kj) ->
+        OrStatValue(length.label.removePrefix("About "), "%.0f".format(kj))
+    }
+
     const val EMPTY_MESSAGE = "No rides yet. Finish a ride to see it here"
 }
 
