@@ -22,6 +22,7 @@ fun OrConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = true,
+    dismissText: String = "Cancel",
     /** A second way to say yes, between Cancel and the main one; `null` for the usual two buttons. */
     alternativeText: String? = null,
     onAlternative: () -> Unit = {},
@@ -34,7 +35,7 @@ fun OrConfirmDialog(
         text = { Text(text = text, style = OrType.Body, color = OrColors.OnSurfaceMuted) },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-                OrSecondaryButton(text = "Cancel", onClick = onDismiss)
+                OrSecondaryButton(text = dismissText, onClick = onDismiss)
                 alternativeText?.let { OrSecondaryButton(text = it, onClick = onAlternative) }
                 if (destructive) {
                     OrDangerButton(text = confirmText, onClick = onConfirm)
