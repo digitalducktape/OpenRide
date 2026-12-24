@@ -124,6 +124,7 @@ fun RideSummaryRoute(
             val show = rememberCelebration(play = viewModel.celebrate, it)
             Fireworks(it, show, centerY = 0.5f, modifier = Modifier.fillMaxSize())
             HappyCrown(show, modifier = Modifier.align(Alignment.Center), leaves = true)
+            it.banner(classLengthLabel(ride))?.let { message -> BannerPlane(message, show, Modifier.padding(top = 140.dp)) }
         }
     }
 

@@ -23,6 +23,7 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.music.MusicApp
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.InMemoryAutoPauseSettings
+import dev.digitalducktape.openride.core.ride.InMemoryJouleSettings
 import dev.digitalducktape.openride.core.route.RouteHolder
 import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.telemetry.InMemoryTelemetryConsentStore
@@ -77,6 +78,7 @@ class SettingsFitsTest {
                     rideOverlaySettings = InMemoryRideOverlaySettings(),
                     unitsSettings = units,
                     autoPauseSettings = InMemoryAutoPauseSettings(),
+                    jouleSettings = InMemoryJouleSettings(),
                     classCaptionsSettings = InMemoryClassCaptionsSettings(),
                     onEditProfile = {}, onRestoreComplete = {}, onManageHeartRateStrap = {}, onResetPrs = {}, onShowAbout = {},
                     onShowTelemetryInfo = {}, onManageContentSources = {},
@@ -137,6 +139,7 @@ class SettingsFitsTest {
                     rideOverlaySettings = InMemoryRideOverlaySettings(),
                     unitsSettings = units,
                     autoPauseSettings = autoPause,
+                    jouleSettings = InMemoryJouleSettings(),
                     classCaptionsSettings = captions,
                     onEditProfile = {}, onRestoreComplete = {}, onManageHeartRateStrap = {}, onResetPrs = {}, onShowAbout = {},
                     onShowTelemetryInfo = {}, onManageContentSources = {},

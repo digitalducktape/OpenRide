@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.core.ride
 
+import dev.digitalducktape.openride.ui.ride.banner
 import dev.digitalducktape.openride.ui.ride.detail
 import dev.digitalducktape.openride.ui.ride.headline
 import org.junit.Assert.assertEquals
@@ -19,10 +20,12 @@ class NewRecordTest {
     }
 
     @Test
-    fun `a Just Ride is called what it is`() {
+    fun `a Just Ride is called what it is, and only the best of a length gets the plane`() {
         val both = NewRecord(160.0, overClass = 10.0, overLength = 4.0)
         assertEquals("+10 kJ on Just Ride · +4 kJ on any 30 min ride", both.detail("30 min", justRide = true))
         assertEquals("10 kJ more than your best 25 min Just Ride", both.copy(overLength = null).detail("25 min", justRide = true))
+        assertEquals("YOUR BEST 30 MIN RIDE EVER!", both.banner("30 min"))
+        assertNull(both.copy(overLength = null).banner("30 min"))
     }
 
     @Test
@@ -53,5 +56,11 @@ class NewRecordTest {
         assertEquals("Your new best on this class", back(old = 190.0, oldLength = 270.0, lengthBest = 200.0)!!.detail("30 min"))
         assertEquals("Your new best on this class · +10 kJ on any 30 min ride", back(old = 190.0, oldLength = 270.0, lengthBest = 140.0)!!.detail("30 min"))
         assertNull("a class and length they never rode", back(old = null, oldLength = null))
+    }
+
+    @Test
+    fun `the plane only says ever when it is`() {
+        assertEquals("YOUR NEW 30 MIN RECORD!", NewRecord.of(150.0, null, null, null, 270.0)!!.banner("30 min"))
+        assertEquals("YOUR BEST 30 MIN RIDE EVER!", NewRecord.of(280.0, null, 150.0, null, 270.0)!!.banner("30 min"))
     }
 }

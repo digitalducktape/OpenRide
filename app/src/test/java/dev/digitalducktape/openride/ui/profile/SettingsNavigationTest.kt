@@ -39,6 +39,7 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.music.MusicApp
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.InMemoryAutoPauseSettings
+import dev.digitalducktape.openride.core.ride.InMemoryJouleSettings
 import dev.digitalducktape.openride.core.route.RouteHolder
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.Consent
@@ -121,6 +122,7 @@ class SettingsNavigationTest {
                 rideOverlaySettings = overlay,
                 unitsSettings = units,
                 autoPauseSettings = pause,
+                jouleSettings = InMemoryJouleSettings(),
                 classCaptionsSettings = captions,
                 onEditProfile = { callbacks += "profile" },
                 onRestoreComplete = {},

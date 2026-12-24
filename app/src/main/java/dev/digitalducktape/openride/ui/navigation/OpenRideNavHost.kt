@@ -277,6 +277,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 viewModel = viewModel,
                 raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
                 onRaceHiddenChange = appContainer.raceSettings::set,
+                joule = appContainer.jouleSettings,
                 onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {
@@ -313,6 +314,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 hideCaptions = appContainer.classCaptionsSettings.hidden.collectAsState().value,
                 raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
                 onRaceHiddenChange = appContainer.raceSettings::set,
+                joule = appContainer.jouleSettings,
                 onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
                 onRideEnded = { rideId ->
                     navController.navigate(Destinations.rideSummary(rideId)) {

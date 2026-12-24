@@ -108,6 +108,8 @@ import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.MockBikeDataSource
 import java.io.File
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.JouleSettings
+import dev.digitalducktape.openride.core.ride.SharedPrefsJouleSettings
 import dev.digitalducktape.openride.core.sensor.offlineFor
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -331,6 +333,9 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Whether YouTube classes start with captions hidden: on unless the rider turns it off (then YouTube decides). */
     val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }
+
+    /** Whether Joule comes along on Just Rides: on unless the rider turns it off. */
+    val jouleSettings: JouleSettings by lazy { SharedPrefsJouleSettings(applicationContext) }
 
     /** Whether the rider has put the race in the class player away. */
     val raceSettings: RaceSettings by lazy { SharedPrefsRaceSettings(applicationContext) }

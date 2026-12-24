@@ -29,6 +29,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -256,5 +257,20 @@ class InRideScreenTest {
         race = race(finished = true)
         compose.onNodeWithText("New personal record!").assertIsDisplayed()
         compose.onNodeWithText("104 kJ · 4 kJ more than your best 25 min Just Ride").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the switch for Joule is on the ride screen`() {
+        var on = true
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    InRideUiState(elapsedSec = 900, sessionState = RideSessionState.Active), onPauseResume = {}, onEndRide = {}, onStayPaused = {},
+                    jouleOn = on, onJouleChange = { on = it }, musicPanel = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Joule keeps you company on Just Rides").performClick()
+        assertFalse(on)
     }
 }

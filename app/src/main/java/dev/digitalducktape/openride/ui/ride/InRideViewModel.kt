@@ -6,14 +6,18 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.Best
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassRace
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
+import dev.digitalducktape.openride.core.ride.JouleCheers
+import dev.digitalducktape.openride.core.ride.JouleNews
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 
 /**
@@ -180,6 +185,22 @@ class InRideViewModel(
             },
         )
     }
+
+    /** This Just Ride as Joule follows it, second by second. */
+    val jouleNews: Flow<JouleNews> = flow {
+        val joule = JouleCheers(rideSessionManager.goal.value, timedGoalSec?.let { bests(it, "Just Ride") }.orEmpty())
+        emitAll(combine(rideSessionManager.elapsedSec, rideSessionManager.liveAggregates) { sec, live -> joule.tick(sec, live.outputKj) })
+    }
+
+    /** A class [lengthSec] long, as he follows it: only for the rider's records, as an instructor is talking. */
+    fun classJouleNews(lengthSec: Int): Flow<JouleNews> = flow {
+        val joule = JouleCheers(RideGoal.Duration(lengthSec), bests(lengthSec, "Class"), routine = false)
+        emitAll(rideSessionManager.liveAggregates.mapNotNull { live -> live.classSec?.let { joule.tick(it, live.classOutputKj) } })
+    }
+
+    private suspend fun bests(lengthSec: Int, own: String): List<Best> =
+        rideSessionManager.raceRivals(lengthSec, LengthFilter.of(lengthSec)::matches)
+            .map { (racer, pace) -> Best(pace.finalKj, if (racer == Racer.THIS_CLASS) own else LengthFilter.of(lengthSec).shortLabel) }
 
     /** Whether the rider has turned the pedals in the last few recorded seconds. */
     fun pedaledRecently(): Boolean =

@@ -34,6 +34,7 @@ import dev.digitalducktape.openride.core.content.ClassCaptionsSettings
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.music.MusicApp
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
+import dev.digitalducktape.openride.core.ride.JouleSettings
 import dev.digitalducktape.openride.core.route.RouteHolder
 import dev.digitalducktape.openride.core.telemetry.Consent
 import dev.digitalducktape.openride.core.units.UnitSystem
@@ -83,6 +84,8 @@ fun ProfileTabScreen(
     unitsSettings: UnitsSettings,
     /** Whether rides auto-pause when the rider stops pedaling (on by default). */
     autoPauseSettings: AutoPauseSettings,
+    /** Whether Joule comes along on Just Rides (on by default). */
+    jouleSettings: JouleSettings,
     /** Whether YouTube classes start with captions hidden (on by default). */
     classCaptionsSettings: ClassCaptionsSettings,
     onEditProfile: () -> Unit,
@@ -176,6 +179,7 @@ fun ProfileTabScreen(
 
     val units by unitsSettings.system.collectAsState()
     val autoPause by autoPauseSettings.enabled.collectAsState()
+    val joule by jouleSettings.enabled.collectAsState()
     val captionsHidden by classCaptionsSettings.hidden.collectAsState()
     var showOverlayInfo by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(SettingsPage.Main) }
@@ -252,6 +256,7 @@ fun ProfileTabScreen(
             activeProfile = activeProfile,
             units = units,
             autoPause = autoPause,
+            joule = joule,
             captionsHidden = captionsHidden,
             musicApp = musicApp,
             musicControlsOn = musicControlsOn,
@@ -261,6 +266,7 @@ fun ProfileTabScreen(
             onResetPrs = onResetPrs,
             onUnitsChanged = unitsSettings::set,
             onAutoPauseChanged = autoPauseSettings::set,
+            onJouleChanged = jouleSettings::set,
             onManageContentSources = onManageContentSources,
             onCaptionsChanged = classCaptionsSettings::set,
             onPickMusicApp = { pickingMusicApp = true },
@@ -339,6 +345,7 @@ private fun EverydaySettings(
     activeProfile: Profile?,
     units: UnitSystem,
     autoPause: Boolean,
+    joule: Boolean,
     captionsHidden: Boolean,
     musicApp: MusicApp?,
     musicControlsOn: Boolean,
@@ -348,6 +355,7 @@ private fun EverydaySettings(
     onResetPrs: (() -> Unit)?,
     onUnitsChanged: (UnitSystem) -> Unit,
     onAutoPauseChanged: (Boolean) -> Unit,
+    onJouleChanged: (Boolean) -> Unit,
     onManageContentSources: () -> Unit,
     onCaptionsChanged: (Boolean) -> Unit,
     onPickMusicApp: () -> Unit,
@@ -390,6 +398,41 @@ private fun EverydaySettings(
                     OrSettingsDivider()
                     OrSettingsRow(title = "Reset PRs", value = ProfileTabLabels.resetPrs(onResetPrs != null), onClick = onResetPrs)
                 }
+                OrSettingsGroup(title = "Music") {
+                    OrSettingsRow(
+                        title = "Music app",
+                        value = ProfileTabLabels.musicApp(musicApp?.label),
+                        onClick = onPickMusicApp,
+                    )
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Show music controls", value = "See and skip songs while you ride") {
+                        OrSwitch(
+                            checked = musicControlsOn,
+                            onCheckedChange = onMusicControlsChanged,
+                            contentDescription = "Show music controls",
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            ) {
+                OrSettingsGroup(title = "Classes") {
+                    OrSettingsRow(
+                        title = "Content sources",
+                        value = "Creators and playlists",
+                        onClick = onManageContentSources,
+                    )
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Hide captions at start") {
+                        OrSwitch(
+                            checked = captionsHidden,
+                            onCheckedChange = onCaptionsChanged,
+                            contentDescription = "Start classes with captions hidden",
+                        )
+                    }
+                }
                 OrSettingsGroup(title = "Ride preferences") {
                     OrSettingsRow(title = "Units", value = ProfileTabLabels.units(units)) {
                         Row(
@@ -416,39 +459,12 @@ private fun EverydaySettings(
                             contentDescription = "Auto-pause when you stop pedaling",
                         )
                     }
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
-            ) {
-                OrSettingsGroup(title = "Classes") {
-                    OrSettingsRow(
-                        title = "Content sources",
-                        value = "Creators and playlists",
-                        onClick = onManageContentSources,
-                    )
                     OrSettingsDivider()
-                    OrSettingsRow(title = "Hide captions at start") {
+                    OrSettingsRow(title = "Joule", value = "Keeps you company on Just Rides") {
                         OrSwitch(
-                            checked = captionsHidden,
-                            onCheckedChange = onCaptionsChanged,
-                            contentDescription = "Start classes with captions hidden",
-                        )
-                    }
-                }
-                OrSettingsGroup(title = "Music") {
-                    OrSettingsRow(
-                        title = "Music app",
-                        value = ProfileTabLabels.musicApp(musicApp?.label),
-                        onClick = onPickMusicApp,
-                    )
-                    OrSettingsDivider()
-                    OrSettingsRow(title = "Show music controls", value = "See and skip songs while you ride") {
-                        OrSwitch(
-                            checked = musicControlsOn,
-                            onCheckedChange = onMusicControlsChanged,
-                            contentDescription = "Show music controls",
+                            checked = joule,
+                            onCheckedChange = onJouleChanged,
+                            contentDescription = "Joule keeps you company on Just Rides",
                         )
                     }
                 }

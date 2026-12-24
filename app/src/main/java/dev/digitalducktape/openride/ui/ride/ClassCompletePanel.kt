@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.NewRecord
@@ -46,9 +47,13 @@ internal fun ClassCompletePanel(
     val choosing = stage == ClassStage.COMPLETE
     Box(modifier.background(OrColors.Background)) {
         val show = rememberCelebration(celebrate, record)
-        if (choosing && record != null) Fireworks(record, show, centerY = 0.3f, modifier = Modifier.fillMaxSize())
+        if (choosing && record != null) {
+            Fireworks(record, show, centerY = 0.365f, modifier = Modifier.fillMaxSize())
+            record.banner(lengthLabel)?.let { BannerPlane(it, show) }
+        }
         Column(
-            modifier = Modifier.fillMaxSize().padding(OrSpacing.xl),
+            // A record sits lower, to leave the sky to the plane.
+            modifier = Modifier.fillMaxSize().padding(OrSpacing.xl).padding(top = if (choosing && record != null) 80.dp else 0.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
