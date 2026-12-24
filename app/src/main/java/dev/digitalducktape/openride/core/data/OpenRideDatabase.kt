@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 11,
+    version = 13,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -182,5 +182,23 @@ val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
         db.execSQL("ALTER TABLE rides ADD COLUMN classLengthSec INTEGER")
         db.execSQL("ALTER TABLE rides ADD COLUMN classFinished INTEGER")
         db.execSQL("ALTER TABLE rides ADD COLUMN classOutputKj REAL")
+    }
+}
+
+/**
+ * Each second of a class ride remembers its place in the class, so a later take can be compared at
+ * the same point. Nullable with no backfill: a ride from before this can't be raced.
+ */
+val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE ride_samples ADD COLUMN classSec INTEGER")
+    }
+}
+
+/** A ride remembers its goal, so it can be ridden again. Nullable with no backfill: older goals are gone. */
+val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN goalSec INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN goalKj REAL")
     }
 }

@@ -3,20 +3,29 @@ package dev.digitalducktape.openride.ui.ride
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.designsystem.BikeWindow
+import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
 import kotlin.math.sin
@@ -95,6 +104,52 @@ class InRideSnapshots {
             val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bmp))
             File(dir, "$name.png").apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test
+    fun raceSnapshots() {
+        val dir = System.getProperty("openride.snapshots")
+        assumeTrue(dir != null)
+        fun race(you: Double, justRide: Double, length: Double, finished: Boolean = false) = TimedRace(
+            RaceStandings(
+                order = mapOf(Racer.YOU to you, Racer.THIS_CLASS to justRide, Racer.LENGTH_BEST to length).entries.sortedByDescending { it.value }.map { it.key },
+                kj = mapOf(Racer.LENGTH_BEST to length, Racer.THIS_CLASS to justRide, Racer.YOU to you),
+                finalKj = if (finished) mapOf(Racer.LENGTH_BEST to length, Racer.THIS_CLASS to justRide) else mapOf(Racer.LENGTH_BEST to 312.0, Racer.THIS_CLASS to 298.0),
+                gaining = !finished,
+            ),
+            timedSec = 1_800, finished = finished,
+        )
+        var music by mutableStateOf(false)
+        var race by mutableStateOf(race(103.0, 101.0, 107.0))
+        var celebrate by mutableStateOf(false)
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    if (race.finished) ride().copy(elapsedSec = 1_803) else ride(),
+                    onPauseResume = {}, onEndRide = {}, onStayPaused = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
+                    race = race, celebrate = celebrate,
+                    musicPanel = { if (music) Box(Modifier.width(392.dp).height(160.dp).background(OrColors.Surface, OrShapes.Medium)) },
+                )
+            }
+        }
+        fun save(name: String) {
+            val root = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bmp))
+            File(dir, "$name.png").apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        compose.waitForIdle()
+        save("just-ride-race")
+        music = true
+        compose.waitForIdle()
+        save("just-ride-race-music")
+        compose.mainClock.autoAdvance = false
+        celebrate = true
+        race = race(320.0, 298.0, 312.0, finished = true)
+        listOf(1_900L, 700L, 3_600L, 9_000L).forEachIndexed { i, ms ->
+            compose.mainClock.advanceTimeBy(ms)
+            save("just-ride-record-$i")
         }
     }
 }

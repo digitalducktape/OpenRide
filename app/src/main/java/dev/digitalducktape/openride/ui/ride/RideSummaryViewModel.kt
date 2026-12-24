@@ -7,11 +7,14 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FtpEstimator
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.course
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
 import dev.digitalducktape.openride.core.telemetry.ExportFormat
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -20,9 +23,11 @@ import dev.digitalducktape.openride.core.telemetry.RideExport
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.games.session.GameLabels
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Post-ride summary (PRD P0-5), reused unmodified as history's detail view (T8): loads a
@@ -73,8 +78,23 @@ class RideSummaryViewModel(
     val hrZoneSummary: StateFlow<HeartRateZoneSummary?> = _hrZoneSummary.asStateFlow()
 
     private val _earlierTakes = MutableStateFlow<List<Ride>>(emptyList())
-    /** The rider's finished takes of this ride's class before it, newest first. */
+    /** The rider's finished takes of this ride's class before it, or their Just Rides of the same time. */
     val earlierTakes: StateFlow<List<Ride>> = _earlierTakes.asStateFlow()
+
+    private val _record = MutableStateFlow<NewRecord?>(null)
+    /** What this ride's class beat, of the rider's rides before it; `null` if nothing. */
+    val record: StateFlow<NewRecord?> = _record.asStateFlow()
+
+    /**
+     * Whether the rider has yet to be congratulated: the ride has just ended, and without the class
+     * complete screen, or for a Just Ride its own, which celebrate by themselves.
+     */
+    val celebrate: Boolean
+        get() {
+            val finished = (rideSessionManager.state.value as? RideSessionState.Finished)?.ride?.takeIf { it.id == rideId }
+            val videoId = (finished ?: return false).videoId ?: return !rideSessionManager.recordCelebrated
+            return rideSessionManager.classPlayback.bookmark(videoId).stage == ClassStage.PLAYING
+        }
 
     suspend fun load() {
         val loadedRide = rideRepository.getRide(rideId)
@@ -87,7 +107,19 @@ class RideSummaryViewModel(
         _currentFtp.value = ftp
         _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
-        _earlierTakes.value = loadedRide?.let { rideRepository.getEarlierTakes(it) }.orEmpty()
+        val earlier = loadedRide?.let { ride ->
+            rideRepository.observeHistory(ride.profileId).first().filter { it.classFinished == true && it.startEpochMs < ride.startEpochMs }
+        }.orEmpty()
+        _earlierTakes.value = loadedRide?.course?.let { course -> earlier.filter { it.course == course } }.orEmpty()
+        _record.value = loadedRide?.let { recordOf(it, _earlierTakes.value, earlier) }
+    }
+
+    private fun recordOf(ride: Ride, takes: List<Ride>, earlier: List<Ride>): NewRecord? {
+        val kj = ride.classOutputKj?.takeIf { it > 0 && ride.classFinished == true } ?: return null
+        val length = ride.classLengthSec?.let(LengthFilter::of)
+        val sameLength = earlier.filter { length != null && it.classLengthSec?.let(length::matches) == true }
+        fun List<Ride>.best() = mapNotNull { it.classOutputKj }.filter { it > 0 }.maxOrNull()
+        return NewRecord.of(kj, classBest = takes.best(), lengthBest = if (length == null) null else (sameLength + takes).best())
     }
 
     /**

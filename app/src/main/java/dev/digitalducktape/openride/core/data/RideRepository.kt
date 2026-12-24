@@ -45,9 +45,9 @@ class RideRepository(
 
     suspend fun getRide(rideId: Long): Ride? = rideDao.getById(rideId)
 
-    /** The rider's finished takes of [ride]'s class before it, newest first; empty without a class. */
-    suspend fun getEarlierTakes(ride: Ride): List<Ride> =
-        ride.videoId?.let { rideDao.getFinishedTakes(ride.profileId, it, ride.startEpochMs) }.orEmpty()
+    /** This profile's rides that finished [videoId] before [beforeEpochMs], newest first. */
+    suspend fun getFinishedTakes(profileId: Long, videoId: String, beforeEpochMs: Long = Long.MAX_VALUE): List<Ride> =
+        rideDao.getFinishedTakes(profileId, videoId, beforeEpochMs)
 
     suspend fun getSamples(rideId: Long): List<RideSample> = rideDao.getSamples(rideId)
 

@@ -263,6 +263,8 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         launchSingleTop = true
                     }
                 },
+                raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
+                onRaceHiddenChange = appContainer.raceSettings::set,
             )
         }
 
@@ -297,6 +299,8 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                     }
                 },
                 onMinimize = { navController.popBackStack(Destinations.Main, inclusive = false) },
+                raceHidden = appContainer.raceSettings.hidden.collectAsState().value,
+                onRaceHiddenChange = appContainer.raceSettings::set,
             )
         }
 

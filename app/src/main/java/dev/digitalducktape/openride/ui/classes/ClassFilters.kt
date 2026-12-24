@@ -36,7 +36,14 @@ enum class LengthFilter(val label: String, val minSec: Int, val maxSec: Int?) {
     About45("About 45 min", 37 * 60 + 30, 52 * 60 + 30),
     About60("About 60+ min", 52 * 60 + 30, null);
 
+    /** The length on its own: "30 min". */
+    val shortLabel: String get() = label.removePrefix("About ")
+
     fun matches(durationSec: Int): Boolean = durationSec >= minSec && (maxSec == null || durationSec < maxSec)
+
+    companion object {
+        fun of(durationSec: Int): LengthFilter = entries.first { it != Any && it.matches(durationSec) }
+    }
 }
 
 /**

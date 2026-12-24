@@ -10,7 +10,9 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
@@ -24,6 +26,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -400,5 +403,78 @@ class RideSummaryViewModelTest {
         viewModel.load()
 
         assertEquals(listOf(first), viewModel.earlierTakes.value.map { it.id })
+    }
+
+    @Test
+    fun `a record counts against the class and every other of its length`() = runTest {
+        suspend fun ride(at: Long, video: String, kj: Double, finished: Boolean = true, lengthSec: Int? = 1_800) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = kj, calories = null, videoId = video, classFinished = finished,
+                classOutputKj = kj, classLengthSec = lengthSec,
+            ),
+            emptyList(),
+        )
+        suspend fun recordOf(id: Long) = RideSummaryViewModel(
+            rideRepository, profileRepository, RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }, id,
+        ).apply { load() }.also { assertFalse("not just ridden", it.celebrate) }.record.value
+
+        assertNull("the first of its length has nothing to beat", recordOf(ride(1_000, "a", 200.0)))
+        ride(2_000, "long", 900.0, lengthSec = 3_600)
+        ride(3_000, "a", 900.0, finished = false)
+        assertEquals(NewRecord(210.0, overClass = null, overLength = 10.0), recordOf(ride(4_000, "b", 210.0)))
+        assertEquals(NewRecord(205.0, overClass = 5.0, overLength = null), recordOf(ride(5_000, "a", 205.0)))
+        assertEquals(NewRecord(220.0, overClass = 15.0, overLength = 10.0), recordOf(ride(6_000, "a", 220.0)))
+        assertEquals("length unknown", NewRecord(230.0, overClass = 10.0, overLength = null), recordOf(ride(7_000, "a", 230.0, lengthSec = null)))
+        assertNull(recordOf(ride(8_000, "a", 150.0)))
+        assertNull("cut short", recordOf(ride(9_000, "a", 950.0, finished = false)))
+    }
+
+    @Test
+    fun `the summary celebrates only a class that skipped its own complete screen`() = runTest {
+        suspend fun celebrates(videoEnded: Boolean): Boolean {
+            val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+            manager.start(profileId, videoId = "classA", entry = RideEntry.CLASSES, route = false)
+            advanceTimeBy(2_000)
+            runCurrent()
+            if (videoEnded) manager.classPlayback.setStage("classA", ClassStage.COMPLETE)
+            val ride = requireNotNull(manager.stop(classFinished = true))
+            val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, ride.id)
+            viewModel.load()
+            return viewModel.celebrate
+        }
+        assertTrue(celebrates(videoEnded = false))
+        assertFalse(celebrates(videoEnded = true))
+    }
+
+    @Test
+    fun `a timed Just Ride has records of its own, and celebrates them once`() = runTest {
+        suspend fun ride(at: Long, kj: Double, minutes: Int = 30, video: String? = null) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = minutes * 60, avgCadence = 80, maxCadence = 90, avgPower = 150, maxPower = 200,
+                avgResistance = 40, outputKj = kj, calories = null, videoId = video, classFinished = true, classOutputKj = kj,
+                classLengthSec = (minutes * 60).takeIf { minutes == 30 }, goalSec = (minutes * 60).takeIf { video == null },
+            ),
+            emptyList(),
+        )
+        suspend fun recordOf(id: Long) = RideSummaryViewModel(
+            rideRepository, profileRepository, RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }, id,
+        ).apply { load() }.record.value
+
+        ride(1_000, 200.0, video = "a")
+        assertNull(recordOf(ride(2_000, 150.0)))
+        assertEquals(NewRecord(160.0, overClass = 10.0, overLength = null), recordOf(ride(3_000, 160.0)))
+        assertEquals(NewRecord(210.0, overClass = 50.0, overLength = 10.0), recordOf(ride(4_000, 210.0)))
+        assertNull("another time", recordOf(ride(5_000, 300.0, minutes = 25)))
+        assertEquals("never the best of a length", NewRecord(310.0, overClass = 10.0, overLength = null), recordOf(ride(6_000, 310.0, minutes = 25)))
+
+        suspend fun celebrates(seen: Boolean): Boolean {
+            val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+            manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+            manager.recordCelebrated = seen
+            return RideSummaryViewModel(rideRepository, profileRepository, manager, requireNotNull(manager.stop()).id).celebrate
+        }
+        assertTrue("the time was up while the rider was in another app", celebrates(seen = false))
+        assertFalse(celebrates(seen = true))
     }
 }

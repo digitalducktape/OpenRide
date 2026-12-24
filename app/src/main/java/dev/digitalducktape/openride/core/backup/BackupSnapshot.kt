@@ -64,6 +64,9 @@ data class RideBackup(
     val classLengthSec: Int? = null,
     val classFinished: Boolean? = null,
     val classOutputKj: Double? = null,
+    /** Added with schema 13; absent from older backups. */
+    val goalSec: Int? = null,
+    val goalKj: Double? = null,
 )
 
 @Serializable
@@ -74,6 +77,8 @@ data class RideSampleBackup(
     val resistance: Int,
     val power: Int,
     val heartRateBpm: Int? = null,
+    /** Added with schema 12; absent from older backups. */
+    val classSec: Int? = null,
 )
 
 // avatarPhotoPath deliberately doesn't round-trip here: the path is install-specific, so
@@ -92,12 +97,12 @@ fun ProfileBackup.toEntity() = Profile(
 
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
-    uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj,
+    uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
-    maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj,
+    maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj,
 )
 
 /** A mini-games segment result (#35). */
@@ -131,8 +136,8 @@ fun GameResultBackup.toEntity() = GameResult(
     planId, planRun,
 )
 
-fun RideSample.toBackup() = RideSampleBackup(rideId, tSec, cadence, resistance, power, heartRateBpm)
-fun RideSampleBackup.toEntity() = RideSample(rideId, tSec, cadence, resistance, power, heartRateBpm)
+fun RideSample.toBackup() = RideSampleBackup(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
+fun RideSampleBackup.toEntity() = RideSample(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
 
 /**
  * A full-database snapshot (PRD P1-8): every profile, ride, per-second sample and game result, plus a

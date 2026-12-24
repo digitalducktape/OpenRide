@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,13 +49,15 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
 class VideoRideLifecycleTest {
-    @get:Rule val database = InMemoryDatabaseRule()
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    // Closed last, or the screen may still be reading from it.
+    @get:Rule(order = 0) val database = InMemoryDatabaseRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val rideTime = TestScope()
     private val bike = FakeBikeDataSource()
     private lateinit var manager: RideSessionManager
     private var screenOpen by mutableStateOf(true)
+    private var raceHidden by mutableStateOf(false)
     private var summaryFor: Long? = null
     private var profileId = 0L
 
@@ -71,7 +74,11 @@ class VideoRideLifecycleTest {
             ActiveProfileHolder(ApplicationProvider.getApplicationContext()),
         )
         compose.setContent {
-            OpenRideTheme { if (screenOpen) VideoRideScreen(viewModel, VIDEO, onRideEnded = { summaryFor = it }) }
+            OpenRideTheme {
+                if (screenOpen) {
+                    VideoRideScreen(viewModel, VIDEO, onRideEnded = { summaryFor = it }, raceHidden = raceHidden, onRaceHiddenChange = { raceHidden = it })
+                }
+            }
         }
     }
 
@@ -196,14 +203,45 @@ class VideoRideLifecycleTest {
         awaitSummary()
     }
 
+    @Test
+    fun `taking a class again races the first take`() {
+        say { onDuration(1_800.0); onPosition(0.0) }
+        pedal()
+        compose.onNodeWithText("CLASS PR").assertDoesNotExist()
+        compose.onNodeWithText("Hide race").assertDoesNotExist()
+        say { onVideoEnded() }
+        compose.onNodeWithText("Finish & save").performClick()
+        awaitSummary()
+
+        leave()
+        manager.reset()
+        startClass()
+        comeBack()
+        compose.onNodeWithText("CLASS PR").assertDoesNotExist() // Not playing yet.
+        say { onDuration(1_800.0); onPosition(0.0) }
+        pedal(watts = 700)
+        compose.waitUntil(5_000) { settle(); compose.onAllNodesWithText("+2 ahead").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("CLASS PR").assertIsDisplayed()
+
+        // The result stays up when the class is over.
+        say { onVideoEnded() }
+        compose.onNodeWithText("Two new personal records!").assertIsDisplayed()
+        compose.onNodeWithText("+2 ahead").assertIsDisplayed()
+
+        compose.onNodeWithText("Hide race").performClick()
+        compose.onNodeWithText("CLASS PR").assertDoesNotExist()
+        compose.onNodeWithText("Show race").performClick()
+        compose.onNodeWithText("CLASS PR").assertIsDisplayed()
+    }
+
     // --- Helpers -------------------------------------------------------------------------------
 
     private fun startClass() {
         manager.start(profileId, videoId = VIDEO, entry = RideEntry.CLASSES, route = false)
     }
 
-    private fun pedal() {
-        bike.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = 150)
+    private fun pedal(watts: Int = 150) {
+        bike.setMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = watts)
         rideTime.advanceTimeBy(3_000)
         rideTime.runCurrent()
         settle()

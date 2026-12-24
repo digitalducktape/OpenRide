@@ -87,21 +87,20 @@ class RideSummaryUiStateTest {
     fun `a class says whose it was, and that it was cut short`() {
         val classRide = ride.copy(classCreator = "Sam Rider", classFinished = true)
         assertEquals("45:12 · 412 kJ · Sam Rider", RideSummaryUiState.subtitle(classRide))
-        assertEquals("45:12 · 412 kJ · Sam Rider · Ended early", RideSummaryUiState.subtitle(classRide.copy(classFinished = false)))
+        assertEquals("45:12 · 412 kJ · Sam Rider · Ended early", RideSummaryUiState.subtitle(classRide.copy(videoId = "a", classFinished = false)))
     }
 
     @Test
-    fun `a finished class is compared with the last take, and with the best`() {
+    fun `a finished class is compared with the rider's best`() {
         fun take(kj: Double?, finished: Boolean? = true) = ride.copy(classFinished = finished, classOutputKj = kj)
         fun compare(now: Ride, vararg earlier: Ride) = RideSummaryUiState.comparison(now, earlier.toList())
 
-        assertEquals("Your best on this class · 12 kJ more than last time", compare(take(230.0), take(218.0), take(225.0)))
-        assertEquals("5 kJ more than last time", compare(take(223.0), take(218.0), take(225.0)))
-        assertEquals("8 kJ less than last time", compare(take(210.0), take(218.0)))
-        assertEquals("Same output as last time", compare(take(218.2), take(217.9)))
+        assertNull("a new record has its own words", compare(take(230.2), take(218.0), take(225.0)))
+        assertEquals("2.0 kJ behind your best", compare(take(223.0), take(218.0), take(225.0)))
+        assertEquals("Level with your best", compare(take(218.04), take(218.0)))
         assertNull("nothing to compare with", compare(take(230.0)))
         assertNull("cut short", compare(take(230.0, finished = false), take(218.0)))
         assertNull("sensors were down", compare(take(0.0), take(218.0)))
-        assertNull("sensors were down last time", compare(take(230.0), take(0.0)))
+        assertNull("sensors were down before", compare(take(230.0), take(0.0)))
     }
 }

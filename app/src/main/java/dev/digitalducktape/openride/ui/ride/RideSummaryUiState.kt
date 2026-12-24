@@ -4,6 +4,7 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
@@ -28,6 +29,8 @@ data class RideSummaryUiState(
     val hrZoneSummary: HeartRateZoneSummary? = HeartRateZones.summarize(samples, ride?.maxHeartRateBpm),
     /** The rider's earlier finished takes of this ride's class, newest first. */
     val earlierTakes: List<Ride> = emptyList(),
+    /** Set when this ride's class beat the rider's best. */
+    val record: NewRecord? = null,
 ) {
     /** The tabs to offer: heart rate only when the ride recorded any. */
     val metrics: List<RideMetric> get() = RideMetric.available(samples)
@@ -52,20 +55,20 @@ data class RideSummaryUiState(
         ).joinToString(" · ")
 
         /**
-         * How a finished class went against the rider's [earlier] takes of it (newest first), or null
-         * when there is nothing to compare. Only the output within the class counts, on both sides.
+         * How far a finished class fell short of the best of the rider's [earlier] takes of it, in the
+         * race's tenths of a kJ, or null when there is nothing to compare or it's a [NewRecord]. Only the
+         * output that counts toward the class does, on both sides.
          */
         fun comparison(ride: Ride, earlier: List<Ride>): String? {
             if (ride.classFinished != true) return null
-            val output = ride.classOutputKj?.roundToInt()?.takeIf { it > 0 } ?: return null
-            val before = earlier.mapNotNull { it.classOutputKj?.roundToInt() }.filter { it > 0 }
-            val change = output - (before.firstOrNull() ?: return null)
-            val sinceLast = when {
-                change > 0 -> "$change kJ more than last time"
-                change < 0 -> "${-change} kJ less than last time"
-                else -> "Same output as last time"
+            val output = ride.classOutputKj?.takeIf { it > 0 } ?: return null
+            val best = earlier.mapNotNull { it.classOutputKj }.filter { it > 0 }.maxOrNull() ?: return null
+            val tenths = ((output - best) * 10).roundToInt()
+            return when {
+                tenths > 0 -> null
+                tenths < 0 -> "%.1f kJ behind your best".format(-tenths / 10.0)
+                else -> "Level with your best"
             }
-            return if (output > before.max()) "Your best on this class · $sinceLast" else sinceLast
         }
 
         /** The headline stats for [metric] as the design system's stat values. */

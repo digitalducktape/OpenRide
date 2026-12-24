@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -225,5 +227,34 @@ class InRideScreenTest {
         compose.onNodeWithText("Reconnecting to bike…").assertIsDisplayed()
         compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
         compose.onNodeWithText("+3.5% grade  •  2.00 mi to go").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a timed Just Ride shows its race, and the record once its time is up`() {
+        fun race(finished: Boolean) = TimedRace(
+            RaceStandings(
+                order = listOf(Racer.YOU, Racer.THIS_CLASS), kj = mapOf(Racer.THIS_CLASS to 100.0, Racer.YOU to 104.0),
+                finalKj = mapOf(Racer.THIS_CLASS to 100.0), lengthCounts = false,
+            ),
+            timedSec = 1_500, finished = finished,
+        )
+        var race by mutableStateOf(race(finished = false))
+        var hidden = false
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    InRideUiState(elapsedSec = 1_499, sessionState = RideSessionState.Active), onPauseResume = {}, onEndRide = {}, onStayPaused = {},
+                    race = race, onRaceHiddenChange = { hidden = it },
+                )
+            }
+        }
+        compose.onNodeWithText("JUST RIDE PR").assertIsDisplayed()
+        compose.onAllNodesWithText("New personal record!").assertCountEquals(0)
+        compose.onNodeWithText("Hide race").performClick()
+        assertTrue(hidden)
+
+        race = race(finished = true)
+        compose.onNodeWithText("New personal record!").assertIsDisplayed()
+        compose.onNodeWithText("104 kJ · 4 kJ more than your best 25 min Just Ride").assertIsDisplayed()
     }
 }

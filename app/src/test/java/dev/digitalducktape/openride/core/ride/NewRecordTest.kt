@@ -1,0 +1,43 @@
+package dev.digitalducktape.openride.core.ride
+
+import dev.digitalducktape.openride.ui.ride.detail
+import dev.digitalducktape.openride.ui.ride.headline
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class NewRecordTest {
+    private fun words(kj: Double, classBest: Double?, lengthBest: Double?) =
+        NewRecord.of(kj, classBest, lengthBest)?.let { "${it.headline} ${it.detail("30 min")}" }
+
+    @Test
+    fun `says which bests were beaten, and by how much`() {
+        assertEquals("New personal record! 4 kJ more than your best on this class", words(160.0, 156.0, 170.0))
+        assertEquals("New personal record! 10 kJ more than your best on any 30 min ride", words(160.0, null, 150.0))
+        assertEquals("Two new personal records! +10 kJ on this class · +4 kJ on any 30 min ride", words(160.0, 150.0, 156.0))
+        assertEquals("New personal record! 0.4 kJ more than your best on this class", words(4.8, 4.4, 9.0))
+    }
+
+    @Test
+    fun `a Just Ride is called what it is`() {
+        val both = NewRecord(160.0, overClass = 10.0, overLength = 4.0)
+        assertEquals("+10 kJ on Just Ride · +4 kJ on any 30 min ride", both.detail("30 min", justRide = true))
+        assertEquals("10 kJ more than your best 25 min Just Ride", both.copy(overLength = null).detail("25 min", justRide = true))
+    }
+
+    @Test
+    fun `level, behind, or with nothing to beat is no record`() {
+        assertNull(words(160.0, 160.0, 170.0))
+        assertNull(words(160.04, 160.0, null))
+        assertNull(words(150.0, 156.0, 170.0))
+        assertNull(words(160.0, null, null))
+    }
+
+    @Test
+    fun `a take that is also the best of its length races once, and beating it is both records`() {
+        val finish = RaceStandings(listOf(Racer.YOU, Racer.THIS_CLASS), mapOf(Racer.YOU to 160.0, Racer.THIS_CLASS to 156.0), mapOf(Racer.THIS_CLASS to 156.0))
+        assertEquals(NewRecord(160.0, overClass = 4.0, overLength = 4.0), finish.record)
+        val both = finish.copy(finalKj = mapOf(Racer.THIS_CLASS to 156.0, Racer.LENGTH_BEST to 163.0))
+        assertEquals(NewRecord(160.0, overClass = 4.0, overLength = null), both.record)
+    }
+}

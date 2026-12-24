@@ -35,6 +35,10 @@ import java.util.UUID
  * @param classFinished whether the rider got to the end of the class; `null` means nobody knows.
  * @param classOutputKj output within the class's length, so that riding on afterwards doesn't make
  *   one take of a class look better than another.
+ *   A Just Ride with a time to ride has the last three as well, for that time; its length only if it is
+ *   one that classes have.
+ * @param goalSec the time the rider set out to ride, and [goalKj] the output: at most one of them.
+ *   Added in schema version 13 ([MIGRATION_12_13]); `null` without a goal, and for rides before then.
  */
 @Entity(
     tableName = "rides",
@@ -69,4 +73,6 @@ data class Ride(
     val classLengthSec: Int? = null,
     val classFinished: Boolean? = null,
     val classOutputKj: Double? = null,
+    val goalSec: Int? = null,
+    val goalKj: Double? = null,
 )

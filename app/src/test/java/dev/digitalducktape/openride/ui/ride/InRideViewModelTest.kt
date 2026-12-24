@@ -7,11 +7,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
+import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -21,6 +23,7 @@ import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -110,6 +113,38 @@ class InRideViewModelTest {
         offline.value = true
         runCurrent()
         assertFalse(values.last().sensorsAvailable)
+    }
+
+    @Test
+    fun `a class races the best of its length, and a pause stops the arrows`() = runTest {
+        rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = 0, durationSec = 1800, avgCadence = 0, maxCadence = 0, avgPower = 0, maxPower = 0,
+                avgResistance = 0, outputKj = 180.0, calories = null, videoId = "other", classLengthSec = 1700, classFinished = true, classOutputKj = 180.0,
+            ),
+            emptyList(),
+        )
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope)
+        val viewModel = InRideViewModel(manager, fakeBikeDataSource, profileRepository, activeProfileHolder)
+        manager.start(profileId, videoId = "class", entry = RideEntry.CLASSES, route = false)
+        manager.classPlayback.setDuration("class", 1800.0)
+        val race = viewModel.race(1800).stateIn(backgroundScope)
+        fun ride(seconds: IntRange, watts: Int) = seconds.forEach { sec ->
+            fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 40, powerWatts = watts)
+            manager.classPlayback.setPosition("class", sec.toDouble())
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+
+        ride(0..29, watts = 50)
+        assertEquals(listOf(Racer.LENGTH_BEST, Racer.YOU), race.value!!.order)
+        assertEquals(3.0, race.value!!.kj.getValue(Racer.LENGTH_BEST), 0.001)
+        ride(30..36, watts = 200)
+        assertTrue(race.value!!.gaining)
+
+        manager.pause()
+        runCurrent()
+        assertFalse(race.value!!.gaining)
     }
 
     @Test
