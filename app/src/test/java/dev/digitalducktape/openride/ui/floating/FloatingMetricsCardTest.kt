@@ -210,7 +210,7 @@ class FloatingMetricsCardTest {
         compose.onNodeWithContentDescription("Card settings").performClick()
         compose.onNodeWithText("Distance").performClick()
         assertEquals(
-            listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance, FloatingMetricId.HeartRate, FloatingMetricId.Distance),
+            listOf(FloatingMetricId.Cadence, FloatingMetricId.Output, FloatingMetricId.Resistance, FloatingMetricId.HeartRate, FloatingMetricId.Distance),
             row,
         )
         compose.onNodeWithText("Cadence").performClick()
