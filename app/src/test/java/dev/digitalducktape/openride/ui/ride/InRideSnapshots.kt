@@ -41,14 +41,15 @@ class InRideSnapshots {
         maxHr: Int? = 185,
         paired: Boolean = true,
         autoPaused: Boolean = false,
+        manualPaused: Boolean = false,
         sensorsOffline: Boolean = false,
     ) = InRideUiState(
         elapsedSec = 615,
-        sessionState = if (autoPaused) RideSessionState.Paused else RideSessionState.Active,
+        sessionState = if (autoPaused || manualPaused) RideSessionState.Paused else RideSessionState.Active,
         autoPaused = autoPaused,
         sensorsOffline = sensorsOffline,
-        metrics = BikeMetrics(cadenceRpm = if (autoPaused) 0 else 84, resistancePercent = 47, powerWatts = watts, speedMph = 19.2),
-        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = maxOf(watts, 195), avgResistance = 44),
+        metrics = BikeMetrics(cadenceRpm = if (autoPaused) 0 else 84, resistancePercent = 47, powerWatts = watts, speedMph = if (autoPaused) 0.0 else 19.2),
+        aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = maxOf(watts, 195), avgResistance = 44, outputKj = 103.32),
         distanceMiles = 3.25,
         goal = RideGoal.Duration(1_800),
         ftp = ftp,
@@ -78,12 +79,13 @@ class InRideSnapshots {
             "just-ride-strap-lost" to ride(bpm = null),
             "just-ride-sprint" to ride(watts = 410, bpm = 184),
             "just-ride-auto-paused" to ride(watts = 0, autoPaused = true),
+            "just-ride-manual-paused" to ride(manualPaused = true),
             "just-ride-sensors-offline" to ride(sensorsOffline = true),
         )
         var state by mutableStateOf(cases.values.first())
         compose.setContent {
             OpenRideTheme {
-                InRideContent(state, onPauseResume = {}, onEndRide = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height))
+                InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height))
             }
         }
         cases.forEach { (name, case) ->

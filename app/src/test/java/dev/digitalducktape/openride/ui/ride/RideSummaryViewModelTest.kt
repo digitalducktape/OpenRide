@@ -153,6 +153,20 @@ class RideSummaryViewModelTest {
         assertEquals(RideSessionState.Idle, manager.state.value)
     }
 
+    @Test
+    fun `dismissing an older summary preserves the pending finished ride`() = runTest {
+        val olderId = savedRide()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val finished = requireNotNull(manager.stop())
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, olderId)
+
+        viewModel.dismiss()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+        viewModel.deleteRide()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+    }
+
     // --- FTP suggestion (T13/#13) ------------------------------------------------------------
 
     private fun longRideOf(power: Int): Ride = Ride(
@@ -193,6 +207,32 @@ class RideSummaryViewModelTest {
         viewModel.load()
 
         assertEquals(190, viewModel.suggestedFtp.value) // 95% of 200W
+    }
+
+    private suspend fun TestScope.summaryAtFtp(ftp: Int?): RideSummaryViewModel {
+        profileRepository.updateProfile(requireNotNull(profileRepository.getProfile(profileId)).copy(ftp = ftp))
+        val samples = (0 until 1200).map { t -> RideSample(rideId = 0L, tSec = t, cadence = 90, resistance = 50, power = 200) }
+        val rideId = rideRepository.saveRide(longRideOf(power = 200), samples) // estimates 190 W
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        return RideSummaryViewModel(rideRepository, profileRepository, manager, rideId).also { it.load() }
+    }
+
+    @Test
+    fun `an estimate that doesn't beat the rider's FTP is not suggested`() = runTest {
+        assertNull(summaryAtFtp(240).suggestedFtp.value)
+        assertNull(summaryAtFtp(190).suggestedFtp.value)
+    }
+
+    @Test
+    fun `a higher estimate is suggested beside the FTP it would replace`() = runTest {
+        val viewModel = summaryAtFtp(180)
+        assertEquals(190, viewModel.suggestedFtp.value)
+        assertEquals(180, viewModel.currentFtp.value)
+
+        viewModel.applySuggestedFtp()
+
+        assertEquals(190, profileRepository.getProfile(profileId)?.ftp)
+        assertEquals(180, viewModel.currentFtp.value) // still says what it went up from
     }
 
     @Test
@@ -340,5 +380,25 @@ class RideSummaryViewModelTest {
         viewModel.tcxContent()
         viewModel.sampleCsvContent()
         assertEquals(listOf(RideExport(ExportFormat.TCX), RideExport(ExportFormat.CSV_RIDE)), telemetry.events)
+    }
+
+    @Test
+    fun `load finds the earlier takes of the ride's class`() = runTest {
+        suspend fun take(at: Long) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = 270.0, calories = null, videoId = "classA", classFinished = true,
+            ),
+            emptyList(),
+        )
+        val first = take(1_000)
+        val second = take(2_000)
+        take(3_000)
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, second)
+        viewModel.load()
+
+        assertEquals(listOf(first), viewModel.earlierTakes.value.map { it.id })
     }
 }

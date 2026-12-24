@@ -11,4 +11,5 @@ data class LiveAggregates(
     val avgPower: Int = 0,
     val maxPower: Int = 0,
     val avgResistance: Int = 0,
+    val outputKj: Double = 0.0,
 )

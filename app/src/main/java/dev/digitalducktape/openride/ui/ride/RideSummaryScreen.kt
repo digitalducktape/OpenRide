@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.Ride
@@ -77,18 +79,28 @@ fun RideSummaryRoute(
     val ride by viewModel.ride.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
     val suggestedFtp by viewModel.suggestedFtp.collectAsStateWithLifecycle()
+    val currentFtp by viewModel.currentFtp.collectAsStateWithLifecycle()
     val ftpApplied by viewModel.ftpApplied.collectAsStateWithLifecycle()
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
     val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
+    val earlierTakes by viewModel.earlierTakes.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
 
+    val dismiss = {
+        viewModel.dismiss()
+        onDismiss()
+    }
+    BackHandler(enabled = !confirmDelete, onBack = dismiss)
+
     LaunchedEffect(Unit) { viewModel.load() }
 
     RideSummaryScreen(
-        uiState = RideSummaryUiState(ride, samples, gameBadge, gameResults, suggestedFtp, ftpApplied, hrZoneSummary),
+        uiState = RideSummaryUiState(
+            ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes,
+        ),
         onExportTcx = {
             val id = ride?.id
             viewModel.tcxContent()?.let { tcx ->
@@ -101,10 +113,7 @@ fun RideSummaryRoute(
         },
         onApplyFtp = { scope.launch { viewModel.applySuggestedFtp() } },
         onDelete = { confirmDelete = true },
-        onDone = {
-            viewModel.dismiss()
-            onDismiss()
-        },
+        onDone = dismiss,
         modifier = modifier,
     )
 
@@ -158,12 +167,21 @@ fun RideSummaryScreen(
         verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = OrSpacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-                    OrLabel(text = "Ride complete", style = OrType.ScreenTitle, color = OrColors.OnBackground)
+                    Text(
+                        text = current.classTitle ?: "Ride complete",
+                        style = OrType.ScreenTitle,
+                        color = OrColors.OnBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     uiState.gameBadge?.let { GameBadge(it) }
                 }
                 OrLabel(text = RideSummaryUiState.subtitle(current), style = OrType.Body, color = OrColors.OnSurfaceMuted)
+                RideSummaryUiState.comparison(current, uiState.earlierTakes)?.let {
+                    OrLabel(text = it, style = OrType.Body, color = OrColors.Accent)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md), verticalAlignment = Alignment.CenterVertically) {
                 // Apart from Done, at the far end of the row, and behind a confirmation.
@@ -217,6 +235,7 @@ fun RideSummaryScreen(
                     uiState.suggestedFtp?.let { ftp ->
                         FtpSuggestionCard(
                             suggestedFtp = ftp,
+                            currentFtp = uiState.currentFtp,
                             applied = uiState.ftpApplied,
                             onApply = onApplyFtp,
                             modifier = Modifier.fillMaxWidth(),
@@ -344,12 +363,13 @@ private fun GameResultsList(rows: List<GameLabels.ResultRow>, modifier: Modifier
 }
 
 /**
- * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3): 95% of the
- * ride's best 20-minute average power, offered as an FTP update for the rider who logged it.
+ * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3) and beats the
+ * rider's FTP: 95% of the ride's best 20-minute average power, offered as an FTP update.
  */
 @Composable
 private fun FtpSuggestionCard(
     suggestedFtp: Int,
+    currentFtp: Int?,
     applied: Boolean,
     onApply: () -> Unit,
     modifier: Modifier = Modifier,
@@ -360,7 +380,7 @@ private fun FtpSuggestionCard(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             OrLabel(text = "Estimated FTP: $suggestedFtp W", style = OrType.Subtitle, color = OrColors.OnBackground)
-            Text(text = "95% of your best 20 minutes", style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+            Text(text = RideSummaryUiState.ftpBasis(currentFtp), style = OrType.Caption, color = OrColors.OnSurfaceMuted)
         }
         if (applied) {
             OrLabel(text = "FTP updated", style = OrType.Button, color = OrColors.Success)
@@ -391,6 +411,7 @@ private fun RideSummaryScreenPreview() {
                     GameLabels.ResultRow("Safe Cracker", "Recovery · Easy · 860", 3, skipped = false),
                 ),
                 suggestedFtp = 214,
+                currentFtp = 200,
             ),
             onExportTcx = {},
             onExportCsv = {},

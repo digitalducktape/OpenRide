@@ -10,6 +10,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceRepository
 import dev.digitalducktape.openride.core.content.ContentSourceType
 import dev.digitalducktape.openride.core.content.FeedFetcher
 import dev.digitalducktape.openride.core.content.ResolvedSource
+import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
 import dev.digitalducktape.openride.core.data.Profile
@@ -17,8 +18,11 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -27,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -234,6 +239,31 @@ class CreatorViewModelTest {
         assertEquals(CreatorUiState.NotFound, viewModel.uiState.value)
     }
 
+    private fun video(id: String, startable: Boolean = true) = Video(
+        id = id, title = id, thumbnailUrl = "", channelName = "Chan", durationSec = 1800, publishedEpochMs = 1L, startable = startable,
+    )
+
+    @Test
+    fun `a class that can't be verified is refused with a notice, unless it is the one being ridden`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        val messages = mutableListOf<String>()
+        backgroundScope.launch { viewModel.messages.collect { messages.add(it) } }
+        runCurrent()
+
+        assertEquals(RideEntryResult.Rejected, viewModel.startRideForVideo(video("feedOnly", startable = false)))
+        runCurrent()
+        assertEquals(RideSessionState.Idle, manager.state.value)
+        assertEquals(1, messages.size)
+
+        viewModel.startRideForVideo(video("classA"))
+        assertTrue(viewModel.startRideForVideo(video("classA", startable = false)) is RideEntryResult.Existing)
+        assertEquals(1, messages.size)
+    }
+
     @Test
     fun `startRideForVideo starts a session for the active profile`() = runTest {
         val profileId = profileRepository.createProfile(
@@ -242,15 +272,51 @@ class CreatorViewModelTest {
         activeProfileHolder.setActiveProfile(profileId)
         val (viewModel, manager) = viewModel(backgroundScope)
 
-        assertTrue(viewModel.startRideForVideo("vidLong00001"))
+        assertTrue(viewModel.startRideForVideo(video("vidLong00001")) is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
     }
 
     @Test
-    fun `startRideForVideo returns false with no active profile`() = runTest {
+    fun `a class from a playlist is saved under the page's creator, not the playlist`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        viewModel.load()
+        viewModel.loadPlaylist("PLtheme000000001")
+        val fromPlaylist = (viewModel.uiState.value as CreatorUiState.Loaded).playlistRows.first().videos.first()
+
+        viewModel.startRideForVideo(fromPlaylist)
+        val saved = requireNotNull(manager.stop())
+
+        assertEquals(fromPlaylist.title, saved.classTitle)
+        assertEquals("Test Cycling Channel", saved.classCreator)
+    }
+
+    @Test
+    fun `startRideForVideo rejects request with no active profile`() = runTest {
         val (viewModel, manager) = viewModel(backgroundScope)
 
-        assertFalse(viewModel.startRideForVideo("vidLong00001"))
+        assertEquals(RideEntryResult.Rejected, viewModel.startRideForVideo(video("vidLong00001")))
         assertEquals(RideSessionState.Idle, manager.state.value)
+    }
+
+    @Test
+    fun `entry returns existing session and rejects different workout`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Started)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Existing)
+        assertTrue(viewModel.startRideForVideo(video("classB")) is RideEntryResult.Conflict)
+        assertEquals("classA", manager.activeSession.value?.videoId)
+        manager.discard(DiscardReason.TOO_SHORT)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Conflict)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(RideEntryResult.Finished(saved.id), viewModel.startRideForVideo(video("classA")))
     }
 }

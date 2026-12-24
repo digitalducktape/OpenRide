@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.history
 
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,6 +20,8 @@ data class HistoryStats(
     val bestOutputKj: Double?,
     val bestAvgPower: Int?,
     val longestRideSec: Int?,
+    /** Best output within a finished class, for each class length that has one, shortest first. */
+    val bestClassKj: Map<LengthFilter, Double> = emptyMap(),
 ) {
     companion object {
         fun from(rides: List<Ride>): HistoryStats = HistoryStats(
@@ -28,7 +31,16 @@ data class HistoryStats(
             bestOutputKj = rides.maxOfOrNull { it.outputKj },
             bestAvgPower = rides.maxOfOrNull { it.avgPower },
             longestRideSec = rides.maxOfOrNull { it.durationSec },
+            bestClassKj = bestClassKj(rides.filter { it.classFinished == true }),
         )
+
+        private fun bestClassKj(finished: List<Ride>): Map<LengthFilter, Double> =
+            (LengthFilter.entries - LengthFilter.Any).mapNotNull { length ->
+                finished.filter { it.classLengthSec != null && length.matches(it.classLengthSec) }
+                    .mapNotNull { it.classOutputKj }
+                    .maxOrNull()
+                    ?.let { length to it }
+            }.toMap()
 
         /** The set of local dates with at least one ride — the calendar's marked days. */
         fun rideDates(rides: List<Ride>, zoneId: ZoneId = ZoneId.systemDefault()): Set<LocalDate> =

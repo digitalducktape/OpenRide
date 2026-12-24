@@ -10,6 +10,8 @@ import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.ClassInfo
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.ClassSource
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Classes tab (PRD P0-6, T10): loads each configured channel's videos via
@@ -79,10 +82,10 @@ class ClassesViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
-     * When the active profile last rode each class, keyed by video id (v2 "taken" badges).
+     * When the active profile last finished each class, keyed by video id (v2 "taken" badges).
      * Live Room flow, so finishing a video ride badges its card as soon as the rider is
-     * back on this tab. A `rides` row exists only for a finished, saved ride, so this is
-     * exactly the set of *completed* classes the "Hide completed" filter acts on.
+     * back on this tab. A class ended early isn't in it, so this is exactly the set of
+     * *completed* classes the "Hide completed" filter acts on.
      */
     val takenVideos: StateFlow<Map<String, Long>> =
         activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
@@ -142,10 +145,9 @@ class ClassesViewModel(
         ).filter { it.startable }.randomOrNull(random)
 
     /**
-     * The Random ride button: a [randomVideo] started through [startRideForVideo]. Returns the
-     * started video's id to navigate to, or `null` when nothing matched or it didn't start.
+     * Requests a random eligible class using the same session rules as a selected class.
      */
-    fun startRandomRide(): String? = randomVideo()?.takeIf { startRideForVideo(it) }?.id
+    fun startRandomRide(): RideEntryResult = randomVideo()?.let { startRideForVideo(it) } ?: RideEntryResult.Rejected
 
     /**
      * Fetches (or re-fetches) all configured channels. Safe to call repeatedly — in particular,
@@ -159,39 +161,37 @@ class ClassesViewModel(
      * [ClassesUiState.Loaded] write below still replaces it once the new fetch completes.
      */
     suspend fun refresh() {
-        if (_uiState.value !is ClassesUiState.Loaded) {
-            _uiState.value = ClassesUiState.Loading
+        _uiState.update { (it as? ClassesUiState.Loaded)?.copy(refreshing = true) ?: ClassesUiState.Loading }
+        try {
+            val sections = contentRepository.channelSections()
+            _uiState.value = ClassesUiState.Loaded(
+                sections = sections,
+                anyRefreshFailed = sections.any { it.refreshFailed },
+            )
+        } finally {
+            // Leaving the tab cancels the fetch; don't come back to a spinner that isn't doing anything.
+            _uiState.update { (it as? ClassesUiState.Loaded)?.copy(refreshing = false) ?: it }
         }
-        val sections = contentRepository.channelSections()
-        _uiState.value = ClassesUiState.Loaded(
-            sections = sections,
-            anyRefreshFailed = sections.any { it.refreshFailed },
-        )
     }
 
     /**
      * Starts a ride session for the active profile ahead of navigating to the in-app video
-     * player (v2 spec) — same semantics as
-     * [dev.digitalducktape.openride.ui.home.HomeViewModel.startQuickRide]: returns `false`
-     * (and starts nothing) when no profile is active, and the caller treats that as
-     * "not navigable." The video's id is recorded on the persisted ride for the "taken" badges.
+     * player, returns to the same class, or reports a conflict or pending summary. The video's
+     * id is recorded on the persisted ride for the "taken" badges.
      *
-     * A non-[Video.startable] video (feed-fallback, unverifiable as public) is refused here with
-     * a transient [messages] notice rather than started — starting one would strand the rider on
-     * YouTube's members-only wall against a black player. It stays refused until a page fetch
-     * re-verifies it.
+     * A video that can't be verified ([refusesUnverified]) is refused with a transient [messages]
+     * notice, and stays refused until a page fetch re-verifies it.
      */
-    fun startRideForVideo(video: Video): Boolean {
-        if (!video.startable) {
-            _messages.tryEmit("Can't verify this class right now — pull to refresh")
-            return false
+    fun startRideForVideo(video: Video): RideEntryResult {
+        val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
+        if (rideSessionManager.refusesUnverified(video, profileId)) {
+            _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
+            return RideEntryResult.Rejected
         }
-        val profileId = activeProfileHolder.activeProfileId.value ?: return false
-        // A ride already running is left alone (start is a no-op), and so is its class_start.
-        if (rideSessionManager.start(profileId, video.id, entry = RideEntry.CLASSES, route = routeLoaded())) {
-            reportClassStart(video)
-        }
-        return true
+        val classInfo = ClassInfo(video.title, video.channelName, video.durationSec)
+        val result = rideSessionManager.requestRide(profileId, video.id, classInfo, RideEntry.CLASSES, routeLoaded())
+        if (result is RideEntryResult.Started) reportClassStart(video)
+        return result
     }
 
     /** `class_start`: the channel comes from the row the class was listed in (matched by video id). */

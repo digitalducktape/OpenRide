@@ -11,8 +11,11 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RideEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,13 +49,13 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `startQuickRide returns false and starts nothing when no profile is active`() = runTest {
+    fun `startQuickRide rejects request when no profile is active`() = runTest {
         val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope)
         val viewModel = HomeViewModel(activeProfileHolder, profileRepository, manager, routeLoaded = { false })
 
         val started = viewModel.startQuickRide()
 
-        assertTrue(!started)
+        assertEquals(RideEntryResult.Rejected, started)
         assertEquals(RideSessionState.Idle, manager.state.value)
     }
 
@@ -67,7 +70,7 @@ class HomeViewModelTest {
 
         val started = viewModel.startQuickRide()
 
-        assertTrue(started)
+        assertTrue(started is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
     }
 
@@ -132,5 +135,27 @@ class HomeViewModelTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun `entry returns existing session and rejects different workout`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope)
+        val viewModel = HomeViewModel(activeProfileHolder, profileRepository, manager, routeLoaded = { false })
+        assertTrue(viewModel.startQuickRide() is RideEntryResult.Started)
+        manager.pause()
+        assertTrue(viewModel.startQuickRide() is RideEntryResult.Existing)
+        assertEquals(RideSessionState.Paused, manager.state.value)
+
+        manager.discard(DiscardReason.TOO_SHORT)
+        manager.start(profileId, "classA", entry = RideEntry.CLASSES, route = false)
+        assertTrue(viewModel.startQuickRide() is RideEntryResult.Conflict)
+        val returned = viewModel.returnOrStartRide() as RideEntryResult.Existing
+        assertEquals("classA", returned.session.videoId)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(RideEntryResult.Finished(saved.id), viewModel.startQuickRide())
     }
 }

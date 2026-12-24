@@ -6,10 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Whether a YouTube class starts with its captions hidden. Off by default, which leaves captions
- * to YouTube as before. The class WebView keeps no storage between rides, so turning captions off
- * with YouTube's own CC button doesn't stick; a rider who never wants them sets this once.
- * The CC button still works mid-class either way.
+ * Whether a YouTube class starts with its captions hidden. On by default (rider's ask, 2026-12-23):
+ * they cover the class. The class WebView keeps no storage between rides, so YouTube's own CC
+ * button doesn't stick; a rider who wants captions every time turns this off once, which leaves
+ * them to YouTube. The CC button still works mid-class either way.
  */
 interface ClassCaptionsSettings {
     val hidden: StateFlow<Boolean>
@@ -17,7 +17,7 @@ interface ClassCaptionsSettings {
 }
 
 /** A store that keeps the choice in memory, for tests. */
-class InMemoryClassCaptionsSettings(initial: Boolean = false) : ClassCaptionsSettings {
+class InMemoryClassCaptionsSettings(initial: Boolean = true) : ClassCaptionsSettings {
     private val state = MutableStateFlow(initial)
     override val hidden: StateFlow<Boolean> = state.asStateFlow()
     override fun set(hide: Boolean) {
@@ -25,10 +25,10 @@ class InMemoryClassCaptionsSettings(initial: Boolean = false) : ClassCaptionsSet
     }
 }
 
-/** The real store: SharedPreferences. Captions left to YouTube until the rider hides them. */
+/** The real store: SharedPreferences. Captions stay hidden until the rider asks for them. */
 class SharedPrefsClassCaptionsSettings(context: Context) : ClassCaptionsSettings {
     private val prefs = context.applicationContext.getSharedPreferences("classes", Context.MODE_PRIVATE)
-    private val state = MutableStateFlow(prefs.getBoolean(KEY_HIDE_CAPTIONS, false))
+    private val state = MutableStateFlow(prefs.getBoolean(KEY_HIDE_CAPTIONS, true))
     override val hidden: StateFlow<Boolean> = state.asStateFlow()
 
     override fun set(hide: Boolean) {

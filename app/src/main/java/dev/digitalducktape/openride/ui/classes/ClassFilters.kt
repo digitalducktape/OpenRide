@@ -20,8 +20,9 @@ enum class ClassSort(val label: String) {
 }
 
 /**
- * Class-length buckets. Bounds are inclusive at [minSec] and exclusive at [maxSec] so the
- * buckets tile the range without overlapping.
+ * Class-length buckets, named for the length a class is sold as. A "30 min" class rarely runs
+ * exactly 30:00, so each bucket reaches halfway to its neighbours. Bounds are inclusive at [minSec]
+ * and exclusive at [maxSec], so the buckets tile the range without overlapping.
  *
  * A video whose duration is unknown matches only [Any] — pretending it belongs in a specific
  * bucket would put classes in front of a rider who asked for a specific length and didn't get
@@ -29,10 +30,13 @@ enum class ClassSort(val label: String) {
  */
 enum class LengthFilter(val label: String, val minSec: Int, val maxSec: Int?) {
     Any("Any", 0, null),
-    Under20("< 20 min", 0, 20 * 60),
-    From20To30("20–30 min", 20 * 60, 30 * 60),
-    From30To45("30–45 min", 30 * 60, 45 * 60),
-    Over45("45+ min", 45 * 60, null),
+    About15("About 10–15 min", 0, 17 * 60 + 30),
+    About20("About 20 min", 17 * 60 + 30, 25 * 60),
+    About30("About 30 min", 25 * 60, 37 * 60 + 30),
+    About45("About 45 min", 37 * 60 + 30, 52 * 60 + 30),
+    About60("About 60+ min", 52 * 60 + 30, null);
+
+    fun matches(durationSec: Int): Boolean = durationSec >= minSec && (maxSec == null || durationSec < maxSec)
 }
 
 /**
@@ -62,7 +66,7 @@ object ClassFiltering {
     fun matchesLength(video: Video, length: LengthFilter): Boolean {
         if (length == LengthFilter.Any) return true
         val duration = video.durationSec ?: return false
-        return duration >= length.minSec && (length.maxSec == null || duration < length.maxSec)
+        return length.matches(duration)
     }
 
     private fun forCategory(sections: List<ChannelSection>, category: CategoryFilter): List<ChannelSection> =

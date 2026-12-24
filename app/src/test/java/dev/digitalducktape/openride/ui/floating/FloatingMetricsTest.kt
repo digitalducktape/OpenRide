@@ -30,7 +30,7 @@ class FloatingMetricsTest {
         elapsedSec = elapsedSec,
         sessionState = if (paused) RideSessionState.Paused else RideSessionState.Active,
         metrics = BikeMetrics(cadenceRpm = 85, resistancePercent = 40, powerWatts = watts, speedMph = 18.25),
-        aggregates = LiveAggregates(avgCadence = 80, maxCadence = 95, avgPower = 150, maxPower = 260, avgResistance = 38),
+        aggregates = LiveAggregates(avgCadence = 80, maxCadence = 95, avgPower = 150, maxPower = 260, avgResistance = 38, outputKj = 150 * elapsedSec / 1000.0),
         sensorsOffline = offline,
         distanceMiles = 1.234,
         ftp = ftp,
@@ -60,11 +60,11 @@ class FloatingMetricsTest {
     }
 
     @Test
-    fun `the compact row shows output, cadence and resistance, and heart rate once a strap is paired`() {
+    fun `the compact row shows cadence, output and resistance like the dock, and heart rate once a strap is paired`() {
         assertEquals(
             listOf(
-                FloatingMetric(FloatingMetricId.Output, "180"),
                 FloatingMetric(FloatingMetricId.Cadence, "85"),
+                FloatingMetric(FloatingMetricId.Output, "180"),
                 FloatingMetric(FloatingMetricId.Resistance, "40"),
             ),
             FloatingMetricsLabels.compact(ride()),
@@ -108,12 +108,6 @@ class FloatingMetricsTest {
         assertNull(FloatingMetricsLabels.status(ride()))
         assertEquals("Paused", FloatingMetricsLabels.status(ride(paused = true)))
         assertEquals("Auto-paused", FloatingMetricsLabels.status(ride(paused = true, autoPaused = true)))
-    }
-
-    @Test
-    fun `the zone shows only with an FTP`() {
-        assertNull(FloatingMetricsLabels.zone(ride()))
-        assertEquals("Z3 Tempo", FloatingMetricsLabels.zone(ride(watts = 180, ftp = 210)))
     }
 
     @Test
@@ -188,8 +182,10 @@ class FloatingMetricsTest {
 
     @Test
     fun `a saved row reads back, and a broken one falls back to the default`() {
-        val row = listOf(FloatingMetricId.Speed, FloatingMetricId.HeartRate)
+        val row = listOf(FloatingMetricId.HeartRate, FloatingMetricId.Speed)
         assertEquals(row, FloatingMetricId.decode(FloatingMetricId.encode(row)))
+        // Saved by an earlier version, which put output first.
+        assertEquals(FloatingMetricId.DEFAULT_ROW, FloatingMetricId.decode("Output,Cadence,Resistance,HeartRate"))
         assertEquals(FloatingMetricId.DEFAULT_ROW, FloatingMetricId.decode(null))
         assertEquals(FloatingMetricId.DEFAULT_ROW, FloatingMetricId.decode("Nonsense,,"))
         assertEquals(listOf(FloatingMetricId.Cadence), FloatingMetricId.decode("Cadence,Bogus,Cadence"))

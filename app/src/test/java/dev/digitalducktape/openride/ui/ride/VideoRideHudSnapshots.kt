@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.music.NowPlaying
+import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -60,6 +61,7 @@ class VideoRideHudSnapshots {
         val nowPlaying: NowPlaying? = null,
         val graphMetric: EffortGraphMetric = EffortGraphMetric.OUTPUT,
         val remainingSec: Int? = null,
+        val stage: ClassStage = ClassStage.PLAYING,
     )
 
     private fun sampleIntervalWave(extreme: Boolean = false): List<RideSample> =
@@ -98,7 +100,7 @@ class VideoRideHudSnapshots {
             elapsedSec = 886,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 48, powerWatts = 225, speedMph = 19.2),
-            aggregates = LiveAggregates(avgCadence = 79, maxCadence = 102, avgPower = 181, maxPower = 315, avgResistance = 44),
+            aggregates = LiveAggregates(avgCadence = 79, maxCadence = 102, avgPower = 181, maxPower = 315, avgResistance = 44, outputKj = 160.366),
             distanceMiles = 3.65,
             ftp = 200,
             heartRateBpm = 158,
@@ -135,7 +137,7 @@ class VideoRideHudSnapshots {
                     elapsedSec = 5_025,
                     goal = RideGoal.Duration(5_400),
                     metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
-                    aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88),
+                    aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88, outputKj = 3075.3),
                     distanceMiles = 41.07,
                     heartRateBpm = 184,
                     recentSamples = sampleIntervalWave(extreme = true),
@@ -172,6 +174,13 @@ class VideoRideHudSnapshots {
             ),
             Shot("video-hud-hidden", liveHr, hudVisible = false),
             Shot(
+                "video-hud-hidden-manual-paused",
+                liveHr.copy(sessionState = RideSessionState.Paused),
+                hudVisible = false,
+                classMuted = true,
+                nowPlaying = NowPlaying("com.example.music", "Title", "Artist", null, null, isPlaying = true, canPrevious = true, canNext = true),
+            ),
+            Shot(
                 "video-hud-hidden-music",
                 liveHr,
                 hudVisible = false,
@@ -184,6 +193,8 @@ class VideoRideHudSnapshots {
             Shot("video-hud-hr-z5-warm", withZones(168)),
             Shot("video-hud-hr-z5-redline", withZones(184)),
             Shot("video-hud-hr-zones-lost", withZones(null)),
+            Shot("video-hud-class-complete", liveHr, stage = ClassStage.COMPLETE),
+            Shot("video-hud-cooldown", liveHr, stage = ClassStage.COOLDOWN),
         )
 
         var shot by mutableStateOf(cases.first())
@@ -197,8 +208,15 @@ class VideoRideHudSnapshots {
                 ) {
                     shot.state.goalProgress?.let { GoalHairline(it) }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-                        // Simulated 16:9 YouTube class video area centered inside the black viewport.
-                        Box(
+                        if (shot.stage != ClassStage.PLAYING) {
+                            ClassCompletePanel(
+                                stage = shot.stage,
+                                elapsedSec = shot.state.elapsedSec,
+                                onKeepRiding = {},
+                                onFinish = {},
+                                modifier = Modifier.padding(horizontal = 128.dp).fillMaxSize(),
+                            )
+                        } else Box( // Simulated 16:9 YouTube class video area centered inside the black viewport.
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .then(
@@ -252,6 +270,8 @@ class VideoRideHudSnapshots {
                             }
                         } else {
                             FullscreenControlRail(
+                                isPaused = shot.state.isPaused,
+                                onPauseResume = {},
                                 showMusicToggle = shot.classMuted && shot.nowPlaying != null,
                                 musicExpanded = true,
                                 onRestoreHud = {},
@@ -268,6 +288,18 @@ class VideoRideHudSnapshots {
                             uiState = shot.state,
                             selectedGraphMetric = shot.graphMetric,
                         )
+                    } else {
+                        VideoHudLabels.hiddenHudNotice(shot.state)?.let { notice ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(OrColors.Surface)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VideoStatusNotice(notice = notice, compactInline = true)
+                            }
+                        }
                     }
                 }
             }

@@ -132,4 +132,23 @@ class RideRepositoryTest {
         assertEquals(1, rideRepository.observeHistory(profileId).first().size)
         assertEquals(2, rideRepository.getSamples(rideId).size)
     }
+
+    @Test
+    fun `a class ended early isn't taken and is never an earlier take`() = runTest {
+        val sam = createProfile("Sam")
+        val alex = createProfile("Alex")
+        suspend fun ride(profileId: Long, at: Long, finished: Boolean?, videoId: String = "classA") = rideRepository.saveRide(
+            rideFor(profileId, at).copy(videoId = videoId, classFinished = finished), emptyList(),
+        )
+        ride(sam, 1_000, finished = true)
+        ride(sam, 2_000, finished = true)
+        ride(sam, 3_000, finished = false)
+        ride(sam, 4_000, finished = false, videoId = "classB")
+        ride(alex, 2_500, finished = true)
+        val latest = requireNotNull(rideRepository.getRide(ride(sam, 5_000, finished = false)))
+
+        assertEquals(listOf(TakenVideo("classA", 2_000)), rideRepository.observeTakenVideos(sam).first())
+        assertEquals(listOf(2_000L, 1_000L), rideRepository.getEarlierTakes(latest).map { it.startEpochMs })
+        assertEquals(emptyList<Ride>(), rideRepository.getEarlierTakes(rideFor(sam, 9_000)))
+    }
 }

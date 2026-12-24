@@ -45,6 +45,7 @@ import dev.digitalducktape.openride.core.data.MIGRATION_6_7
 import dev.digitalducktape.openride.core.data.MIGRATION_7_8
 import dev.digitalducktape.openride.core.data.MIGRATION_8_9
 import dev.digitalducktape.openride.core.data.MIGRATION_9_10
+import dev.digitalducktape.openride.core.data.MIGRATION_10_11
 import dev.digitalducktape.openride.core.webhook.DefaultWebhookTransport
 import dev.digitalducktape.openride.core.webhook.RideWebhook
 import dev.digitalducktape.openride.core.webhook.WebhookSender
@@ -146,7 +147,7 @@ class AppContainer(private val applicationContext: Context) {
             applicationContext,
             OpenRideDatabase::class.java,
             OpenRideDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
     }
 
     /** Rider avatar photos on disk (camera capture feature); paths live on [dev.digitalducktape.openride.core.data.Profile.avatarPhotoPath]. */
@@ -210,12 +211,12 @@ class AppContainer(private val applicationContext: Context) {
                 context = applicationContext,
                 scope = containerScope,
                 // The strap's rule fits the board too: hold it while OpenRide is in front or a ride
-                // records, else Peloton's own app can't read the bike (DirectBikeDataSource).
+                // records (or has only just paused), else Peloton's own app can't read the bike (DirectBikeDataSource).
                 boardWanted = strapWanted(
                     foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                         .map { it.isAtLeast(Lifecycle.State.STARTED) },
                     // Read on first collection: rideSessionManager takes this source.
-                    rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                    rideActive = flow { emitAll(rideSessionManager.keepAwake) },
                     grace = 5.seconds,
                 ),
                 telemetry = telemetry,
@@ -259,6 +260,7 @@ class AppContainer(private val applicationContext: Context) {
                 profile?.effectiveMaxHeartRateBpm(rideYear)
             },
             onLifecycleEvent = AndroidRideLifecycleBroadcaster(applicationContext),
+            onClassEnded = { elapsed, finished -> classRideTelemetry.end(elapsed, finished) },
         )
     }
 
@@ -322,7 +324,7 @@ class AppContainer(private val applicationContext: Context) {
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
 
-    /** Whether YouTube classes start with captions hidden: off (YouTube decides) unless the rider turns it on. */
+    /** Whether YouTube classes start with captions hidden: on unless the rider turns it off (then YouTube decides). */
     val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }
 
     /**
@@ -422,7 +424,7 @@ class AppContainer(private val applicationContext: Context) {
                     .map { it.isAtLeast(Lifecycle.State.STARTED) },
                 // Read on first collection, not here: rideSessionManager takes this manager's
                 // bpm, so touching it while building this one loops forever (a crash on launch).
-                rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                rideActive = flow { emitAll(rideSessionManager.keepAwake) },
             ),
             fallbackSourceFactory = { DirConHeartRateDataSource(scope = containerScope) },
         )

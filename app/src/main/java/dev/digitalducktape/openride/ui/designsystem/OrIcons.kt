@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
@@ -37,6 +38,7 @@ object OrIcons {
     val Add: ImageVector = Icons.Filled.Add
     val Info: ImageVector = Icons.Filled.Info
     val Warning: ImageVector = Icons.Filled.Warning
+    val Refresh: ImageVector = Icons.Filled.Refresh
     /** The bin: deleting a ride from its detail screen. */
     val Delete: ImageVector = Icons.Filled.Delete
     val Chevron: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
