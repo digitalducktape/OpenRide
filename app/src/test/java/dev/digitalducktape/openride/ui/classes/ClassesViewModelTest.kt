@@ -533,6 +533,40 @@ class ClassesViewModelTest {
     }
 
     @Test
+    fun `taking a class again from Home says so, and never names a channel it doesn't know`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val recording = dev.digitalducktape.openride.core.telemetry.RecordingTelemetry()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope, telemetry = recording)
+        val viewModel = ClassesViewModel(
+            repository(), manager, activeProfileHolder, rideRepository, routeLoaded = { false },
+            classTelemetry = dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry(recording),
+        )
+
+        viewModel.startRideForVideo(previewVideos.first(), fromHome = true)
+
+        assertEquals("home_ride_again", recording.events.single { it.name == "ride_start" }.props()["entry"])
+        val classStart = recording.events.single { it.name == "class_start" }.props()
+        assertEquals("home", classStart["source"])
+        assertFalse(classStart.values.any { it.toString().contains("Hill Club") })
+    }
+
+    @Test
+    fun `a length picked on Home drops an old category and sort but keeps completed classes hidden`() = runTest {
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope)
+        val viewModel = ClassesViewModel(repository(), manager, activeProfileHolder, rideRepository, routeLoaded = { false })
+        viewModel.setCategory(CategoryFilter.Scenic)
+        viewModel.setSort(ClassSort.Oldest)
+        viewModel.setHideTaken(true)
+
+        viewModel.showLength(LengthFilter.About30)
+
+        assertEquals(ClassFilters(length = LengthFilter.About30, hideTaken = true), viewModel.filters.value)
+    }
+
+    @Test
     fun `starting a class while a ride is already running sends no second class_start`() = runTest {
         val profileId = profileRepository.createProfile(
             Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),

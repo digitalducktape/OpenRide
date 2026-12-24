@@ -37,7 +37,7 @@ class HistoryViewModel(
         if (profileId == null) flowOf(emptyList()) else rideRepository.observeHistory(profileId)
     }
 
-    val rows: Flow<List<RideHistoryRow>> = ridesFlow.map { rides -> rides.map(RideHistoryMapper::map) }
+    val rows: Flow<List<RideHistoryRow>> = ridesFlow.map { rides -> RideHistoryMapper.map(rides) }
 
     /** Lifetime aggregates + personal records for the overview band (v2 metrics spec). */
     val stats: Flow<HistoryStats> = ridesFlow.map(HistoryStats::from)
@@ -53,7 +53,7 @@ class HistoryViewModel(
     val uiState: StateFlow<HistoryUiState?> = ridesFlow
         .map { rides ->
             HistoryUiState(
-                rows = rides.map(RideHistoryMapper::map),
+                rows = RideHistoryMapper.map(rides),
                 stats = HistoryStats.from(rides),
                 rideDates = HistoryStats.rideDates(rides),
             )
