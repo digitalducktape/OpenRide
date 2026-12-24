@@ -148,7 +148,6 @@ class RideRepositoryTest {
         val latest = requireNotNull(rideRepository.getRide(ride(sam, 5_000, finished = false)))
 
         assertEquals(listOf(TakenVideo("classA", 2_000)), rideRepository.observeTakenVideos(sam).first())
-        assertEquals(listOf(2_000L, 1_000L), rideRepository.getEarlierTakes(latest).map { it.startEpochMs })
-        assertEquals(emptyList<Ride>(), rideRepository.getEarlierTakes(rideFor(sam, 9_000)))
+        assertEquals(listOf(2_000L, 1_000L), rideRepository.getFinishedTakes(sam, "classA", latest.startEpochMs).map { it.startEpochMs })
     }
 }

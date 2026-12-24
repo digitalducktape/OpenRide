@@ -41,6 +41,9 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.games.session.GameLabels
+import dev.digitalducktape.openride.ui.classes.LengthFilter
+import dev.digitalducktape.openride.ui.common.Crown
+import dev.digitalducktape.openride.ui.common.CrownGold
 import dev.digitalducktape.openride.ui.common.ExportShare
 import dev.digitalducktape.openride.ui.common.GameBadge
 import dev.digitalducktape.openride.ui.common.TimeFormat
@@ -85,6 +88,7 @@ fun RideSummaryRoute(
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
     val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
     val earlierTakes by viewModel.earlierTakes.collectAsStateWithLifecycle()
+    val record by viewModel.record.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
@@ -97,25 +101,31 @@ fun RideSummaryRoute(
 
     LaunchedEffect(Unit) { viewModel.load() }
 
-    RideSummaryScreen(
-        uiState = RideSummaryUiState(
-            ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes,
-        ),
-        onExportTcx = {
-            val id = ride?.id
-            viewModel.tcxContent()?.let { tcx ->
-                ExportShare.share(context, "ride_$id.tcx", tcx, "application/vnd.garmin.tcx+xml")
-            }
-        },
-        onExportCsv = {
-            val id = ride?.id
-            viewModel.sampleCsvContent()?.let { csv -> ExportShare.share(context, "ride_$id.csv", csv, "text/csv") }
-        },
-        onApplyFtp = { scope.launch { viewModel.applySuggestedFtp() } },
-        onDelete = { confirmDelete = true },
-        onDone = dismiss,
-        modifier = modifier,
-    )
+    Box(modifier) {
+        RideSummaryScreen(
+            uiState = RideSummaryUiState(
+                ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes, record,
+            ),
+            onExportTcx = {
+                val id = ride?.id
+                viewModel.tcxContent()?.let { tcx ->
+                    ExportShare.share(context, "ride_$id.tcx", tcx, "application/vnd.garmin.tcx+xml")
+                }
+            },
+            onExportCsv = {
+                val id = ride?.id
+                viewModel.sampleCsvContent()?.let { csv -> ExportShare.share(context, "ride_$id.csv", csv, "text/csv") }
+            },
+            onApplyFtp = { scope.launch { viewModel.applySuggestedFtp() } },
+            onDelete = { confirmDelete = true },
+            onDone = dismiss,
+        )
+        record?.let {
+            val show = rememberCelebration(play = viewModel.celebrate, it)
+            Fireworks(it, show, centerY = 0.5f, modifier = Modifier.fillMaxSize())
+            HappyCrown(show, modifier = Modifier.align(Alignment.Center), leaves = true)
+        }
+    }
 
     if (confirmDelete) {
         OrConfirmDialog(
@@ -181,6 +191,13 @@ fun RideSummaryScreen(
                 OrLabel(text = RideSummaryUiState.subtitle(current), style = OrType.Body, color = OrColors.OnSurfaceMuted)
                 RideSummaryUiState.comparison(current, uiState.earlierTakes)?.let {
                     OrLabel(text = it, style = OrType.Body, color = OrColors.Accent)
+                }
+                uiState.record?.let { record ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+                        Crown(Modifier.size(28.dp, 21.dp))
+                        OrLabel(text = record.headline, style = OrType.Subtitle, color = CrownGold)
+                    }
+                    OrLabel(text = record.detail(classLengthLabel(current), justRide = current.videoId == null), style = OrType.Body, color = OrColors.OnBackground)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md), verticalAlignment = Alignment.CenterVertically) {
@@ -361,6 +378,10 @@ private fun GameResultsList(rows: List<GameLabels.ResultRow>, modifier: Modifier
         }
     }
 }
+
+/** "30 min" for a class or Just Ride of about that, and the exact minutes of a Just Ride no class is as long as. */
+private fun classLengthLabel(ride: Ride?): String =
+    ride?.classLengthSec?.let { LengthFilter.of(it).shortLabel } ?: "${(ride?.goalSec ?: 0) / 60} min"
 
 /**
  * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3) and beats the

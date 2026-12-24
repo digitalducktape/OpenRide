@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,6 +55,7 @@ import dev.digitalducktape.openride.core.ride.ClassPlayback
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassPlayerToken
 import dev.digitalducktape.openride.core.ride.ClassStage
+import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
@@ -61,6 +63,7 @@ import dev.digitalducktape.openride.core.telemetry.MusicPlayerOpen
 import dev.digitalducktape.openride.core.telemetry.MusicSurface
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import dev.digitalducktape.openride.ui.classes.YouTubeEmbed
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
@@ -113,6 +116,8 @@ fun VideoRideScreen(
     classTelemetry: ClassRideTelemetry = remember { ClassRideTelemetry(NoOpTelemetry) },
     /** The rider's "hide class captions" setting, read when the class starts. */
     hideCaptions: Boolean = false,
+    raceHidden: Boolean = false,
+    onRaceHiddenChange: (Boolean) -> Unit = {},
     onMinimize: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
@@ -208,6 +213,14 @@ fun VideoRideScreen(
         currentElapsedSec = uiState.elapsedSec,
     )
 
+    val classLengthSec = bookmark.durationSec?.toInt()
+    val lengthLabel = LengthFilter.of(classLengthSec ?: 0).shortLabel
+    // Coming back to a class that has already ended doesn't set off its fireworks again.
+    val endsHere = remember { bookmark.stage == ClassStage.PLAYING }
+    val race by produceState<RaceStandings?>(null, videoId, classLengthSec) {
+        if (classLengthSec != null) viewModel.race(classLengthSec).collect { value = it }
+    }
+
     // Shared by the End Ride dialog and the video-completion auto-end. endRide() is a no-op
     // once the ride is over, and the summary follows from ShowSummaryWhenFinished either way,
     // as it does for a ride ended from the floating metrics card (#100).
@@ -281,12 +294,24 @@ fun VideoRideScreen(
 
         Row(modifier = Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
             if (overlayVisible) {
-                VideoElapsedPanel(
-                    uiState = uiState,
-                    remainingSec = remainingSec,
-                    collapsed = timersCollapsed,
-                    onToggleCollapsed = { timersCollapsed = !timersCollapsed },
-                )
+                Column(Modifier.fillMaxHeight()) {
+                    VideoElapsedPanel(
+                        uiState = uiState,
+                        remainingSec = remainingSec,
+                        collapsed = timersCollapsed,
+                        onToggleCollapsed = { timersCollapsed = !timersCollapsed },
+                    )
+                    race?.let {
+                        ClassRaceStrip(
+                            race = it,
+                            lengthLabel = lengthLabel,
+                            finished = bookmark.stage != ClassStage.PLAYING,
+                            hidden = raceHidden,
+                            onHiddenChange = onRaceHiddenChange,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             } else {
                 // Pure-black left rail matching FullscreenControlRail so the 16:9 YouTube player
                 // stays dead-center and symmetrical with 0% overlap and zero resize on tap.
@@ -309,6 +334,9 @@ fun VideoRideScreen(
                     onKeepRiding = { classPlayback.setStage(videoId, ClassStage.COOLDOWN) },
                     onFinish = { endRideAndShowSummary(true) },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
+                    record = race?.record,
+                    lengthLabel = lengthLabel,
+                    celebrate = endsHere,
                 )
             } else ClassPlayer(
                 videoId = videoId,

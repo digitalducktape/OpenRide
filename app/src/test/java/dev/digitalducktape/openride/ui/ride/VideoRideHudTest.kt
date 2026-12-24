@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -370,6 +372,25 @@ class VideoRideHudTest {
         assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_798, anchorElapsedSec = 100, currentElapsedSec = 103))
         assertEquals(0, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 1_900, anchorElapsedSec = 100, currentElapsedSec = 100))
         assertEquals(1_200, VideoHudLabels.remainingSec(1_800, anchorVideoSec = 600, anchorElapsedSec = 120, currentElapsedSec = 100))
+    }
+
+    @Test
+    fun `the race says ahead, behind or level in words, not only in colour`() {
+        fun gap(best: Double, you: Double, leading: Boolean = you > best) = VideoHudLabels.raceGap(
+            RaceStandings(
+                if (leading) listOf(Racer.YOU, Racer.THIS_CLASS) else listOf(Racer.THIS_CLASS, Racer.YOU),
+                mapOf(Racer.THIS_CLASS to best, Racer.YOU to you),
+                finalKj = emptyMap(),
+            ),
+            Racer.THIS_CLASS,
+        ).first
+
+        assertEquals("3 to catch", gap(best = 163.4, you = 160.4))
+        assertEquals("+4 ahead", gap(best = 156.0, you = 160.0))
+        assertEquals("the difference of the rounded numbers", "1 to catch", gap(best = 160.6, you = 160.4))
+        assertEquals("Even", gap(best = 160.2, you = 160.0))
+        assertEquals("Just ahead", gap(best = 160.0, you = 160.2))
+        assertEquals("a pass not made yet", "Even", gap(best = 160.0, you = 160.2, leading = false))
     }
 
     /** The ride goes on while the rider is in another app or the class buffers, but the video doesn't. */

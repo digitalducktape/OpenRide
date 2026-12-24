@@ -41,8 +41,11 @@ data class ClassPlayback(
     val finished: Boolean
         get() = stage != ClassStage.PLAYING || (durationSec != null && positionSec >= durationSec * FINISHED_FROM)
 
-    private companion object {
-        const val FINISHED_FROM = 0.9
+    companion object {
+        private const val FINISHED_FROM = 0.9
+
+        /** The player reports its position every 2 s while it plays; twice that is a video standing still. */
+        const val MAX_POSITION_AGE_SEC = 4
     }
 }
 

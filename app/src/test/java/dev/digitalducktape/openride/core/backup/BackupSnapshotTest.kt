@@ -68,6 +68,7 @@ class BackupSnapshotTest {
         )
 
         assertEquals(ride, ride.toBackup().toEntity())
+        listOf(ride.copy(goalSec = 1800), ride.copy(goalKj = 250.0)).forEach { assertEquals(it, it.toBackup().toEntity()) }
     }
 
     @Test
@@ -142,5 +143,7 @@ class BackupSnapshotTest {
             classOutputKj = 268.5,
         )
         assertEquals(ride, ride.toBackup().toEntity())
+        val sample = RideSample(rideId = 4, tSec = 60, cadence = 85, resistance = 45, power = 150, classSec = 52)
+        assertEquals(sample, sample.toBackup().toEntity())
     }
 }

@@ -52,6 +52,6 @@ object RideHistoryMapper {
 
     /** The class's creator and whether it was cut short, or null when neither says anything. */
     fun classNote(ride: Ride): String? =
-        listOfNotNull(ride.classCreator, "Ended early".takeIf { ride.classFinished == false })
+        listOfNotNull(ride.classCreator, "Ended early".takeIf { ride.classFinished == false && ride.videoId != null })
             .joinToString(" · ").ifEmpty { null }
 }
