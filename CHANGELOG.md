@@ -2,16 +2,6 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
-## Unreleased
-
-### Added
-
-### Changed
-
-- Music has one **Set up music** button that walks you through picking an app and turning on the controls. Both settings are now together under **Settings → Music**. ([#130](https://github.com/digitalducktape/openride/pull/130))
-
-### Fixed
-
 ## 1.6.0 (2026-12-23)
 
 Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
