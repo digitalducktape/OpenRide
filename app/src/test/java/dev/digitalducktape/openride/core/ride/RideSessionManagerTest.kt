@@ -1235,6 +1235,19 @@ class RideSessionManagerTest {
     }
 
     @Test
+    fun `after a reset the old bests are nobody to race, only a record to set again`() = runTest {
+        startClass().let { ride(it, sec = 10); it.stop(classFinished = true) }
+        val manager = startClass()
+        assertEquals("never reset", emptyMap<Racer, Double>(), manager.bestsBeforeReset { it < 60 })
+
+        rideRepository.resetPrs(profileId)
+
+        assertEquals(emptyMap<Racer, ClassPace>(), manager.rivals())
+        val old = rideRepository.getFinishedTakes(profileId, "classA").single().classOutputKj!!
+        assertEquals(mapOf(Racer.THIS_CLASS to old, Racer.LENGTH_BEST to old), manager.bestsBeforeReset { it < 60 })
+    }
+
+    @Test
     fun `a pause doesn't move the race`() = runTest {
         startClass().let { ride(it, sec = 10); it.stop(classFinished = true) }
         val manager = startClass()

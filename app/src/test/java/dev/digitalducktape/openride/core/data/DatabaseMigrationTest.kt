@@ -454,6 +454,7 @@ class DatabaseMigrationTest {
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                 MIGRATION_12_13,
+                MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
@@ -497,6 +498,7 @@ class DatabaseMigrationTest {
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                 MIGRATION_12_13,
+                MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
@@ -530,7 +532,7 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
         try {
@@ -540,6 +542,7 @@ class DatabaseMigrationTest {
                 videoId = "classA", uuid = "r7", maxHeartRateBpm = 185,
             )
             assertEquals(expected, room.rideDao().getById(7))
+            assertTrue("counts for PRs until a reset", expected.countsForPr)
             // Its seconds are all there, without a place in the class: nothing to race.
             assertEquals(listOf(RideSample(7, 0, 80, 40, 150)), room.rideDao().getSamples(7))
             // Still badged as taken, but never compared against: nobody knows if it was finished.

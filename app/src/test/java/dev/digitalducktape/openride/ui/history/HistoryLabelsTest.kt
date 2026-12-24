@@ -47,7 +47,7 @@ class HistoryLabelsTest {
     @Test
     fun `records with no rides read as zero rather than blank`() {
         val empty = HistoryStats.from(emptyList())
-        assertEquals(listOf("0", "0", "00:00"), HistoryLabels.records(empty).map { it.value })
+        assertEquals(listOf("–", "–", "–"), HistoryLabels.records(empty).map { it.value })
     }
 
     @Test

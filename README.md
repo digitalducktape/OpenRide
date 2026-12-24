@@ -44,7 +44,7 @@ Your numbers and the buttons sit around the video and never cover it. The screen
 
 ### Look back at your rides
 
-**History** has your totals, personal records and a calendar of past rides. Open a ride to see its graphs, and your time in each heart rate zone if you've set one up. Everyone in the house gets their own profile, picture and history.
+**History** has your totals, personal records and a calendar of past rides. Back after a break? Reset your PRs and start fresh; your rides stay. Open a ride to see its graphs, and your time in each heart rate zone if you've set one up. Everyone in the house gets their own profile, picture and history.
 
 - Export a ride as TCX or CSV.
 - Import your past rides from Peloton's workout-history CSV in **Settings → Advanced → Import Peloton history**. That file only has a summary of each ride, so imported rides have no graphs.

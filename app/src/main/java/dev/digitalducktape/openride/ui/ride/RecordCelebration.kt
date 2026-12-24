@@ -41,11 +41,15 @@ val NewRecord.headline: String
 
 /**
  * What was beaten and by how much. [lengthLabel] is the class's length ("30 min"), and [justRide] set
- * for a Just Ride of that time instead.
+ * for a Just Ride of that time instead. The first ride back after a reset beat nothing, so it only says what it set.
  */
 fun NewRecord.detail(lengthLabel: String, justRide: Boolean = false): String {
     val anyClass = "any $lengthLabel ride"
+    val own = if (justRide) "a $lengthLabel Just Ride" else "this class"
     return when {
+        overClass == kj && overLength == kj -> "Your new best on $own and $anyClass"
+        overClass == kj && overLength != null -> "Your new best on $own · +${gainLabel(overLength)} on $anyClass"
+        overClass == kj || overLength == kj -> "Your new best on ${if (overClass == kj) own else anyClass}"
         overClass == null -> "${gainLabel(overLength!!)} more than your best on $anyClass"
         overLength == null -> "${gainLabel(overClass)} more than your best ${if (justRide) "$lengthLabel Just Ride" else "on this class"}"
         else -> "+${gainLabel(overClass)} on ${if (justRide) "Just Ride" else "this class"} · +${gainLabel(overLength)} on $anyClass"

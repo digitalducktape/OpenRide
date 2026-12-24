@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,11 +56,12 @@ fun HistoryRoute(
     viewModel: HistoryViewModel,
     onRideSelected: (rideId: Long) -> Unit,
     onRideAgain: (Redo) -> Unit,
+    onResetPrs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val loaded = uiState ?: return
-    HistoryScreen(uiState = loaded, onRideSelected = onRideSelected, onRideAgain = onRideAgain, modifier = modifier)
+    HistoryScreen(uiState = loaded, onRideSelected = onRideSelected, onRideAgain = onRideAgain, modifier = modifier, onResetPrs = onResetPrs)
 }
 
 /**
@@ -75,6 +77,7 @@ fun HistoryScreen(
     onRideAgain: (Redo) -> Unit,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    onResetPrs: () -> Unit = {},
 ) {
     var month by rememberSaveable { mutableStateOf(YearMonth.from(today)) }
 
@@ -89,9 +92,13 @@ fun HistoryScreen(
             return@Column
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xxl)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xxl), verticalAlignment = Alignment.CenterVertically) {
             OrStatBand(title = "Lifetime", stats = HistoryLabels.lifetime(uiState.stats))
             OrStatBand(title = "Personal records", stats = HistoryLabels.records(uiState.stats))
+            if (uiState.stats.hasPrs) {
+                Spacer(Modifier.weight(1f))
+                OrSecondaryButton(text = "Reset PRs", onClick = onResetPrs)
+            }
         }
 
         Row(

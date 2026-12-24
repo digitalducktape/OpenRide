@@ -301,7 +301,7 @@ fun VideoRideScreen(
                         collapsed = timersCollapsed,
                         onToggleCollapsed = { timersCollapsed = !timersCollapsed },
                     )
-                    race?.let {
+                    race?.takeIf { it.racing }?.let {
                         ClassRaceStrip(
                             race = it,
                             lengthLabel = lengthLabel,

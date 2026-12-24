@@ -110,16 +110,19 @@ class RideSummaryViewModel(
         val earlier = loadedRide?.let { ride ->
             rideRepository.observeHistory(ride.profileId).first().filter { it.classFinished == true && it.startEpochMs < ride.startEpochMs }
         }.orEmpty()
-        _earlierTakes.value = loadedRide?.course?.let { course -> earlier.filter { it.course == course } }.orEmpty()
-        _record.value = loadedRide?.let { recordOf(it, _earlierTakes.value, earlier) }
+        _earlierTakes.value = loadedRide?.course?.let { course -> earlier.filter { it.countsForPr && it.course == course } }.orEmpty()
+        _record.value = loadedRide?.let { recordOf(it, earlier) }
     }
 
-    private fun recordOf(ride: Ride, takes: List<Ride>, earlier: List<Ride>): NewRecord? {
-        val kj = ride.classOutputKj?.takeIf { it > 0 && ride.classFinished == true } ?: return null
+    private fun recordOf(ride: Ride, earlier: List<Ride>): NewRecord? {
+        val kj = ride.classOutputKj?.takeIf { it > 0 && ride.countsForPr && ride.classFinished == true } ?: return null
         val length = ride.classLengthSec?.let(LengthFilter::of)
+        val takes = earlier.filter { ride.course != null && it.course == ride.course }
         val sameLength = earlier.filter { length != null && it.classLengthSec?.let(length::matches) == true }
-        fun List<Ride>.best() = mapNotNull { it.classOutputKj }.filter { it > 0 }.maxOrNull()
-        return NewRecord.of(kj, classBest = takes.best(), lengthBest = if (length == null) null else (sameLength + takes).best())
+        val anyOfLength = if (length == null) emptyList() else sameLength + takes
+        // The bests that count, or the ones from before the rider reset their PRs.
+        fun List<Ride>.best(counting: Boolean = true) = filter { it.countsForPr == counting }.mapNotNull { it.classOutputKj }.filter { it > 0 }.maxOrNull()
+        return NewRecord.of(kj, takes.best(), anyOfLength.best(), takes.best(counting = false), anyOfLength.best(counting = false))
     }
 
     /**

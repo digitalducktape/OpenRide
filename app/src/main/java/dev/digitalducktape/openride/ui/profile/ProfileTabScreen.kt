@@ -88,6 +88,8 @@ fun ProfileTabScreen(
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
+    /** Asks whether to start the rider's personal records over; null while they have none. */
+    onResetPrs: (() -> Unit)?,
     onShowAbout: () -> Unit,
     onShowTelemetryInfo: () -> Unit,
     onManageContentSources: () -> Unit,
@@ -256,6 +258,7 @@ fun ProfileTabScreen(
             routeDistanceMeters = activeRoute?.totalDistanceMeters,
             onEditProfile = onEditProfile,
             onManageHeartRateStrap = onManageHeartRateStrap,
+            onResetPrs = onResetPrs,
             onUnitsChanged = unitsSettings::set,
             onAutoPauseChanged = autoPauseSettings::set,
             onManageContentSources = onManageContentSources,
@@ -342,6 +345,7 @@ private fun EverydaySettings(
     routeDistanceMeters: Double?,
     onEditProfile: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
+    onResetPrs: (() -> Unit)?,
     onUnitsChanged: (UnitSystem) -> Unit,
     onAutoPauseChanged: (Boolean) -> Unit,
     onManageContentSources: () -> Unit,
@@ -383,6 +387,8 @@ private fun EverydaySettings(
                         valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
                         onClick = onManageHeartRateStrap,
                     )
+                    OrSettingsDivider()
+                    OrSettingsRow(title = "Reset PRs", value = ProfileTabLabels.resetPrs(onResetPrs != null), onClick = onResetPrs)
                 }
                 OrSettingsGroup(title = "Ride preferences") {
                     OrSettingsRow(title = "Units", value = ProfileTabLabels.units(units)) {

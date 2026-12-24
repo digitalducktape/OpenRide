@@ -14,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -29,8 +30,8 @@ import kotlinx.coroutines.flow.map
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModel(
-    activeProfileHolder: ActiveProfileHolder,
-    rideRepository: RideRepository,
+    private val activeProfileHolder: ActiveProfileHolder,
+    private val rideRepository: RideRepository,
     private val telemetry: Telemetry = NoOpTelemetry,
 ) : ViewModel() {
     private val ridesFlow: Flow<List<Ride>> = activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
@@ -59,6 +60,12 @@ class HistoryViewModel(
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Starts the active rider's personal records over, for good. */
+    fun resetPrs() {
+        val profileId = activeProfileHolder.activeProfileId.value ?: return
+        viewModelScope.launch { rideRepository.resetPrs(profileId) }
+    }
 
     /**
      * CSV export of the active profile's full ride history (PRD P1-2), as it stands at the

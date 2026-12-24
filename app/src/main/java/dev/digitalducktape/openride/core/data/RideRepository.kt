@@ -58,6 +58,9 @@ class RideRepository(
      */
     suspend fun deleteRide(rideId: Long) = rideDao.deleteRide(rideId)
 
+    /** Starts [profileId]'s personal records over, for good. The rides themselves and their totals stay. */
+    suspend fun resetPrs(profileId: Long) = rideDao.resetPrs(profileId)
+
     /**
      * Adds rides read from another service's workout history (#83) to [profileId]'s history, in
      * one transaction. A ride starting at the same moment as one the profile already has is

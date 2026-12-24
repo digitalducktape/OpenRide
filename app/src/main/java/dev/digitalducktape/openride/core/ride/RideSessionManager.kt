@@ -652,7 +652,7 @@ class RideSessionManager(
         val course: Any = videoId ?: timed?.targetSec ?: return emptyMap()
         return try {
             val finished = rideRepository.observeHistory(session.profileId).first()
-                .filter { it.classFinished == true && (it.classOutputKj ?: 0.0) > 0 }
+                .filter { it.countsForPr && it.classFinished == true && (it.classOutputKj ?: 0.0) > 0 }
                 .sortedByDescending { it.classOutputKj }
             val take = finished.filter { it.course == course }
                 .firstNotNullOfOrNull { ride -> ClassPace.of(rideRepository.getSamples(ride.id))?.let { ride.id to it } }
@@ -667,6 +667,25 @@ class RideSessionManager(
             throw e
         } catch (e: Exception) {
             emptyMap() // Only costs the ride its race.
+        }
+    }
+
+    /** What [raceRivals] would have had to beat before the rider reset their PRs, in kJ; empty if they never did. */
+    suspend fun bestsBeforeReset(sameLength: (Int) -> Boolean): Map<Racer, Double> {
+        val session = activeSession.value ?: return emptyMap()
+        val timed = timedGoal
+        val course: Any = videoId ?: timed?.targetSec ?: return emptyMap()
+        return try {
+            val old = rideRepository.observeHistory(session.profileId).first()
+                .filter { !it.countsForPr && it.classFinished == true && (it.classOutputKj ?: 0.0) > 0 }
+            buildMap {
+                old.filter { it.course == course }.maxOfOrNull { it.classOutputKj!! }?.let { put(Racer.THIS_CLASS, it) }
+                old.filter { it.classLengthSec?.let(sameLength) == true }.maxOfOrNull { it.classOutputKj!! }?.let { put(Racer.LENGTH_BEST, it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap() // Only costs the ride its celebration.
         }
     }
 

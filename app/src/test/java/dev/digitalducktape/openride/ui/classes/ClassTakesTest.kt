@@ -44,4 +44,14 @@ class ClassTakesTest {
     fun `a class never ridden has nothing to show`() {
         assertEquals(ClassTakes(emptyList(), null), of(take("2026-12-09", 200.0, videoId = null)))
     }
+
+    @Test
+    fun `a ride from before a reset is listed, never the best`() {
+        val before = take("2026-12-01", 300.0).copy(countsForPr = false)
+
+        assertNull(of(before).best)
+        val takes = of(take("2026-12-09", 200.0), before)
+        assertEquals("Dec 9", takes.best?.date)
+        assertEquals(listOf("200 kJ", "300 kJ"), takes.recent.map { it.result })
+    }
 }

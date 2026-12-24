@@ -448,6 +448,31 @@ class RideSummaryViewModelTest {
     }
 
     @Test
+    fun `the first ride back after a reset is a record, and the old ones no longer are`() = runTest {
+        suspend fun ride(at: Long, kj: Double) = rideRepository.saveRide(
+            Ride(
+                profileId = profileId, startEpochMs = at, durationSec = 1800, avgCadence = 80, maxCadence = 90, avgPower = 150,
+                maxPower = 200, avgResistance = 40, outputKj = kj, calories = null, videoId = "a", classFinished = true,
+                classOutputKj = kj, classLengthSec = 1_800,
+            ),
+            emptyList(),
+        )
+        suspend fun summaryOf(id: Long) = RideSummaryViewModel(
+            rideRepository, profileRepository, RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }, id,
+        ).apply { load() }
+        ride(1_000, 200.0)
+        val old = ride(2_000, 220.0)
+        assertEquals(20.0, summaryOf(old).record.value!!.overClass!!, 0.001)
+
+        rideRepository.resetPrs(profileId)
+
+        assertNull(summaryOf(old).record.value)
+        assertEquals(NewRecord(150.0, overClass = 150.0, overLength = 150.0), summaryOf(ride(3_000, 150.0)).record.value)
+        assertEquals("only since the reset", listOf(150.0), summaryOf(ride(4_000, 140.0)).earlierTakes.value.map { it.classOutputKj })
+        assertEquals(NewRecord(230.0, overClass = 80.0, overLength = 80.0), summaryOf(ride(5_000, 230.0)).record.value)
+    }
+
+    @Test
     fun `a timed Just Ride has records of its own, and celebrates them once`() = runTest {
         suspend fun ride(at: Long, kj: Double, minutes: Int = 30, video: String? = null) = rideRepository.saveRide(
             Ride(

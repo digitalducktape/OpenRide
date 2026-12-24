@@ -166,11 +166,12 @@ class InRideViewModel(
     /** Whether this Just Ride's record has had its celebration, on this screen or an earlier visit to it. */
     var recordCelebrated: Boolean by rideSessionManager::recordCelebrated
 
-    /** This class or timed Just Ride, [lengthSec] long, against the rider's own best; `null` while there's no race. */
+    /** This class or timed Just Ride, [lengthSec] long, against the rider's own best; `null` with nothing to beat or set again. */
     fun race(lengthSec: Int): Flow<RaceStandings?> = flow {
         val race = ClassRace(
             rideSessionManager.raceRivals(lengthSec, LengthFilter.of(lengthSec)::matches),
             lengthCounts = rideSessionManager.timedGoal.let { it == null || it.classLengthSec != null },
+            oldBests = rideSessionManager.bestsBeforeReset(LengthFilter.of(lengthSec)::matches),
         )
         // Nobody gains while the ride is paused, and no tick comes to say so.
         emitAll(
