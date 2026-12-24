@@ -2,20 +2,6 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
-## Unreleased
-
-### Added
-
-- The floating card shows the same power and heart rate zone gauges as the ride screens. ([#129](https://github.com/digitalducktape/openride/pull/129))
-
-### Changed
-
-- The floating card shows cadence, output and resistance in the same order as the ride screens. ([#129](https://github.com/digitalducktape/openride/pull/129))
-
-### Fixed
-
-- The floating card goes back to where you put it after you open and close the full card. It used to stay in the middle of the screen, over the video. ([#129](https://github.com/digitalducktape/openride/pull/129))
-
 ## 1.6.0 (2026-12-23)
 
 Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
