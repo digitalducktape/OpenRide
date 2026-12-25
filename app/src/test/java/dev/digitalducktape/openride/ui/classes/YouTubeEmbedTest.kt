@@ -105,6 +105,35 @@ class YouTubeEmbedTest {
     }
 
     @Test
+    fun `on an old WebView the page sets H264 and 1080p in the player's frame itself`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ", oldWebView = true)
+
+        assertTrue(html.contains("var oldWebView = true;"))
+        assertTrue(html.contains("var preferH264 = function (window) {"))
+        assertTrue(html.contains("preferH264(frame.contentWindow);"))
+        // One quality from the first frame: Auto's step up to 1080p freezes the picture there.
+        assertTrue(html.contains("inner.setPlaybackQualityRange('hd1080', 'hd1080');"))
+        // Watching starts before each player is built, so a rebuild (muting) is covered too…
+        val watch = html.indexOf("watchPlayerFrame();")
+        assertTrue(watch in 0 until html.indexOf("player = new YT.Player("))
+        // …and stops once the video plays, or can't.
+        assertTrue(
+            Regex("YT\\.PlayerState\\.PLAYING\\) \\{\\s+clearInterval\\(frameTimer\\);").containsMatchIn(html),
+        )
+        assertTrue(
+            Regex("onError: function \\(e\\) \\{[^}]+\\}\\s+clearInterval\\(frameTimer\\);").containsMatchIn(html),
+        )
+    }
+
+    @Test
+    fun `a newer WebView keeps YouTube's automatic quality`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ")
+
+        assertTrue(html.contains("var oldWebView = false;"))
+        assertTrue(html.contains("if (!oldWebView) { return; }"))
+    }
+
+    @Test
     fun `the codec pattern matches the types YouTube asks about, and leaves H264 and audio alone`() {
         val avoid = Regex("vp0?9|vp8|av01", RegexOption.IGNORE_CASE)
 
