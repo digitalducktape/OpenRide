@@ -498,8 +498,9 @@ private fun ClassPlayer(
                 )
                 // H.264 for the class (#73), set before the page loads so it is in place when
                 // the player first asks what the tablet can decode. A WebView too old for
-                // document-start scripts plays as before.
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                // document-start scripts leaves it to the page (oldWebView below).
+                val documentStartScripts = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                if (documentStartScripts) {
                     WebViewCompat.addDocumentStartJavaScript(
                         this,
                         YouTubeEmbed.H264_PREFERENCE_SCRIPT,
@@ -512,7 +513,12 @@ private fun ClassPlayer(
                 if (webViewMute) WebViewCompat.setAudioMuted(this, muted)
                 loadDataWithBaseURL(
                     YouTubeEmbed.BASE_URL,
-                    YouTubeEmbed.html(videoId, startMuted = muted && !webViewMute, hideCaptions = hideCaptions),
+                    YouTubeEmbed.html(
+                        videoId,
+                        startMuted = muted && !webViewMute,
+                        hideCaptions = hideCaptions,
+                        oldWebView = !documentStartScripts,
+                    ),
                     "text/html",
                     "utf-8",
                     null,
