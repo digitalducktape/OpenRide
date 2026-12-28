@@ -93,11 +93,12 @@ fun HomeRoute(
 /**
  * Home tab (PRD P0-7), stateless, under the shared top bar (which carries the rider): the week so
  * far, then *Ride again* (the rider's last class, with the result to beat, and the ones before it) beside *Just ride*,
- * which holds the screen's one primary action, **Start ride**, under its time goals. Along the
- * bottom, classes by length, and Games.
+ * which holds the screen's one primary action, **Start ride**, under its time goals, and *Games*
+ * (BETA) under that. Along the bottom, classes by length.
  *
  * Laid out for the 1280 × 528 dp between the top and bottom bars; the tiles take whatever height
- * is left, so the shell's notices (update, sensors offline) fit above without scrolling.
+ * is left, so the shell's notices (update, sensors offline) fit above without scrolling. A notice
+ * takes the room for the Games tile, so Games is then a button beside the class lengths.
  */
 @Composable
 fun HomeScreen(
@@ -116,59 +117,70 @@ fun HomeScreen(
         if (!uiState.goalEditingEnabled) showGoalDialog = false
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, bottom = OrSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
+        val roomForGames = maxHeight >= GamesTileFitsFrom
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
         ) {
-            Text(
-                text = uiState.rides?.weekLabel.orEmpty(),
-                style = OrType.Body,
-                color = OrColors.OnSurfaceMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            uiState.rides?.lifetimeDistanceLabel?.let { lifetime ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = lifetime,
+                    text = uiState.rides?.weekLabel.orEmpty(),
                     style = OrType.Body,
                     color = OrColors.OnSurfaceMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                uiState.rides?.lifetimeDistanceLabel?.let { lifetime ->
+                    Text(
+                        text = lifetime,
+                        style = OrType.Body,
+                        color = OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                    )
+                }
             }
+            Row(
+                // Both tiles share whatever height the shell leaves (less when a notice shows above),
+                // so Start sits low, near the rider's hand, and nothing ever scrolls.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+            ) {
+                RideAgainTile(
+                    rides = uiState.rides,
+                    onRideAgain = onRideAgain,
+                    onOpenClass = onOpenClass,
+                    onBrowseClasses = { onBrowseClasses(LengthFilter.Any) },
+                    modifier = Modifier.weight(4f).fillMaxHeight(),
+                )
+                Column(
+                    modifier = Modifier.weight(3f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+                ) {
+                    JustRideTile(
+                        uiState = uiState,
+                        onStartRide = onStartRide,
+                        onStartNewJustRide = onStartNewJustRide,
+                        onSetGoal = onSetGoal,
+                        onOtherGoal = { showGoalDialog = true },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    if (roomForGames) GamesTile(onOpenGames = onOpenGames)
+                }
+            }
+            BrowseTile(onBrowseClasses = onBrowseClasses, onOpenGames = onOpenGames.takeUnless { roomForGames })
         }
-        Row(
-            // Both tiles share whatever height the shell leaves (less when a notice shows above),
-            // so Start sits low, near the rider's hand, and nothing ever scrolls.
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
-        ) {
-            RideAgainTile(
-                rides = uiState.rides,
-                onRideAgain = onRideAgain,
-                onOpenClass = onOpenClass,
-                onBrowseClasses = { onBrowseClasses(LengthFilter.Any) },
-                modifier = Modifier.weight(4f).fillMaxHeight(),
-            )
-            JustRideTile(
-                uiState = uiState,
-                onStartRide = onStartRide,
-                onStartNewJustRide = onStartNewJustRide,
-                onSetGoal = onSetGoal,
-                onOtherGoal = { showGoalDialog = true },
-                modifier = Modifier.weight(3f).fillMaxHeight(),
-            )
-        }
-        BrowseTile(onBrowseClasses = onBrowseClasses, onOpenGames = onOpenGames)
     }
 
     if (showGoalDialog && uiState.goalEditingEnabled) {
@@ -355,9 +367,38 @@ private fun GoalChips(uiState: HomeUiState, onSetGoal: (RideGoal) -> Unit, onOth
     }
 }
 
-/** Classes by length, and the way into Games. */
+/** The way into Games, under Just ride. The whole tile opens it, like its button. */
 @Composable
-private fun BrowseTile(onBrowseClasses: (LengthFilter) -> Unit, onOpenGames: () -> Unit, modifier: Modifier = Modifier) {
+private fun GamesTile(onOpenGames: () -> Unit, modifier: Modifier = Modifier) {
+    OrTile(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onOpenGames,
+        contentPadding = PaddingValues(horizontal = OrSpacing.lg, vertical = OrSpacing.md),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    OrEyebrow(text = "🎮  Games", color = OrColors.Accent)
+                    OrBetaBadge()
+                }
+                Text(
+                    text = "Play your workout",
+                    style = OrType.Title,
+                    color = OrColors.OnBackground,
+                    modifier = Modifier.padding(top = OrSpacing.xs),
+                )
+            }
+            OrSecondaryButton(text = "Enter Games", onClick = onOpenGames)
+        }
+    }
+}
+
+/** Classes by length, and the way into Games when its tile doesn't fit ([onOpenGames] is null when it does). */
+@Composable
+private fun BrowseTile(onBrowseClasses: (LengthFilter) -> Unit, onOpenGames: (() -> Unit)?, modifier: Modifier = Modifier) {
     OrTile(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = OrSpacing.lg, vertical = OrSpacing.sm + OrSpacing.xs),
@@ -370,12 +411,17 @@ private fun BrowseTile(onBrowseClasses: (LengthFilter) -> Unit, onOpenGames: () 
             BrowseLengths.forEach { length ->
                 OrSecondaryButton(text = length.label.removePrefix("About "), onClick = { onBrowseClasses(length) })
             }
-            Spacer(modifier = Modifier.weight(1f))
-            OrBetaBadge()
-            OrSecondaryButton(text = "Games", onClick = onOpenGames)
+            if (onOpenGames != null) {
+                Spacer(modifier = Modifier.weight(1f))
+                OrBetaBadge()
+                OrSecondaryButton(text = "Games", onClick = onOpenGames)
+            }
         }
     }
 }
+
+/** With less height than this, the Games tile would push Start ride off the Just ride tile. */
+private val GamesTileFitsFrom = 460.dp
 
 private val ThumbnailHeight = 190.dp
 
