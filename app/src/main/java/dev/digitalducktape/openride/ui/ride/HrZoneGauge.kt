@@ -4,15 +4,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,10 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,16 +27,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrHeartRateZoneColors
-import dev.digitalducktape.openride.ui.designsystem.OrShapes
-import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -140,8 +127,9 @@ internal enum class HrThermometerStage {
  * - In Z5 (90%..100%+ of [maxHeartRateBpm]), segment 5 grows upward and the white marker becomes a
  *   vertical thermometer (`Warm` at 90%, `Hot` at 95%, brimming `Redline` + subtle heat shimmer at
  *   >=98% and above 100%).
- * - Compact slots (`segmentHeight < 6.dp`, e.g. floating metrics card) gracefully fall back to the
- *   bottom-anchored raised Z5 bar with a crimson-tipped marker.
+ * - Compact slots (`segmentHeight < 6.dp`) gracefully fall back to the
+ *   bottom-anchored raised Z5 bar with a crimson-tipped marker. [headroom] reserves space for the
+ *   thermometer above the rail in tight layouts.
  */
 @Composable
 fun HrZoneGauge(
@@ -153,6 +141,9 @@ fun HrZoneGauge(
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
     animate: Boolean = true,
+    headroom: Dp = 0.dp,
+    trackBackground: Color = Color.Transparent,
+    inactiveSegmentAlpha: Float = 0.32f,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = HeartRateZone.positionInGauge(bpm, maxHeartRateBpm)
@@ -187,7 +178,7 @@ fun HrZoneGauge(
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
         else -> "No heart rate reading"
     }
-    val canvasHeight = segmentHeight + 8.dp
+    val canvasHeight = segmentHeight + 8.dp + headroom
 
     Canvas(
         modifier = modifier
@@ -198,10 +189,12 @@ fun HrZoneGauge(
         val count = HeartRateZone.entries.size
         val gapPx = gap.toPx()
         val trackWidth = size.width.coerceAtLeast(1f)
+        val backed = trackBackground.alpha > 0f
+        val trackInset = if (backed) ZoneGaugeTrackPadding.toPx() else 0f
         val totalGap = gapPx * (count - 1)
-        val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
+        val segWidth = ((trackWidth - 2 * trackInset - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
-        val baselineY = size.height - 2.dp.toPx()
+        val baselineY = size.height - if (backed) trackInset else 2.dp.toPx()
         val cornerPx = 2.dp.toPx()
         val z5Ramp = if (hasLiveSignal) ((animatedPos - 0.8f) / 0.2f).coerceIn(0f, 1f) else 0f
 
@@ -212,8 +205,19 @@ fun HrZoneGauge(
             HrThermometerStage.Redline -> baseBarHeight + 4.5.dp.toPx()
         }
 
+        if (backed) {
+            drawZoneGaugeTrack(
+                color = trackBackground,
+                trackWidth = trackWidth,
+                baselineY = baselineY,
+                segmentHeight = baseBarHeight,
+                lastSegmentHeight = z5Height,
+                lastSegmentLeft = trackInset + (count - 1) * (segWidth + gapPx),
+            )
+        }
+
         for (i in 0 until count) {
-            val left = i * (segWidth + gapPx)
+            val left = trackInset + i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
             val isZ5Seg = i == count - 1
             val segHeight = if (isZ5Seg && (effectiveStage != HrThermometerStage.Normal || z5Ramp > 0f)) {
@@ -228,7 +232,7 @@ fun HrZoneGauge(
                 isZ5Seg && effectiveStage == HrThermometerStage.Hot -> ThermoHotBody
                 !hasLiveSignal && activeIndex == null -> inactiveColor
                 isActiveSeg || (isZ5Seg && effectiveStage != HrThermometerStage.Normal) -> baseColor
-                else -> baseColor.copy(alpha = 0.32f)
+                else -> baseColor.copy(alpha = inactiveSegmentAlpha)
             }
             drawRoundRect(
                 color = segColor,
@@ -244,14 +248,15 @@ fun HrZoneGauge(
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
             val outlinePx = 1.dp.toPx()
             val markerW = 3.dp.toPx()
-            val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val minX = if (showThermometer) {
-                (count - 1) * (segWidth + gapPx) + 4.dp.toPx()
+            val rawX = trackInset + segIdx * (segWidth + gapPx) + localFrac * segWidth
+            val peakInset = minOf(4.dp.toPx(), segWidth / 2f)
+            val rightInset = if (showThermometer) peakInset else markerW / 2f + outlinePx
+            val minX = trackInset + if (showThermometer) {
+                (count - 1) * (segWidth + gapPx) + peakInset
             } else {
-                markerW / 2f + outlinePx
+                rightInset
             }
-            val rightInset = if (showThermometer) 4.dp.toPx() else (markerW / 2f + outlinePx)
-            val maxX = (trackWidth - rightInset).coerceAtLeast(minX)
+            val maxX = (trackWidth - trackInset - rightInset).coerceAtLeast(minX)
             val centerX = rawX.coerceIn(minX, maxX)
 
             if (showThermometer) {
@@ -468,37 +473,3 @@ private fun DrawScope.drawRisingThermometer(
 
 /** Takes up room without being drawn or read out, so a zone tag can come and go without moving its neighbours. */
 internal fun Modifier.spaceOnly(): Modifier = alpha(0f).clearAndSetSemantics {}
-
-/**
- * Compact neutral-text HR zone pill (`Z3` with a coloured swatch dot on a solid dark surface)
- * for tight slots or translucent/see-through overlays where coloured numerals would lose contrast
- * over video.
- */
-@Composable
-fun HrZonePill(
-    zone: HeartRateZone,
-    modifier: Modifier = Modifier,
-    containerColor: Color = OrColors.SurfaceRaised,
-) {
-    Row(
-        modifier = modifier
-            .clip(OrShapes.Pill)
-            .background(containerColor)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .semantics { contentDescription = "Zone ${zone.number} ${zone.label}" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(hrZoneColor(zone), CircleShape),
-        )
-        Text(
-            text = "Z${zone.number}",
-            style = OrType.Badge.copy(fontWeight = FontWeight.Bold),
-            color = OrColors.OnBackground,
-            maxLines = 1,
-        )
-    }
-}

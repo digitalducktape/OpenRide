@@ -24,12 +24,12 @@ enum class FloatingMode {
 }
 
 /**
- * The numbers the compact row can show, in the order it shows them. The rider picks which from
+ * The numbers the compact row can show, in the ride dock's order. The rider picks which from
  * the expanded card (#100: "customizable metrics"); the expanded card always shows them all.
  */
 enum class FloatingMetricId(val label: String, val unit: String) {
-    Output("Output", "W"),
     Cadence("Cadence", "rpm"),
+    Output("Output", "W"),
     Resistance("Resistance", "%"),
     HeartRate("Heart rate", "bpm"),
     Speed("Speed", "mph"),
@@ -39,7 +39,7 @@ enum class FloatingMetricId(val label: String, val unit: String) {
 
     companion object {
         /** The row before the rider changes it: the bike's own three, and heart rate with a strap. */
-        val DEFAULT_ROW: List<FloatingMetricId> = listOf(Output, Cadence, Resistance, HeartRate)
+        val DEFAULT_ROW: List<FloatingMetricId> = listOf(Cadence, Output, Resistance, HeartRate)
 
         /** More than this and the row is wider than half the screen at the medium size. */
         const val MAX_ROW = 5
@@ -54,10 +54,10 @@ enum class FloatingMetricId(val label: String, val unit: String) {
             return entries.filter { it in next }
         }
 
-        /** Parses [encode]'s output; anything unreadable falls back to [DEFAULT_ROW]. */
+        /** Parses [encode]'s output into display order; anything unreadable falls back to [DEFAULT_ROW]. */
         fun decode(text: String?): List<FloatingMetricId> {
             val ids = text.orEmpty().split(',').mapNotNull { name -> entries.firstOrNull { it.name == name } }
-            return ids.distinct().take(MAX_ROW).ifEmpty { DEFAULT_ROW }
+            return ids.distinct().take(MAX_ROW).sorted().ifEmpty { DEFAULT_ROW }
         }
 
         fun encode(ids: List<FloatingMetricId>): String = ids.joinToString(",") { it.name }
@@ -146,26 +146,27 @@ object FloatingMetricsLabels {
     fun compact(ride: InRideUiState, chosen: List<FloatingMetricId> = FloatingMetricId.DEFAULT_ROW): List<FloatingMetric> =
         chosen.mapNotNull { metric(it, ride) }
 
-    /** The expanded card's big numbers, each with its average and best under it. */
+    /** The expanded card's live bike readings, plus heart rate when available. */
     fun primary(ride: InRideUiState): List<FloatingMetric> =
-        listOf(FloatingMetricId.Output, FloatingMetricId.Cadence, FloatingMetricId.Resistance).mapNotNull { metric(it, ride) }
+        listOf(FloatingMetricId.Cadence, FloatingMetricId.Output, FloatingMetricId.Resistance, FloatingMetricId.HeartRate)
+            .mapNotNull { metric(it, ride) }
 
     /** The expanded card's second row: everything else. */
     fun secondary(ride: InRideUiState): List<FloatingMetric> =
-        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
+        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput)
             .mapNotNull { metric(it, ride) }
 
     /**
-     * The expanded card's "More stats": averages and bests, then everything the big three leave out.
+     * The expanded card's "More stats": averages and bests, then everything the live metrics leave out.
      * Each is a label and a value with its unit ("Avg output", "161 W").
      */
     fun details(ride: InRideUiState): List<Pair<String, String>> = buildList {
-        add("Avg output" to "${ride.aggregates.avgPower} W")
-        add("Best output" to "${ride.aggregates.maxPower} W")
         add("Avg cadence" to "${ride.aggregates.avgCadence} rpm")
         add("Best cadence" to "${ride.aggregates.maxCadence} rpm")
+        add("Avg output" to "${ride.aggregates.avgPower} W")
+        add("Best output" to "${ride.aggregates.maxPower} W")
         add("Avg resistance" to "${ride.aggregates.avgResistance} %")
-        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput, FloatingMetricId.HeartRate)
+        listOf(FloatingMetricId.Speed, FloatingMetricId.Distance, FloatingMetricId.TotalOutput)
             .forEach { id -> metric(id, ride)?.let { add(it.label to "${it.value} ${it.unit}") } }
     }
 
@@ -184,9 +185,6 @@ object FloatingMetricsLabels {
         ride.isPaused -> "Paused"
         else -> null
     }
-
-    /** "Z3 Tempo", or null without an FTP (or with the sensors down). */
-    fun zone(ride: InRideUiState): String? = ride.currentZone?.let { "Z${it.number} ${it.label}" }
 
     /** "Z3", or null without a max HR (or while HR is disconnected / non-positive). */
     fun hrZone(ride: InRideUiState): String? = ride.currentHrZone?.let { "Z${it.number}" }

@@ -123,6 +123,7 @@ internal enum class PowerMatchStage {
  * - In Z7 (150%..200%+ FTP), segment 7 rises upward while the white marker morphs through three
  *   stages: unlit matchstick (`Emerging` at 150%), dancing flame (`Lit` at 180%), and roaring
  *   engulfing fire + rising embers (`Blaze` at >=195% and above 200% FTP).
+ * - [headroom] reserves space above the rail for the flame in tight layouts.
  * - The ~12.5 fps flat-Canvas fire ticker runs ONLY during active Lit/Blaze sprints, reads phase
  *   strictly inside the draw lambda (zero recompositions), and reuses a single pre-allocated [Path].
  */
@@ -136,6 +137,9 @@ fun PowerZoneGauge(
     gap: Dp = 3.dp,
     inactiveColor: Color = OrColors.Outline,
     animate: Boolean = true,
+    headroom: Dp = 0.dp,
+    trackBackground: Color = Color.Transparent,
+    inactiveSegmentAlpha: Float = 0.32f,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = PowerZone.positionInGauge(powerWatts, ftpWatts)
@@ -167,12 +171,12 @@ fun PowerZoneGauge(
 
     val flamePath = remember { Path() }
     val description = when {
-        effectiveStage == PowerMatchStage.Blaze -> "Power zone 7 neuromuscular, full blaze"
-        effectiveStage == PowerMatchStage.Lit -> "Power zone 7 neuromuscular, match lit"
+        showMatchstick && effectiveStage == PowerMatchStage.Blaze -> "Power zone 7 neuromuscular, full blaze"
+        showMatchstick && effectiveStage == PowerMatchStage.Lit -> "Power zone 7 neuromuscular, match lit"
         zone != null -> "Power zone ${zone.number}, ${zone.label}"
         else -> "Power zones"
     }
-    val canvasHeight = segmentHeight + 8.dp
+    val canvasHeight = segmentHeight + 8.dp + headroom
 
     Canvas(
         modifier = modifier
@@ -183,10 +187,12 @@ fun PowerZoneGauge(
         val count = PowerZone.entries.size
         val gapPx = gap.toPx()
         val trackWidth = size.width.coerceAtLeast(1f)
+        val backed = trackBackground.alpha > 0f
+        val trackInset = if (backed) ZoneGaugeTrackPadding.toPx() else 0f
         val totalGap = gapPx * (count - 1)
-        val segWidth = ((trackWidth - totalGap) / count).coerceAtLeast(1f)
+        val segWidth = ((trackWidth - 2 * trackInset - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
-        val baselineY = size.height - 2.dp.toPx()
+        val baselineY = size.height - if (backed) trackInset else 2.dp.toPx()
         val cornerPx = 2.dp.toPx()
         val z7Start = (count - 1).toFloat() / count.toFloat()
         val z7Ramp = if (hasLiveSignal) ((animatedPos - z7Start) / (1f - z7Start)).coerceIn(0f, 1f) else 0f
@@ -198,8 +204,19 @@ fun PowerZoneGauge(
             PowerMatchStage.Blaze -> baseBarHeight + 4.5.dp.toPx()
         }
 
+        if (backed) {
+            drawZoneGaugeTrack(
+                color = trackBackground,
+                trackWidth = trackWidth,
+                baselineY = baselineY,
+                segmentHeight = baseBarHeight,
+                lastSegmentHeight = z7Height,
+                lastSegmentLeft = trackInset + (count - 1) * (segWidth + gapPx),
+            )
+        }
+
         for (i in 0 until count) {
-            val left = i * (segWidth + gapPx)
+            val left = trackInset + i * (segWidth + gapPx)
             val isActiveSeg = i == activeIndex
             val isZ7Seg = i == count - 1
             val segHeight = if (isZ7Seg && (effectiveStage != PowerMatchStage.Normal || z7Ramp > 0f)) {
@@ -214,7 +231,7 @@ fun PowerZoneGauge(
                 isZ7Seg && effectiveStage == PowerMatchStage.Lit -> MatchZ7LitBody
                 !hasLiveSignal && activeIndex == null -> inactiveColor
                 isActiveSeg || (isZ7Seg && effectiveStage != PowerMatchStage.Normal) -> baseColor
-                else -> baseColor.copy(alpha = 0.32f)
+                else -> baseColor.copy(alpha = inactiveSegmentAlpha)
             }
             drawRoundRect(
                 color = segColor,
@@ -230,14 +247,15 @@ fun PowerZoneGauge(
             val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
             val outlinePx = 1.dp.toPx()
             val markerW = 3.dp.toPx()
-            val rawX = segIdx * (segWidth + gapPx) + localFrac * segWidth
-            val minX = if (showMatchstick) {
-                (count - 1) * (segWidth + gapPx) + 3.5.dp.toPx()
+            val rawX = trackInset + segIdx * (segWidth + gapPx) + localFrac * segWidth
+            val peakInset = minOf(3.5.dp.toPx(), segWidth / 2f)
+            val rightInset = if (showMatchstick) peakInset else markerW / 2f + outlinePx
+            val minX = trackInset + if (showMatchstick) {
+                (count - 1) * (segWidth + gapPx) + peakInset
             } else {
-                markerW / 2f + outlinePx
+                rightInset
             }
-            val rightInset = if (showMatchstick) 3.5.dp.toPx() else (markerW / 2f + outlinePx)
-            val maxX = (trackWidth - rightInset).coerceAtLeast(minX)
+            val maxX = (trackWidth - trackInset - rightInset).coerceAtLeast(minX)
             val centerX = rawX.coerceIn(minX, maxX)
 
             if (showMatchstick) {

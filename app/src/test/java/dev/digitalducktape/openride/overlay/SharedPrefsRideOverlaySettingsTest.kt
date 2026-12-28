@@ -31,6 +31,8 @@ class SharedPrefsRideOverlaySettingsTest {
             seeThrough = true,
             x = 640,
             y = 48,
+            width = 742,
+            height = 176,
         )
         SharedPrefsRideOverlaySettings(context).update { wanted }
 
