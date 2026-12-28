@@ -63,6 +63,8 @@ import dev.digitalducktape.openride.core.heartrate.strapWanted
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
+import dev.digitalducktape.openride.core.ride.IntervalSettings
+import dev.digitalducktape.openride.core.ride.SharedPrefsIntervalSettings
 import dev.digitalducktape.openride.core.ride.AndroidRideLifecycleBroadcaster
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.SharedPrefsAutoPauseSettings
@@ -320,6 +322,8 @@ class AppContainer(private val applicationContext: Context) {
     val unitsSettings: UnitsSettings by lazy { SharedPrefsUnitsSettings(applicationContext) }
 
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
+    val intervalSettings: IntervalSettings by lazy { SharedPrefsIntervalSettings(applicationContext) }
+
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
 
     /** Whether YouTube classes start with captions hidden: off (YouTube decides) unless the rider turns it on. */

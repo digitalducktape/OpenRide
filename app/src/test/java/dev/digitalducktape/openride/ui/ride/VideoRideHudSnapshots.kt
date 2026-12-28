@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.music.NowPlaying
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -123,6 +124,7 @@ class VideoRideHudSnapshots {
 
         val cases = listOf(
             Shot("video-hud-live-hr", liveHr),
+            Shot("video-hud-intervals", liveHr.copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 1_300)),
             Shot("video-hud-live-hr-no-ftp", liveHr.copy(ftp = null)),
             Shot("video-hud-live-hr-cadence-graph", liveHr, graphMetric = EffortGraphMetric.CADENCE),
             Shot(

@@ -2,6 +2,12 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
+## Unreleased
+
+### Added
+
+- Interval workouts. Tap **Intervals** on the Home screen, pick a preset or set your own warm-up, rounds and cooldown, then start a ride. Just Ride shows the current part, a countdown, the effort and cadence to aim for, and the whole workout as bars; the floating card and classes show the countdown. Beeps mark each change.
+
 ## 1.6.0 (2026-12-23)
 
 Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!

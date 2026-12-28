@@ -2,6 +2,7 @@ package dev.digitalducktape.openride.ui.floating
 
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
@@ -183,6 +184,13 @@ object FloatingMetricsLabels {
         ride.autoPaused -> "Auto-paused"
         ride.isPaused -> "Paused"
         else -> null
+    }
+
+    /** An interval workout's countdown and part ("3:07" to "Hard 2 of 4"), or null without a workout. */
+    fun interval(ride: InRideUiState): Pair<String, String>? {
+        val workout = ride.intervalWorkout ?: return null
+        val cue = ride.intervalCue ?: return "Done" to "Workout"
+        return IntervalLabels.countdown(cue.remainingSec) to IntervalLabels.name(cue.segment, workout)
     }
 
     /** "Z3 Tempo", or null without an FTP (or with the sensors down). */

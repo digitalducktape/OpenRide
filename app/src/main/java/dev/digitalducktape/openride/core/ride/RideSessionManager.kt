@@ -115,6 +115,13 @@ class RideSessionManager(
     /** The rider's pre-ride target (PRD P1-3), if any. Set via [setGoal] before [start]. */
     val goal: StateFlow<RideGoal> = _goal.asStateFlow()
 
+    private val _intervalOffsetSec = MutableStateFlow(0)
+    /**
+     * How far skips have moved an interval workout ([RideGoal.Intervals]) from the ride's clock:
+     * the position in the workout is [elapsedSec] plus this. The ride's own time never changes.
+     */
+    val intervalOffsetSec: StateFlow<Int> = _intervalOffsetSec.asStateFlow()
+
     /**
      * `true` only while [RideSessionState.Active] — a UI-agnostic signal the activity maps
      * to `FLAG_KEEP_SCREEN_ON` (PRD P0-10). Deliberately `false` while
@@ -195,6 +202,7 @@ class RideSessionManager(
         maxCadenceSeen = 0
         maxPowerSeen = 0
         _elapsedSec.value = 0
+        _intervalOffsetSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
@@ -258,6 +266,17 @@ class RideSessionManager(
     fun setGoal(goal: RideGoal) {
         if (_state.value != RideSessionState.Idle) return
         _goal.value = goal
+    }
+
+    /** Moves the interval workout to its next segment, or back one. No-op without a workout or a ride under way. */
+    fun skipInterval(forward: Boolean) {
+        val workout = (_goal.value as? RideGoal.Intervals)?.workout ?: return
+        val current = _state.value
+        if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
+        val elapsed = _elapsedSec.value
+        val position = elapsed + _intervalOffsetSec.value
+        val target = if (forward) workout.skipForward(position) else workout.skipBack(position)
+        _intervalOffsetSec.value = target - elapsed
     }
 
     /**
@@ -392,6 +411,7 @@ class RideSessionManager(
         _isRideActive.value = false
         resetFreewheelTracking()
         _elapsedSec.value = 0
+        _intervalOffsetSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         synchronized(sampleBufferLock) {
@@ -438,6 +458,7 @@ class RideSessionManager(
         _autoPaused.value = false
         resetFreewheelTracking()
         _elapsedSec.value = 0
+        _intervalOffsetSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         synchronized(sampleBufferLock) {

@@ -1,0 +1,100 @@
+package dev.digitalducktape.openride.ui.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
+import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrSpacing
+import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
+import dev.digitalducktape.openride.ui.designsystem.component.OrFormDialog
+import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
+
+/** The interval form's steps (plain-JUnit testable): finer for short efforts, never out of range. */
+internal object IntervalForm {
+    private const val MAX_EFFORT_SEC = 20 * 60
+    private const val MAX_EASY_SEC = 30 * 60
+
+    fun rounds(now: Int, up: Boolean): Int = (now + if (up) 1 else -1).coerceIn(1, 20)
+
+    /** Warm-up and cooldown: whole minutes, 0 to leave the part out. */
+    fun easy(now: Int, up: Boolean): Int = (now + if (up) 60 else -60).coerceIn(0, MAX_EASY_SEC)
+
+    /** Hard and recovery: 10 s steps up to a minute, 30 s after. */
+    fun effort(now: Int, up: Boolean): Int {
+        val step = if (now < 60 || (now == 60 && !up)) 10 else 30
+        return (now + if (up) step else -step).coerceIn(10, MAX_EFFORT_SEC)
+    }
+}
+
+/** Sets up an interval workout with big − / + buttons: a preset to start from, then each part's length. */
+@Composable
+fun IntervalDialog(
+    initial: IntervalWorkout,
+    onDismiss: () -> Unit,
+    onUse: (IntervalWorkout) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var workout by remember { mutableStateOf(initial) }
+    OrFormDialog(
+        title = "Interval workout",
+        confirmText = "Use workout",
+        onConfirm = { onUse(workout) },
+        onDismiss = onDismiss,
+        modifier = modifier,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+            modifier = Modifier.padding(bottom = OrSpacing.md),
+        ) {
+            IntervalWorkout.PRESETS.forEach { (name, preset) ->
+                OrChip(text = name, selected = workout == preset, onClick = { workout = preset })
+            }
+        }
+        val w = workout
+        Stepper("Warm-up", IntervalLabels.length(w.warmUpSec)) { workout = w.copy(warmUpSec = IntervalForm.easy(w.warmUpSec, it)) }
+        Stepper("Rounds", "${w.rounds}") { workout = w.copy(rounds = IntervalForm.rounds(w.rounds, it)) }
+        Stepper("Hard", IntervalLabels.length(w.hardSec)) { workout = w.copy(hardSec = IntervalForm.effort(w.hardSec, it)) }
+        Stepper("Recovery", IntervalLabels.length(w.recoverySec)) { workout = w.copy(recoverySec = IntervalForm.effort(w.recoverySec, it)) }
+        Stepper("Cooldown", IntervalLabels.length(w.cooldownSec)) { workout = w.copy(cooldownSec = IntervalForm.easy(w.cooldownSec, it)) }
+        Text(
+            text = "Total ${IntervalLabels.length(w.totalSec)}",
+            style = OrType.Subtitle,
+            color = OrColors.OnBackground,
+            modifier = Modifier.padding(top = OrSpacing.sm),
+        )
+    }
+}
+
+@Composable
+private fun Stepper(label: String, value: String, onStep: (up: Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = OrType.Body, color = OrColors.OnBackground, modifier = Modifier.weight(1f))
+        OrSecondaryButton("−", onClick = { onStep(false) }, modifier = Modifier.semantics { contentDescription = "Less $label" })
+        Text(
+            value,
+            style = OrType.Subtitle,
+            color = OrColors.OnBackground,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.width(96.dp),
+        )
+        OrSecondaryButton("+", onClick = { onStep(true) }, modifier = Modifier.semantics { contentDescription = "More $label" })
+    }
+}

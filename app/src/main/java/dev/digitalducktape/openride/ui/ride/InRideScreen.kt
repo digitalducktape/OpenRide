@@ -64,6 +64,7 @@ fun InRideScreen(
         uiState = uiState,
         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
         onEndRide = { showEndConfirmation = true },
+        onSkipInterval = viewModel::skipInterval,
         modifier = modifier,
     )
 
@@ -91,6 +92,7 @@ internal fun InRideContent(
     onPauseResume: () -> Unit,
     onEndRide: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipInterval: (forward: Boolean) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
         // Goal progress runs across the very top edge (matching the video ride's strip).
@@ -132,6 +134,21 @@ internal fun InRideContent(
             OutputHero(
                 uiState = uiState,
                 modifier = Modifier.align(Alignment.Center),
+            )
+
+            IntervalBars(
+                uiState = uiState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = OrSpacing.lg)
+                    .width(560.dp),
+            )
+            IntervalPanel(
+                uiState = uiState,
+                onSkip = onSkipInterval,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = OrSpacing.xxl, end = OrSpacing.ScreenGutter),
             )
 
             uiState.routePosition?.let { position ->
@@ -284,5 +301,6 @@ private fun RouteProgressRow(
 private fun goalShortLabel(goal: RideGoal): String = when (goal) {
     is RideGoal.Duration -> "Goal ${TimeFormat.elapsed(goal.targetSec)}"
     is RideGoal.Output -> "Goal %.0f kJ".format(goal.targetKj)
+    is RideGoal.Intervals -> "${IntervalLabels.length(goal.workout.totalSec)} workout"
     RideGoal.None -> ""
 }

@@ -9,6 +9,8 @@ import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
+import dev.digitalducktape.openride.core.ride.IntervalCue
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
@@ -79,7 +81,16 @@ data class InRideUiState(
     val recentSamples: List<RideSample> = emptyList(),
     /** What the rider reads speed and distance in (#103); the numbers above stay mph and miles. */
     val units: UnitSystem = UnitSystem.Imperial,
+    /** How far skips have moved the interval workout from the ride's clock. */
+    val intervalOffsetSec: Int = 0,
 ) {
+    /** The interval workout being ridden, or `null`. */
+    val intervalWorkout: IntervalWorkout? get() = (goal as? RideGoal.Intervals)?.workout
+    val intervalPositionSec: Int get() = elapsedSec + intervalOffsetSec
+
+    /** The workout's current part, or `null` without a workout or once it's complete. */
+    val intervalCue: IntervalCue? get() = intervalWorkout?.cueAt(intervalPositionSec)
+
     val sensorsAvailable: Boolean get() = !sensorsOffline
     val isPaused: Boolean get() = sessionState == RideSessionState.Paused
 
@@ -115,6 +126,8 @@ data class InRideUiState(
                 ?.let { (elapsedSec.toDouble() / it).coerceIn(0.0, 1.0) }
             is RideGoal.Output -> (g.targetKj.takeIf { it > 0.0 })
                 ?.let { (liveOutputKj / it).coerceIn(0.0, 1.0) }
+            is RideGoal.Intervals -> (g.workout.totalSec.takeIf { it > 0 })
+                ?.let { (intervalPositionSec.toDouble() / it).coerceIn(0.0, 1.0) }
         }
 }
 
@@ -146,6 +159,8 @@ class InRideViewModel(
     fun pause() = feed.pause()
 
     fun resume() = feed.resume()
+
+    fun skipInterval(forward: Boolean) = feed.skipInterval(forward)
 
     /**
      * Stops the ride and persists it. Deliberately does *not* call
@@ -248,11 +263,11 @@ class LiveRideFeed(
 
     val uiState: Flow<InRideUiState> = combine(
         coreFlow,
-        rideSessionManager.goal,
+        combine(rideSessionManager.goal, rideSessionManager.intervalOffsetSec, ::Pair),
         profileTargetsFlow,
         secondaryFlow,
         units,
-    ) { core, goal, targets, secondary, units ->
+    ) { core, (goal, intervalOffsetSec), targets, secondary, units ->
         InRideUiState(
             elapsedSec = core.elapsedSec,
             sessionState = core.sessionState,
@@ -271,6 +286,7 @@ class LiveRideFeed(
             distanceMiles = secondary.distanceMiles,
             recentSamples = secondary.recentSamples,
             units = units,
+            intervalOffsetSec = intervalOffsetSec,
         )
     }.map { state ->
         // Map the ride's distance onto the active route for the grade/progress overlay (T21).
@@ -280,6 +296,8 @@ class LiveRideFeed(
     fun pause() = rideSessionManager.pause()
 
     fun resume() = rideSessionManager.resume()
+
+    fun skipInterval(forward: Boolean) = rideSessionManager.skipInterval(forward)
 
     /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
     suspend fun endRide(): Ride? = rideSessionManager.stop()

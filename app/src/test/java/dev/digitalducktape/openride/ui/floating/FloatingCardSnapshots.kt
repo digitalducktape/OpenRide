@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
@@ -100,6 +102,9 @@ class FloatingCardSnapshots {
             add(Shot("row", history, FloatingMode.Compact))
             add(Shot("full", history, FloatingMode.Expanded))
             add(Shot("full-more-stats", history, FloatingMode.Expanded, details = true))
+            val intervals = history.copy(ride = ride.copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour)))
+            add(Shot("intervals-row", intervals, FloatingMode.Compact))
+            add(Shot("intervals-full", intervals, FloatingMode.Expanded))
             add(Shot("bubble", history, FloatingMode.Bubble))
             add(Shot("bubble-paused", paused, FloatingMode.Bubble))
             add(Shot("bubble-extreme-small", extreme, FloatingMode.Bubble, scale = FloatingScale.MIN))

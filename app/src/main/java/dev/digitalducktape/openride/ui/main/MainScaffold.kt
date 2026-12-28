@@ -110,6 +110,7 @@ fun MainScaffold(
                 appContainer.profileRepository,
                 appContainer.rideSessionManager,
                 routeLoaded = { appContainer.routeHolder.activeRoute.value != null },
+                intervalSettings = appContainer.intervalSettings,
             )
         },
     )

@@ -79,6 +79,8 @@ import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.HrZonePill
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
+import dev.digitalducktape.openride.ui.ride.intervalColor
 import dev.digitalducktape.openride.ui.ride.spaceOnly
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
@@ -281,6 +283,9 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
             valueStyle = RowValue,
             labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else OrColors.OnSurfaceMuted,
         )
+        FloatingMetricsLabels.interval(ride)?.let { (left, name) ->
+            Stat(left, null, name, RowValue, valueColor = ride.intervalCue?.let { intervalColor(it.segment.kind) } ?: OrColors.Success)
+        }
         FloatingMetricsLabels.compact(ride, row).forEach { metric ->
             val showHrZones = metric.id == FloatingMetricId.HeartRate && ride.hasHeartRateZones
             val hrZone = ride.currentHrZone
@@ -348,6 +353,20 @@ private fun Expanded(
             }
 
             Spacer(Modifier.height(OrSpacing.md))
+            FloatingMetricsLabels.interval(ride)?.let { (left, name) ->
+                val color = ride.intervalCue?.let { intervalColor(it.segment.kind) } ?: OrColors.Success
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+                    Text(left, style = PrimaryValue.onCard(), color = color, maxLines = 1)
+                    Column {
+                        Text(name, style = OrType.Subtitle.onCard(), color = OrColors.OnBackground, maxLines = 1)
+                        ride.intervalCue?.let {
+                            val aim = "${IntervalLabels.cadence(it.segment.kind)} rpm · effort ${it.segment.kind.effort}"
+                            Text(aim, style = Label.onCard(), color = OrColors.OnSurfaceMuted, maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(OrSpacing.md))
+            }
             // The three bike numbers, evenly across the card; output leads, in its zone colour.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 val big = FloatingMetricsLabels.primary(ride)

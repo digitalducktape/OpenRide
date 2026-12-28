@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -52,6 +53,8 @@ fun HomeRoute(
         uiState = uiState,
         onStartRide = { if (viewModel.startQuickRide()) onQuickStart() },
         onSetGoal = viewModel::setGoal,
+        lastIntervals = { viewModel.lastIntervals },
+        onUseIntervals = viewModel::useIntervals,
         onOpenGames = onOpenGames,
         modifier = modifier,
     )
@@ -73,8 +76,11 @@ fun HomeScreen(
     onSetGoal: (RideGoal) -> Unit,
     onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
+    lastIntervals: () -> IntervalWorkout = { IntervalWorkout.FourByFour },
+    onUseIntervals: (IntervalWorkout) -> Unit = {},
 ) {
     var showGoalDialog by remember { mutableStateOf(false) }
+    var showIntervalDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -94,6 +100,7 @@ fun HomeScreen(
                 uiState = uiState,
                 onStartRide = onStartRide,
                 onEditGoal = { showGoalDialog = true },
+                onEditIntervals = { showIntervalDialog = true },
                 modifier = Modifier.weight(3f).fillMaxHeight(),
             )
             GamesTile(
@@ -101,6 +108,17 @@ fun HomeScreen(
                 modifier = Modifier.weight(2f).fillMaxHeight(),
             )
         }
+    }
+
+    if (showIntervalDialog) {
+        IntervalDialog(
+            initial = remember { lastIntervals() },
+            onDismiss = { showIntervalDialog = false },
+            onUse = {
+                onUseIntervals(it)
+                showIntervalDialog = false
+            },
+        )
     }
 
     if (showGoalDialog) {
@@ -120,6 +138,7 @@ private fun JustRideTile(
     uiState: HomeUiState,
     onStartRide: () -> Unit,
     onEditGoal: () -> Unit,
+    onEditIntervals: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OrTile(modifier = modifier) {
@@ -147,6 +166,7 @@ private fun JustRideTile(
                 color = if (uiState.goal == RideGoal.None) OrColors.OnSurfaceMuted else OrColors.OnBackground,
                 modifier = Modifier.weight(1f),
             )
+            OrSecondaryButton(text = "Intervals", onClick = onEditIntervals, modifier = Modifier.padding(end = OrSpacing.sm))
             OrSecondaryButton(text = uiState.goalActionLabel, onClick = onEditGoal)
         }
         OrPrimaryButton(
