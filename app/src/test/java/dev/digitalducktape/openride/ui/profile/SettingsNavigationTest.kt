@@ -135,6 +135,7 @@ class SettingsNavigationTest {
                 onMusicAppChosen = {},
                 musicControlsOn = musicControlsOn,
                 onManageMusicControls = { callbacks += "music" },
+                onAdvancedOpened = { callbacks += "advanced" },
                 modifier = Modifier.size(BikeWindow.Width, height).background(OrColors.Background),
             )
         }
@@ -291,7 +292,7 @@ class SettingsNavigationTest {
         compose.onNodeWithText("Advanced").performClick()
         compose.onNodeWithContentDescription(TelemetryLabels.SETTINGS_TITLE).assertIsOn()
         assertEquals(
-            listOf("profile", "heart", "sources", "music", "about", "webhook", "telemetry"),
+            listOf("profile", "heart", "sources", "music", "about", "advanced", "webhook", "telemetry", "advanced"),
             callbacks,
         )
     }
