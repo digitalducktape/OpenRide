@@ -47,7 +47,7 @@ object ProfileTabLabels {
     fun classCaptions(hidden: Boolean): String =
         if (hidden) "On. Classes start without captions" else "Off. YouTube decides"
 
-    /** The Set music app row's value: the chosen app, or that none is yet. */
+    /** The Music app row's value: the chosen app, or that none is yet. */
     fun musicApp(label: String?): String = label ?: "Not chosen yet"
 
     /** The Import row's value before anything is imported. */

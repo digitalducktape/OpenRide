@@ -64,6 +64,16 @@ class NowPlayingMonitor(context: Context) {
         chosenApp.value = packageName
     }
 
+    private val declined = MutableStateFlow(prefs.getBoolean(KEY_CONTROLS_DECLINED, false))
+
+    /** The rider chose to open their music app without the controls, so setup isn't offered again. */
+    val controlsDeclined: StateFlow<Boolean> = declined.asStateFlow()
+
+    fun declineControls() {
+        prefs.edit().putBoolean(KEY_CONTROLS_DECLINED, true).apply()
+        declined.value = true
+    }
+
     /** The component the rider grants Notification access to. */
     val listenerComponent: ComponentName
         get() = listener
@@ -211,6 +221,7 @@ class NowPlayingMonitor(context: Context) {
         const val TAG = "NowPlaying"
         const val PREFS = "music"
         const val KEY_DEFAULT_APP = "default_app"
+        const val KEY_CONTROLS_DECLINED = "controls_declined"
     }
 }
 

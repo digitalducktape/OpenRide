@@ -278,9 +278,16 @@ kept for when nothing plays).
 - **Built on Android's media sessions** (`NowPlayingMonitor`), the data the system's own media
   controls use. Reading another app's session needs Notification access; the do-nothing
   `NowPlayingListenerService` exists only so the rider can grant it.
-- **Two settings, in Profile → Music** (rider's ask, 2026-10-27): *Music app*, the app the
-  player opens, picked from icon tiles; and *Now playing*, which opens OpenRide's Notification
-  access switch and says what it reads before Android's own warning ("all notifications") does.
+- **Two settings, in Settings → Music** (rider's ask, 2026-10-27): *Music app*, the app the
+  player opens, picked from icon tiles; and *Show music controls*, which opens OpenRide's
+  Notification access switch and says what it reads before Android's own warning ("all
+  notifications") does.
+- **One button to set it up** (bike walkthrough as a new rider, 2026-12-23): two buttons, *Enable
+  music* and *Music*, gave no hint that both were needed. *Set up music* now picks the app, says
+  what to do on Android's Notification access page, then opens it. A rider who chooses *Just open*
+  isn't asked again; **Settings → Music** has both choices. With no music app installed, the
+  picker opens the tablet's app store (bikes have Aurora Store, not the Play Store). It also says
+  to finish an app's own setup if it isn't listed: Metrolist can't be found until then.
 - **Controls are media-button events**, the way a headset sends them: SiriusXM ignored another
   app's direct play/pause, and Spotify doesn't offer a plain "play".
 - **Where:** a compact card in the top bar of every tab, and a larger panel in Just Ride, left
@@ -292,7 +299,7 @@ kept for when nothing plays).
   place, dimmed, when an app doesn't offer them (Pandora has no previous and limits skips).
   Tapping the song opens the app.
 - **With nothing playing** the button reads "Open Spotify" (the rider's music app) and opens it
-  in one tap; before an app is chosen it asks with the same picker. Just Ride's panel keeps its
+  in one tap; before that it is *Set up music*, or *Choose music app* if only the app is missing. Just Ride's panel keeps its
   size then, so nothing shifts when a song starts. Every app drops its session a while after a
   pause (Spotify at once, SiriusXM in minutes), so this is the usual state before a ride.
 - **No playlist picking in OpenRide.** On the bike (2026-10-27) only SiriusXM let OpenRide browse

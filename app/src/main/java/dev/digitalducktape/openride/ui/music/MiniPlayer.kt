@@ -70,6 +70,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSize
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 
@@ -82,7 +83,7 @@ val LocalNowPlaying = compositionLocalOf<NowPlayingMonitor?> { null }
  * the song brings the app forward, to change playlist there; Spotify, Apple Music and Pandora
  * don't let another app browse their libraries (bike test, 2026-10-27).
  *
- * With nothing playing it is a button that opens the rider's music app (Profile → Music). Just
+ * With nothing playing it is one button: music setup at first, then the rider's music app. Just
  * Ride has the larger [NowPlayingPanel]; a class video has this one
  * only while the rider has muted the class (#72), since otherwise its own sound is the point.
  */
@@ -95,28 +96,11 @@ fun MiniPlayer(
     if (monitor == null) return
     val openApp = rememberOpenPlayingApp(monitor, surface)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { monitor.refresh() }
-    val hasAccess by monitor.hasAccess.collectAsState()
     val playing by monitor.nowPlaying.collectAsState()
 
     val current = playing
     if (current == null) {
-        if (!hasAccess) {
-            val context = LocalContext.current
-            Row(
-                modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OrSecondaryButton(
-                    text = "Enable music",
-                    icon = OrIcons.MusicNote,
-                    onClick = { openMusicAccessSettings(context, monitor.listenerComponent) },
-                )
-                OpenMusicAppButton(monitor, surface)
-            }
-        } else {
-            OpenMusicAppButton(monitor, surface, modifier)
-        }
+        OpenMusicAppButton(monitor, surface, modifier)
         return
     }
     // A fixed width, so the controls stay put as titles change length; long ones scroll.
@@ -525,47 +509,29 @@ fun NowPlayingPanel(
                 }
             }
         } else {
-            val context = LocalContext.current
             NowPlayingPanelIdle(
-                hasAccess = hasAccess,
-                onEnable = { openMusicAccessSettings(context, monitor.listenerComponent) },
-                openAppButton = { OpenMusicAppButton(monitor, surface, it) },
+                text = MusicSetupLabels.idle(rememberMusicPrompt(monitor), hasAccess),
+                button = { OpenMusicAppButton(monitor, surface, it) },
             )
         }
     }
 }
 
-/** [NowPlayingPanel] with no song: why there isn't one, and the way to the rider's music app. */
+/** [NowPlayingPanel] with no song: why there isn't one, and the one button that helps. */
 @Composable
-internal fun RowScope.NowPlayingPanelIdle(
-    hasAccess: Boolean,
-    onEnable: () -> Unit,
-    openAppButton: @Composable (Modifier) -> Unit,
-) {
-    // Without access there's never art, and the two buttons need its room.
-    if (hasAccess) ArtPlaceholder(PanelArt)
+internal fun RowScope.NowPlayingPanelIdle(text: String, button: @Composable (Modifier) -> Unit) {
+    ArtPlaceholder(PanelArt)
     Column(modifier = Modifier.weight(1f).height(PanelArt)) {
         Text(text = "Music", style = OrType.Title, color = OrColors.OnBackground)
         Text(
-            // Without access it can't know; with it, every app has let go of its session.
-            text = if (hasAccess) "Nothing playing" else "Allow access to see and control your music here",
+            text = text,
             style = OrType.Caption,
             color = OrColors.OnSurfaceMuted,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.weight(1f))
-        if (hasAccess) {
-            openAppButton(Modifier.fillMaxWidth())
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
-            ) {
-                OrSecondaryButton(text = "Enable", onClick = onEnable)
-                openAppButton(Modifier.weight(1f))
-            }
-        }
+        button(Modifier.fillMaxWidth())
     }
 }
 
@@ -668,49 +634,62 @@ private fun rememberOpenPlayingApp(monitor: NowPlayingMonitor, surface: MusicSur
     }
 }
 
-/**
- * Nothing playing: opens the rider's music app ("Open Spotify"), or, before one is chosen or
- * once it's gone, asks which with [MusicAppPicker] and remembers the answer.
- */
+/** The rider's music app if it's still installed, else null. */
+@Composable
+internal fun rememberDefaultMusicApp(monitor: NowPlayingMonitor): MusicApp? {
+    val context = LocalContext.current
+    val packageName by monitor.defaultApp.collectAsState()
+    // Looked up again on resume: the rider may have installed or removed it meanwhile.
+    var resumes by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    return remember(packageName, resumes) { packageName?.let { MusicApps.find(context, it) } }
+}
+
+@Composable
+private fun rememberMusicPrompt(monitor: NowPlayingMonitor): MusicPrompt {
+    val hasAccess by monitor.hasAccess.collectAsState()
+    val declined by monitor.controlsDeclined.collectAsState()
+    return MusicPrompt.of(hasAccess, declined, rememberDefaultMusicApp(monitor))
+}
+
+/** Nothing playing: [MusicButton] for the rider's own app and access. */
 @Composable
 private fun OpenMusicAppButton(monitor: NowPlayingMonitor, surface: MusicSurface, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val telemetry = context.appContainer.telemetry
-    val defaultApp by monitor.defaultApp.collectAsState()
-    val app = remember(defaultApp) { defaultApp?.let { MusicApps.find(context, it) } }
-    var picking by remember { mutableStateOf(false) }
-
-    OrSecondaryButton(
-        text = app?.let { "Open ${it.label}" } ?: "Music",
-        icon = OrIcons.MusicNote,
-        onClick = {
-            telemetry.trackSafely { MusicPlayerOpen(surface) }
-            if (app == null || !MusicApps.open(context, app.packageName)) picking = true
+    MusicButton(
+        prompt = rememberMusicPrompt(monitor),
+        app = rememberDefaultMusicApp(monitor),
+        onAppChosen = { picked ->
+            monitor.setDefaultApp(picked.packageName)
+            telemetry.trackSafely { MusicAppChosen(MusicAppMapping.of(picked.packageName)) }
         },
+        onOpenApp = { app ->
+            telemetry.trackSafely { MusicPlayerOpen(surface) }
+            MusicApps.open(context, app.packageName)
+        },
+        onDeclineControls = monitor::declineControls,
+        onOpenAccessSettings = { openMusicAccessSettings(context, monitor.listenerComponent) },
         modifier = modifier,
     )
-    if (picking) {
-        MusicAppPicker(
-            selected = defaultApp,
-            onDismiss = { picking = false },
-            onPick = { picked ->
-                picking = false
-                monitor.setDefaultApp(picked.packageName)
-                telemetry.trackSafely { MusicAppChosen(MusicAppMapping.of(picked.packageName)) }
-                MusicApps.open(context, picked.packageName)
-            },
-        )
-    }
 }
 
 /**
  * The rider's music app, chosen from the tablet's music apps as icon tiles; tapping one picks it.
- * Opened from Profile → Music, and from the player's button before an app is chosen.
+ * Opened from Settings → Music, and from the player's button before an app is chosen.
  */
 @Composable
-fun MusicAppPicker(selected: String?, onDismiss: () -> Unit, onPick: (MusicApp) -> Unit) {
+fun MusicAppPicker(
+    selected: String?,
+    onDismiss: () -> Unit,
+    onPick: (MusicApp) -> Unit,
+    text: String = MusicSetupLabels.PICK,
+) {
     val context = LocalContext.current
-    val apps = remember { MusicApps.installed(context) }
+    // Re-read on resume: with none installed, the rider goes to the app store and comes back.
+    var apps by remember { mutableStateOf(MusicApps.installed(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { apps = MusicApps.installed(context) }
+    val store = remember { MusicApps.store(context) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -722,11 +701,7 @@ fun MusicAppPicker(selected: String?, onDismiss: () -> Unit, onPick: (MusicApp) 
         ) {
             OrLabel(text = "Music app", style = OrType.Title, color = OrColors.OnBackground)
             Text(
-                text = if (apps.isEmpty()) {
-                    "No music apps on this tablet yet. Install one from the Play Store."
-                } else {
-                    "OpenRide opens it for you to pick music. What it plays shows in the ride."
-                },
+                text = if (apps.isEmpty()) MusicSetupLabels.NO_APPS else text,
                 style = OrType.Body,
                 color = OrColors.OnSurfaceMuted,
             )
@@ -737,8 +712,18 @@ fun MusicAppPicker(selected: String?, onDismiss: () -> Unit, onPick: (MusicApp) 
                     repeat(PickerColumns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text(MusicSetupLabels.MISSING_APP, style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.md, Alignment.End),
+            ) {
                 OrSecondaryButton(text = "Cancel", onClick = onDismiss)
+                if (apps.isEmpty() && store != null) {
+                    OrAccentButton(
+                        text = MusicSetupLabels.open(store),
+                        onClick = { MusicApps.open(context, store.packageName) },
+                    )
+                }
             }
         }
     }

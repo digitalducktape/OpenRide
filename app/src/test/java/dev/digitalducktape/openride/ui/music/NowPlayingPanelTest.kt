@@ -3,6 +3,9 @@ package dev.digitalducktape.openride.ui.music
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -34,14 +37,13 @@ import org.robolectric.annotation.GraphicsMode
 class NowPlayingPanelTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(hasAccess: Boolean, openLabel: String) = compose.setContent {
+    private fun show(text: String, buttonLabel: String) = compose.setContent {
         OpenRideTheme {
             // NowPlayingPanel's 392 dp less its padding.
             Row(Modifier.width(360.dp).testTag("panel"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 NowPlayingPanelIdle(
-                    hasAccess = hasAccess,
-                    onEnable = {},
-                    openAppButton = { OrSecondaryButton(openLabel, onClick = {}, icon = OrIcons.MusicNote, modifier = it) },
+                    text = text,
+                    button = { OrSecondaryButton(buttonLabel, onClick = {}, icon = OrIcons.MusicNote, modifier = it) },
                 )
             }
         }
@@ -59,19 +61,30 @@ class NowPlayingPanelTest {
     }
 
     @Test
-    fun `without music access both buttons show their whole label`() {
-        show(hasAccess = false, openLabel = "Open Apple Music")
-        assertWholeLabelShows("Enable")
-        assertWholeLabelShows("Open Apple Music")
-        // The same height as with a song, so the ride screen never shifts.
-        compose.onNodeWithTag("panel").assertHeightIsEqualTo(128.dp)
+    fun `every button shows its whole label at the same panel height`() {
+        var label by mutableStateOf(MusicSetupLabels.SET_UP)
+        compose.setContent {
+            OpenRideTheme {
+                Row(Modifier.width(360.dp).testTag("panel"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    NowPlayingPanelIdle(
+                        text = MusicSetupLabels.idle(MusicPrompt.OpenApp, hasAccess = false),
+                        button = { OrSecondaryButton(label, onClick = {}, icon = OrIcons.MusicNote, modifier = it) },
+                    )
+                }
+            }
+        }
+        for (text in listOf(MusicSetupLabels.SET_UP, MusicSetupLabels.CHOOSE, "Open Apple Music")) {
+            label = text
+            compose.waitForIdle()
+            assertWholeLabelShows(text)
+            // The same height as with a song, so the ride screen never shifts.
+            compose.onNodeWithTag("panel").assertHeightIsEqualTo(128.dp)
+        }
     }
 
     @Test
-    fun `with music access the panel offers the music app`() {
-        show(hasAccess = true, openLabel = "Open Apple Music")
+    fun `with music access and no song it says so`() {
+        show(MusicSetupLabels.idle(MusicPrompt.OpenApp, hasAccess = true), "Open Apple Music")
         compose.onNodeWithText("Nothing playing").assertIsDisplayed()
-        assertWholeLabelShows("Open Apple Music")
-        compose.onNodeWithTag("panel").assertHeightIsEqualTo(128.dp)
     }
 }
