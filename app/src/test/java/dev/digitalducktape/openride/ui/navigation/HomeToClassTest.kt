@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** The whole app, from launch: the only rider lands on Home and rides again what they rode before. */
+/** The whole app, from launch: the rider says who they are, lands on Home and rides again what they rode before. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
 class HomeToClassTest {
@@ -51,6 +51,9 @@ class HomeToClassTest {
             )
         }
         compose.setContent { OpenRideTheme { OpenRideNavHost(container) } }
+        // Asked on every launch, even with one rider.
+        waitForText("Who's riding?")
+        waitForText("Rider One").performClick()
     }
 
     @Test
@@ -100,7 +103,7 @@ class HomeToClassTest {
     }
 
     @Test
-    fun `switching rider still asks with only one rider`() {
+    fun `switching rider asks again`() {
         open()
         waitForText("Try to beat your PR")
         waitForText("Rider One").performClick()

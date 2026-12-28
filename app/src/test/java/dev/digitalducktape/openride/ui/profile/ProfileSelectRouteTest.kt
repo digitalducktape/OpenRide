@@ -2,6 +2,7 @@ package dev.digitalducktape.openride.ui.profile
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
@@ -14,15 +15,16 @@ import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** One rider on the bike isn't asked who's riding when the app opens. */
+/** The app always asks who's riding, so a new rider can be added and nobody rides as someone else. */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w1280dp-h672dp-land-hdpi")
-class ProfileSelectSkipTest {
+class ProfileSelectRouteTest {
     @get:Rule val database = InMemoryDatabaseRule {
         setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.allowMainThreadQueries()
     }
@@ -31,49 +33,32 @@ class ProfileSelectSkipTest {
     private val riders = ActiveProfileHolder(ApplicationProvider.getApplicationContext()).apply { clear() }
     private var moved = 0
 
-    private fun open(names: List<String>, launching: Boolean, consent: Consent = Consent.Declined): ProfileSelectViewModel {
+    private fun open(vararg names: String) {
         val profiles = ProfileRepository(database.db.profileDao())
         runBlocking {
             names.forEach { profiles.createProfile(Profile(name = it, avatarEmoji = "🚴", avatarColor = 0, weightKg = null, ftp = null)) }
         }
-        val viewModel = ProfileSelectViewModel(profiles, riders, NoOpTelemetry, InMemoryTelemetryConsentStore(consent))
+        val viewModel = ProfileSelectViewModel(profiles, riders, NoOpTelemetry, InMemoryTelemetryConsentStore(Consent.Declined))
         compose.setContent {
-            OpenRideTheme {
-                ProfileSelectRoute(viewModel, { moved++ }, onAddRider = {}, onShowTelemetryInfo = {}, skipOnlyRider = launching)
-            }
+            OpenRideTheme { ProfileSelectRoute(viewModel, { moved++ }, onAddRider = {}, onShowTelemetryInfo = {}) }
         }
         compose.waitForIdle()
-        return viewModel
     }
 
     @Test
-    fun theOnlyRiderGoesStraightOnWhenTheAppOpens() {
-        open(listOf("Sam"), launching = true)
-        assertEquals(1, moved)
-        assertEquals(1L, riders.activeProfileId.value)
-        compose.onNodeWithText("Who's riding?").assertDoesNotExist()
-    }
-
-    @Test
-    fun switchRiderStillAsks() {
-        open(listOf("Sam"), launching = false)
-        assertEquals(0, moved)
+    fun theOnlyRiderIsStillAskedAndCanAddAnother() {
+        open("Sam")
         compose.onNodeWithText("Who's riding?").assertExists()
+        compose.onNodeWithText("Add rider").assertExists()
+        assertEquals(0, moved)
+        assertNull(riders.activeProfileId.value)
     }
 
     @Test
-    fun twoRidersAreAsked() {
-        open(listOf("Sam", "Alex"), launching = true)
-        assertEquals(0, moved)
-        compose.onNodeWithText("Who's riding?").assertExists()
-    }
-
-    @Test
-    fun theUsageDataQuestionIsAnsweredFirst() {
-        val viewModel = open(listOf("Sam"), launching = true, consent = Consent.Unasked)
-        assertEquals(0, moved)
-        viewModel.onConsentDecline()
-        compose.waitForIdle()
+    fun pickingARiderMovesOn() {
+        open("Sam", "Alex")
+        compose.onNodeWithText("Alex").performClick()
         assertEquals(1, moved)
+        assertEquals(2L, riders.activeProfileId.value)
     }
 }

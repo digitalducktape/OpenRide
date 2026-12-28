@@ -86,9 +86,6 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         startDestinationFor(appContainer.rideSessionManager.state.value, appContainer.activeProfileHolder.activeProfileId.value)
     }
 
-    // Until the tabs have shown once, a bike with one rider doesn't ask who that is. "Switch rider" does.
-    var launching by rememberSaveable { mutableStateOf(true) }
-
     // The class whose page is open. In memory only: a restarted app goes back from the page instead.
     var chosenClass by remember { mutableStateOf<ClassChoice?>(null) }
     val openClassPage = { choice: ClassChoice ->
@@ -118,7 +115,6 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             )
             ProfileSelectRoute(
                 viewModel = viewModel,
-                skipOnlyRider = launching,
                 onProfileSelected = {
                     navController.navigate(Destinations.Main) {
                         popUpTo(Destinations.ProfileSelect) { inclusive = true }
@@ -178,7 +174,6 @@ fun OpenRideNavHost(appContainer: AppContainer) {
         }
 
         composable(Destinations.Main) {
-            LaunchedEffect(Unit) { launching = false }
             MainScaffold(appContainer = appContainer, outerNavController = navController, onOpenClassPage = openClassPage)
         }
 
