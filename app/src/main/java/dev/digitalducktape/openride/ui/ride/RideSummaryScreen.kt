@@ -40,6 +40,7 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.classes.LengthFilter
 import dev.digitalducktape.openride.ui.common.Crown
@@ -78,6 +79,7 @@ fun RideSummaryRoute(
     viewModel: RideSummaryViewModel,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    units: UnitSystem = UnitSystem.Imperial,
 ) {
     val ride by viewModel.ride.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
@@ -104,7 +106,7 @@ fun RideSummaryRoute(
     Box(modifier) {
         RideSummaryScreen(
             uiState = RideSummaryUiState(
-                ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes, record,
+                ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes, record, units,
             ),
             onExportTcx = {
                 val id = ride?.id
@@ -188,7 +190,13 @@ fun RideSummaryScreen(
                     )
                     uiState.gameBadge?.let { GameBadge(it) }
                 }
-                OrLabel(text = RideSummaryUiState.subtitle(current), style = OrType.Body, color = OrColors.OnSurfaceMuted)
+                Text(
+                    text = RideSummaryUiState.subtitle(current, uiState.units),
+                    style = OrType.Body,
+                    color = OrColors.OnSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 RideSummaryUiState.comparison(current, uiState.earlierTakes)?.let {
                     OrLabel(text = it, style = OrType.Body, color = OrColors.Accent)
                 }

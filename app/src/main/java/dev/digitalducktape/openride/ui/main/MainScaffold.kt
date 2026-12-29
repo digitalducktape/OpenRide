@@ -119,6 +119,7 @@ fun MainScaffold(
                 appContainer.rideSessionManager,
                 appContainer.rideRepository,
                 routeLoaded = { appContainer.routeHolder.activeRoute.value != null },
+                units = appContainer.unitsSettings.system,
             )
         },
     )
@@ -135,7 +136,14 @@ fun MainScaffold(
         },
     )
     val historyViewModel: HistoryViewModel = viewModel(
-        factory = viewModelFactory { HistoryViewModel(appContainer.activeProfileHolder, appContainer.rideRepository, appContainer.telemetry) },
+        factory = viewModelFactory {
+            HistoryViewModel(
+                appContainer.activeProfileHolder,
+                appContainer.rideRepository,
+                appContainer.telemetry,
+                units = appContainer.unitsSettings.system,
+            )
+        },
     )
     val profileViewModel: ProfileTabViewModel = viewModel(
         factory = viewModelFactory {

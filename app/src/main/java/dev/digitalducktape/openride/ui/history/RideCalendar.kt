@@ -16,7 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Text
 import dev.digitalducktape.openride.ui.designsystem.ComponentPreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
@@ -42,6 +44,7 @@ fun RideCalendar(
     onMonthChange: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now(),
+    subtitle: String? = null,
 ) {
     Column(modifier = modifier) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -51,8 +54,17 @@ fun RideCalendar(
                 onClick = { onMonthChange(month.minusMonths(1)) },
                 iconModifier = Modifier.rotate(180f),
             )
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 OrLabel(text = month.format(MonthFormatter), style = OrType.Subtitle, color = OrColors.OnBackground)
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = OrType.Caption,
+                        color = OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             OrIconButton(
                 icon = OrIcons.Chevron,

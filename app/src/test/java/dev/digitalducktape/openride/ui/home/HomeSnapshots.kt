@@ -57,16 +57,16 @@ class HomeSnapshots {
     private val takes = ClassTakes(listOf(ClassTake("Dec 20", "254 kJ"), ClassTake("Dec 14", "Ended early"), best), best)
     private fun home(video: Video? = climb, takes: ClassTakes = this.takes, goal: RideGoal = RideGoal.Duration(1800), recent: List<RideAgain> = emptyList()) = HomeUiState(
         goal = goal,
-        rides = HomeRides("This week: 2 rides · 62 min · 541 kJ", video?.let { RideAgain(it, takes) }, recent),
+        rides = HomeRides("This week: 2 rides · 62 min · 18.4 mi · 541 kJ", video?.let { RideAgain(it, takes) }, recent, "Lifetime: 412.5 mi"),
     )
 
     private val justRide = Ride(
         id = 1, profileId = 1, startEpochMs = 1_766_000_000_000, durationSec = 1_804, avgCadence = 80, maxCadence = 100, avgPower = 150, maxPower = 300,
-        avgResistance = 40, outputKj = 271.4, calories = null, goalSec = 1_800,
+        avgResistance = 40, outputKj = 271.4, calories = null, goalSec = 1_800, distanceMiles = 9.4,
     )
     private val classRide = justRide.copy(
         id = 2, durationSec = 2_712, outputKj = 1_047.3, goalSec = null, videoId = "a", classTitle = longTitle.title, classCreator = longTitle.channelName,
-        classLengthSec = 2_700, classFinished = true, classOutputKj = 1_047.3,
+        classLengthSec = 2_700, classFinished = true, classOutputKj = 1_047.3, distanceMiles = 14.2,
     )
     private val past = listOf(
         classRide, justRide, justRide.copy(id = 3, goalSec = null, goalKj = 250.0), justRide.copy(id = 4, goalSec = null),
@@ -102,6 +102,33 @@ class HomeSnapshots {
             "home-notices" to { Shell(home(longTitle), notices = true) },
             "home-riding" to { Shell(riding, notices = false) },
             "history" to { HistoryScreen(HistoryUiState(RideHistoryMapper.map(past), HistoryStats.from(past), HistoryStats.rideDates(past)), {}, {}) },
+            "history-max" to {
+                val extreme = HistoryStats(
+                    totalRides = 1234,
+                    totalDurationSec = 3_599_999L,
+                    totalOutputKj = 99_999.0,
+                    bestOutputKj = 1_245.0,
+                    bestAvgPower = 342,
+                    longestRideSec = 7_200,
+                    bestClassKj = mapOf(
+                        dev.digitalducktape.openride.ui.classes.LengthFilter.About20 to 320.0,
+                        dev.digitalducktape.openride.ui.classes.LengthFilter.About30 to 480.0,
+                        dev.digitalducktape.openride.ui.classes.LengthFilter.About45 to 710.0,
+                        dev.digitalducktape.openride.ui.classes.LengthFilter.About60 to 950.0,
+                    ),
+                    totalDistanceMiles = 9_999.9,
+                    thisWeek = dev.digitalducktape.openride.ui.history.PeriodTotals(rides = 5, durationSec = 9_000, distanceMiles = 48.6),
+                    monthlyTotals = mapOf(
+                        java.time.YearMonth.of(2026, 8) to dev.digitalducktape.openride.ui.history.PeriodTotals(rides = 22, durationSec = 39_600, distanceMiles = 214.8),
+                    ),
+                )
+                HistoryScreen(
+                    HistoryUiState(RideHistoryMapper.map(past), extreme, HistoryStats.rideDates(past)),
+                    {},
+                    {},
+                    today = java.time.LocalDate.of(2026, 8, 20),
+                )
+            },
             "class-page" to { ClassPage(climb, takes, {}, {}) },
             "class-page-new" to { ClassPage(longTitle, ClassTakes(emptyList(), null), {}, {}) },
             "class-page-long" to { ClassPage(longTitle, takes, {}, {}) },

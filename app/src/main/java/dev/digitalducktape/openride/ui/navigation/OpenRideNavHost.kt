@@ -386,9 +386,11 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                     )
                 },
             )
+            val units by appContainer.unitsSettings.system.collectAsState()
             RideSummaryRoute(
                 viewModel = viewModel,
                 onDismiss = { navController.popBackStack() },
+                units = units,
             )
         }
     }

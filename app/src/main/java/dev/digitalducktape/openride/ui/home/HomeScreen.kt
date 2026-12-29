@@ -122,7 +122,28 @@ fun HomeScreen(
             .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, bottom = OrSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
-        Text(text = uiState.rides?.weekLabel.orEmpty(), style = OrType.Body, color = OrColors.OnSurfaceMuted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = uiState.rides?.weekLabel.orEmpty(),
+                style = OrType.Body,
+                color = OrColors.OnSurfaceMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            uiState.rides?.lifetimeDistanceLabel?.let { lifetime ->
+                Text(
+                    text = lifetime,
+                    style = OrType.Body,
+                    color = OrColors.OnSurfaceMuted,
+                    maxLines = 1,
+                )
+            }
+        }
         Row(
             // Both tiles share whatever height the shell leaves (less when a notice shows above),
             // so Start sits low, near the rider's hand, and nothing ever scrolls.

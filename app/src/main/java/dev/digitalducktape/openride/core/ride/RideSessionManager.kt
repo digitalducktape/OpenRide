@@ -113,8 +113,8 @@ class RideSessionManager(
     private val _distanceMiles = MutableStateFlow(0.0)
     /**
      * Distance ridden so far, from the bike's speed, one tick at a time while Active (never while
-     * Paused). Display only: no ride column stores it. Kept here, not per screen, so a view that
-     * appears mid-ride (the floating overlay, #100) shows the whole ride's distance.
+     * Paused), persisted on [Ride.distanceMiles] when saved (#141). Kept here, not per screen, so a
+     * view that appears mid-ride (the floating overlay, #100) shows the whole ride's distance.
      */
     val distanceMiles: StateFlow<Double> = _distanceMiles.asStateFlow()
 
@@ -410,7 +410,9 @@ class RideSessionManager(
     }
 
     private suspend fun saveRide(classFinished: Boolean): Ride {
-        val savedSamples = synchronized(sessionLock) { sampleBuffer.toList() }
+        val (savedSamples, savedDistanceMiles) = synchronized(sessionLock) {
+            sampleBuffer.toList() to _distanceMiles.value
+        }
         val aggregates = _liveAggregates.value
         val outputKj = aggregates.outputKj
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
@@ -451,6 +453,7 @@ class RideSessionManager(
             classOutputKj = aggregates.classSec?.let { aggregates.classOutputKj },
             goalSec = (goal.value as? RideGoal.Duration)?.targetSec,
             goalKj = (goal.value as? RideGoal.Output)?.targetKj,
+            distanceMiles = savedDistanceMiles,
         )
 
         val rideId = rideRepository.saveRide(ride, savedSamples)

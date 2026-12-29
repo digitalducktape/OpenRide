@@ -68,7 +68,9 @@ class BackupSnapshotTest {
         )
 
         assertEquals(ride, ride.toBackup().toEntity())
-        listOf(ride.copy(goalSec = 1800), ride.copy(goalKj = 250.0)).forEach { assertEquals(it, it.toBackup().toEntity()) }
+        listOf(ride.copy(goalSec = 1800), ride.copy(goalKj = 250.0), ride.copy(distanceMiles = 12.34)).forEach {
+            assertEquals(it, it.toBackup().toEntity())
+        }
     }
 
     @Test

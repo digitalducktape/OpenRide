@@ -11,14 +11,15 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -32,6 +33,7 @@ class HomeViewModel(
     private val rideSessionManager: RideSessionManager,
     rideRepository: RideRepository,
     private val routeLoaded: () -> Boolean,
+    private val units: StateFlow<UnitSystem> = MutableStateFlow(UnitSystem.Imperial),
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /** `null` while no profile is active, or if the active id doesn't (yet) match a loaded row. */
@@ -45,7 +47,10 @@ class HomeViewModel(
 
     /** Worked out again each time Home comes back on screen, so a new week starts without a new ride. */
     private val rides: Flow<HomeRides?> = activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
-        if (profileId == null) flowOf(null) else rideRepository.observeHistory(profileId).map { HomeRides.from(it, nowEpochMs()) }
+        if (profileId == null) flowOf(null)
+        else combine(rideRepository.observeHistory(profileId), units) { history, unitSystem ->
+            HomeRides.from(history, nowEpochMs(), units = unitSystem)
+        }
     }
 
     /**

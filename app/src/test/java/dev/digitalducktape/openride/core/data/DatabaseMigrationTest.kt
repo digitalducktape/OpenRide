@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.sensor.pelotonSpeedMphFromPower
 import org.junit.After
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -437,7 +438,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `a version-1 database migrates to the schema Room expects at version 13`() = runTest {
+    fun `a version-1 database migrates to the schema Room expects at version 15`() = runTest {
         val name = "migration-chain-test.db"
         context.deleteDatabase(name)
         openV1Database(name).execSQL(
@@ -455,6 +456,7 @@ class DatabaseMigrationTest {
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                 MIGRATION_12_13,
                 MIGRATION_13_14,
+                MIGRATION_14_15,
             )
             .allowMainThreadQueries()
             .build()
@@ -499,6 +501,7 @@ class DatabaseMigrationTest {
                 MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                 MIGRATION_12_13,
                 MIGRATION_13_14,
+                MIGRATION_14_15,
             )
             .allowMainThreadQueries()
             .build()
@@ -532,7 +535,7 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
             .allowMainThreadQueries()
             .build()
         try {
@@ -540,6 +543,7 @@ class DatabaseMigrationTest {
                 id = 7, profileId = 1, startEpochMs = 5000, durationSec = 1812, avgCadence = 80, maxCadence = 90,
                 avgPower = 150, maxPower = 200, avgResistance = 40, outputKj = 271.8, calories = 261,
                 videoId = "classA", uuid = "r7", maxHeartRateBpm = 185,
+                distanceMiles = pelotonSpeedMphFromPower(150.0) / 3600.0,
             )
             assertEquals(expected, room.rideDao().getById(7))
             assertTrue("counts for PRs until a reset", expected.countsForPr)
@@ -551,6 +555,49 @@ class DatabaseMigrationTest {
         } finally {
             room.close()
             context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `migrate 14 to 15 backfills distance from samples and leaves sampleless imports null`() {
+        val db = openV1Database()
+        listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+            MIGRATION_13_14,
+        ).forEach { it.migrate(db) }
+        db.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, uuid) VALUES (1, 'Sam', '🚴', 0, 'p1')")
+        db.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, uuid) VALUES (1, 1, 1000, 2, 80, 90, 175, 200, 40, 0.35, 0, 'r1')",
+        )
+        db.execSQL("INSERT INTO ride_samples (rideId, tSec, cadence, resistance, power) VALUES (1, 0, 80, 40, 150)")
+        db.execSQL("INSERT INTO ride_samples (rideId, tSec, cadence, resistance, power) VALUES (1, 1, 90, 45, 200)")
+        db.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, uuid) VALUES (2, 1, 2000, 1200, 80, 0, 150, 0, 40, 180.0, 173, 'r2')",
+        )
+        db.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, uuid) VALUES (3, 1, 3000, 1, 0, 0, 0, 0, 0, 0.0, 0, 'r3')",
+        )
+        db.execSQL("INSERT INTO ride_samples (rideId, tSec, cadence, resistance, power) VALUES (3, 0, 0, 0, 0)")
+
+        MIGRATION_14_15.migrate(db)
+
+        val expectedRide1 = (pelotonSpeedMphFromPower(150.0) + pelotonSpeedMphFromPower(200.0)) / 3600.0
+        db.query("SELECT id, distanceMiles FROM rides ORDER BY id").use { c ->
+            assertTrue(c.moveToNext())
+            assertEquals(1L, c.getLong(0))
+            assertEquals(expectedRide1, c.getDouble(1), 1e-9)
+
+            assertTrue(c.moveToNext())
+            assertEquals(2L, c.getLong(0))
+            assertTrue("sampleless import stays NULL", c.isNull(1))
+
+            assertTrue(c.moveToNext())
+            assertEquals(3L, c.getLong(0))
+            assertEquals(0.0, c.getDouble(1), 0.0)
         }
     }
 }

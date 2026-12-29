@@ -32,7 +32,8 @@ One `POST` per saved ride, with a JSON body like this:
     "avgResistance": 36,
     "outputKj": 261.0,
     "calories": 251,
-    "avgHeartRate": 138
+    "avgHeartRate": 138,
+    "distanceMeters": 13679.42
   }
 }
 ```
@@ -56,6 +57,7 @@ One `POST` per saved ride, with a JSON body like this:
 | `ride.outputKj` | Total output in kilojoules. |
 | `ride.calories` | Estimated kilocalories. Left out when there's no estimate. |
 | `ride.avgHeartRate` | Beats per minute, averaged over the ride's heart-rate readings. Left out when no strap was paired. |
+| `ride.distanceMeters` | Distance ridden in meters. Left out when unknown. |
 
 Units are always metric, whatever the rider's display setting. Nothing else is sent: no per-second samples, no class or video, no weight or FTP, and nothing about the bike.
 

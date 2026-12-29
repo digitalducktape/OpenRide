@@ -5,6 +5,7 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.NewRecord
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
@@ -31,6 +32,7 @@ data class RideSummaryUiState(
     val earlierTakes: List<Ride> = emptyList(),
     /** Set when this ride's class beat the rider's best. */
     val record: NewRecord? = null,
+    val units: UnitSystem = UnitSystem.Imperial,
 ) {
     /** The tabs to offer: heart rate only when the ride recorded any. */
     val metrics: List<RideMetric> get() = RideMetric.available(samples)
@@ -47,9 +49,10 @@ data class RideSummaryUiState(
         fun ftpBasis(currentFtp: Int?): String =
             (currentFtp?.let { "Up from $it W\n" } ?: "") + "95% of your best 20 minutes"
 
-        /** "45:12 · 380 kcal", or the output in kJ when the bike gave no calories; then the class's creator. */
-        fun subtitle(ride: Ride): String = listOfNotNull(
+        /** "45:12 · 14.2 mi · 380 kcal", or the output in kJ when the bike gave no calories; then the class's creator. */
+        fun subtitle(ride: Ride, units: UnitSystem = UnitSystem.Imperial): String = listOfNotNull(
             TimeFormat.elapsed(ride.durationSec),
+            ride.distanceMiles?.let(units::formatDistance),
             ride.calories?.let { "$it kcal" } ?: "%.0f kJ".format(ride.outputKj),
             RideHistoryMapper.classNote(ride),
         ).joinToString(" · ")

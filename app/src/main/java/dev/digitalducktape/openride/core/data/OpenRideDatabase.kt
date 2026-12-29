@@ -9,7 +9,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class OpenRideDatabase : RoomDatabase() {
@@ -208,4 +208,54 @@ val MIGRATION_13_14 = object : androidx.room.migration.Migration(13, 14) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE rides ADD COLUMN countsForPr INTEGER NOT NULL DEFAULT 1")
     }
+}
+
+/**
+ * Persists ride distance in miles ([Ride.distanceMiles], #141). Backfills existing rides from their
+ * recorded 1 Hz [RideSample] series using a frozen copy of the power-to-speed curve so upgrades stay
+ * deterministic even if the live curve ever changes. Rides with no samples (such as earlier history
+ * imports) stay `NULL`.
+ */
+val MIGRATION_14_15 = object : androidx.room.migration.Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN distanceMiles REAL")
+        val update = db.compileStatement("UPDATE rides SET distanceMiles = ? WHERE id = ?")
+        try {
+            db.query("SELECT rideId, power FROM ride_samples ORDER BY rideId").use { cursor ->
+                var currentRideId: Long? = null
+                var sumMiles = 0.0
+                while (cursor.moveToNext()) {
+                    val rideId = cursor.getLong(0)
+                    if (rideId != currentRideId) {
+                        currentRideId?.let { id ->
+                            update.bindDouble(1, sumMiles)
+                            update.bindLong(2, id)
+                            update.executeUpdateDelete()
+                        }
+                        currentRideId = rideId
+                        sumMiles = 0.0
+                    }
+                    sumMiles += migration14To15SpeedMph(cursor.getInt(1).toDouble()) / 3600.0
+                }
+                currentRideId?.let { id ->
+                    update.bindDouble(1, sumMiles)
+                    update.bindLong(2, id)
+                    update.executeUpdateDelete()
+                }
+            }
+        } finally {
+            update.close()
+        }
+    }
+}
+
+/** Frozen copy of [dev.digitalducktape.openride.core.sensor.pelotonSpeedMphFromPower] for [MIGRATION_14_15]. Never modify. */
+private fun migration14To15SpeedMph(powerWatts: Double): Double {
+    if (powerWatts < 0.1) return 0.0
+    val s = kotlin.math.sqrt(powerWatts)
+    return if (powerWatts < 26.0) {
+        0.057 - 0.172 * s + 0.759 * s * s - 0.079 * s * s * s
+    } else {
+        -1.635 + 2.325 * s - 0.064 * s * s + 0.001 * s * s * s
+    }.coerceAtLeast(0.0)
 }

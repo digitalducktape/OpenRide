@@ -92,9 +92,9 @@ fun HistoryScreen(
             return@Column
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xxl), verticalAlignment = Alignment.CenterVertically) {
-            OrStatBand(title = "Lifetime", stats = HistoryLabels.lifetime(uiState.stats))
-            OrStatBand(title = "Personal records", stats = HistoryLabels.records(uiState.stats))
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xl), verticalAlignment = Alignment.CenterVertically) {
+            OrStatBand(title = "Lifetime", stats = HistoryLabels.lifetime(uiState.stats, uiState.units), spacing = OrSpacing.lg)
+            OrStatBand(title = "Personal records", stats = HistoryLabels.records(uiState.stats), spacing = OrSpacing.lg)
             if (uiState.stats.hasPrs) {
                 Spacer(Modifier.weight(1f))
                 OrSecondaryButton(text = "Reset PRs", onClick = onResetPrs)
@@ -123,6 +123,7 @@ fun HistoryScreen(
                     rideDates = uiState.rideDates,
                     onMonthChange = { month = it },
                     today = today,
+                    subtitle = HistoryLabels.calendarSummary(uiState.stats, month, today, uiState.units),
                 )
                 val classRecords = HistoryLabels.classRecords(uiState.stats)
                 // A six-week month with the return-to-ride strip showing leaves no room for them.

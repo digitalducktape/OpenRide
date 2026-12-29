@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.core.units.UnitSystem
 
 class RideHistoryMapperTest {
 
@@ -131,5 +132,12 @@ class RideHistoryMapperTest {
         val justRides = listOf(timed.copy(id = 6, classOutputKj = 80.0), timed.copy(id = 7, classOutputKj = 95.0), timed.copy(id = 8, goalSec = 1_200, classOutputKj = 50.0))
         assertEquals("and of each Just Ride time", listOf(7L, 8L), RideHistoryMapper.map(justRides, utc).filter { it.isPr }.map { it.rideId })
         assertEquals("not a class that was cut short", "30 min goal", RideHistoryMapper.map(timed.copy(classFinished = false), utc).run { classNote ?: goalNote })
+    }
+
+    @Test
+    fun `includes distance in row detail using the chosen unit system`() {
+        val ride = rideAt(LocalDate.of(2026, 3, 14)).copy(distanceMiles = 10.0, goalSec = 1800)
+        assertEquals("02:05 · 10.0 mi · 30 min goal", RideHistoryMapper.map(ride, utc, units = UnitSystem.Imperial).detail)
+        assertEquals("02:05 · 16.1 km · 30 min goal", RideHistoryMapper.map(ride, utc, units = UnitSystem.Metric).detail)
     }
 }

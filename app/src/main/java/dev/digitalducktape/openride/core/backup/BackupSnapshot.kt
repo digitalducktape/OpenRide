@@ -69,6 +69,8 @@ data class RideBackup(
     val goalKj: Double? = null,
     /** Added with schema 14; every ride in an older backup counts. */
     val countsForPr: Boolean = true,
+    /** Added with schema 15 (#141); absent from older backups. */
+    val distanceMiles: Double? = null,
 )
 
 @Serializable
@@ -99,12 +101,12 @@ fun ProfileBackup.toEntity() = Profile(
 
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
-    uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr,
+    uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
-    maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr,
+    maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
 )
 
 /** A mini-games segment result (#35). */

@@ -10,9 +10,12 @@ import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideExport
 import dev.digitalducktape.openride.core.telemetry.Telemetry
 import dev.digitalducktape.openride.core.telemetry.trackSafely
+import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,15 +36,19 @@ class HistoryViewModel(
     private val activeProfileHolder: ActiveProfileHolder,
     private val rideRepository: RideRepository,
     private val telemetry: Telemetry = NoOpTelemetry,
+    private val units: StateFlow<UnitSystem> = MutableStateFlow(UnitSystem.Imperial),
+    private val nowEpochMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val ridesFlow: Flow<List<Ride>> = activeProfileHolder.activeProfileId.flatMapLatest { profileId ->
         if (profileId == null) flowOf(emptyList()) else rideRepository.observeHistory(profileId)
     }
 
-    val rows: Flow<List<RideHistoryRow>> = ridesFlow.map { rides -> RideHistoryMapper.map(rides) }
+    val rows: Flow<List<RideHistoryRow>> = combine(ridesFlow, units) { rides, unitSystem ->
+        RideHistoryMapper.map(rides, units = unitSystem)
+    }
 
-    /** Lifetime aggregates + personal records for the overview band (v2 metrics spec). */
-    val stats: Flow<HistoryStats> = ridesFlow.map(HistoryStats::from)
+    /** Lifetime aggregates, period totals, and personal records for the overview band (v2 metrics spec, #141). */
+    val stats: Flow<HistoryStats> = ridesFlow.map { HistoryStats.from(it, nowEpochMs = nowEpochMs()) }
 
     /** Local dates with at least one ride — the calendar's marked days. */
     val rideDates: Flow<Set<java.time.LocalDate>> = ridesFlow.map { HistoryStats.rideDates(it) }
@@ -51,15 +58,14 @@ class HistoryViewModel(
      * (`MainScaffold` creates this view model up front), so History appears whole on its first
      * frame instead of empty and then filled in. `null` only until the first database read.
      */
-    val uiState: StateFlow<HistoryUiState?> = ridesFlow
-        .map { rides ->
-            HistoryUiState(
-                rows = RideHistoryMapper.map(rides),
-                stats = HistoryStats.from(rides),
-                rideDates = HistoryStats.rideDates(rides),
-            )
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val uiState: StateFlow<HistoryUiState?> = combine(ridesFlow, units) { rides, unitSystem ->
+        HistoryUiState(
+            rows = RideHistoryMapper.map(rides, units = unitSystem),
+            stats = HistoryStats.from(rides, nowEpochMs = nowEpochMs()),
+            rideDates = HistoryStats.rideDates(rides),
+            units = unitSystem,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Starts the active rider's personal records over, for good. */
     fun resetPrs() {
@@ -81,4 +87,5 @@ data class HistoryUiState(
     val rows: List<RideHistoryRow>,
     val stats: HistoryStats,
     val rideDates: Set<java.time.LocalDate>,
+    val units: UnitSystem = UnitSystem.Imperial,
 )

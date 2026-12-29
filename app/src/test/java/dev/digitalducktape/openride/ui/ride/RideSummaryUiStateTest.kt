@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.ui.ride
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import org.junit.Assert.assertEquals
@@ -20,9 +21,17 @@ class RideSummaryUiStateTest {
     )
 
     @Test
-    fun `subtitle prefers calories and falls back to whole kJ`() {
+    fun `subtitle prefers calories, includes distance when known, and falls back to whole kJ`() {
         assertEquals("45:12 · 412 kJ", RideSummaryUiState.subtitle(ride))
         assertEquals("45:12 · 380 kcal", RideSummaryUiState.subtitle(ride.copy(calories = 380)))
+        assertEquals(
+            "45:12 · 14.2 mi · 380 kcal",
+            RideSummaryUiState.subtitle(ride.copy(calories = 380, distanceMiles = 14.23), UnitSystem.Imperial),
+        )
+        assertEquals(
+            "45:12 · 22.9 km · 380 kcal",
+            RideSummaryUiState.subtitle(ride.copy(calories = 380, distanceMiles = 14.23), UnitSystem.Metric),
+        )
     }
 
     @Test

@@ -112,7 +112,7 @@ class HistoryViewModelTest {
         val csv = viewModel.historyCsvContent()
 
         assertEquals(
-            "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories\n",
+            "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories,distance_mi\n",
             csv,
         )
     }

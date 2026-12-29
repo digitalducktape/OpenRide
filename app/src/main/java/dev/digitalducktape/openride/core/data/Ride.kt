@@ -41,6 +41,9 @@ import java.util.UUID
  *   Added in schema version 13 ([MIGRATION_12_13]); `null` without a goal, and for rides before then.
  * @param countsForPr whether this ride can be a personal record; cleared for good on every ride the
  *   rider has when they reset their PRs. Added in schema version 14 ([MIGRATION_13_14]).
+ * @param distanceMiles total distance ridden in miles, matching the live counter. Added in schema
+ *   version 15 ([MIGRATION_14_15]); backfilled from samples for existing rides, `null` when
+ *   unknown (such as an earlier import without distance or samples).
  */
 @Entity(
     tableName = "rides",
@@ -78,4 +81,5 @@ data class Ride(
     val goalSec: Int? = null,
     val goalKj: Double? = null,
     @ColumnInfo(defaultValue = "1") val countsForPr: Boolean = true,
+    val distanceMiles: Double? = null,
 )

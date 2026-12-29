@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.home
 
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.core.units.UnitSystem
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -73,5 +74,23 @@ class HomeRidesTest {
     @Test
     fun `a class from before names were kept can't be offered`() {
         assertNull(from(classRide("2026-12-22T07:00:00", "old", title = null, finished = null), ride("2026-12-21T07:00:00")).rideAgain)
+    }
+
+    @Test
+    fun `includes weekly and lifetime distance in the chosen units when rides have distance`() {
+        val list = listOf(
+            ride("2026-12-23T07:00:00", min = 45, kj = 310.4).copy(distanceMiles = 10.0),
+            ride("2026-12-21T00:00:00", min = 20, kj = 120.0).copy(distanceMiles = 5.0),
+            ride("2026-12-20T23:59:00").copy(distanceMiles = 100.0),
+        )
+        val imperial = HomeRides.from(list, at("2026-12-23T21:00:00"), ZoneOffset.UTC, UnitSystem.Imperial)
+        assertEquals("This week: 2 rides · 65 min · 15.0 mi · 430 kJ", imperial.weekLabel)
+        assertEquals("Lifetime: 115.0 mi", imperial.lifetimeDistanceLabel)
+
+        val metric = HomeRides.from(list, at("2026-12-23T21:00:00"), ZoneOffset.UTC, UnitSystem.Metric)
+        assertEquals("This week: 2 rides · 65 min · 24.1 km · 430 kJ", metric.weekLabel)
+        assertEquals("Lifetime: 185.1 km", metric.lifetimeDistanceLabel)
+
+        assertNull(from(ride("2026-12-22T07:00:00")).lifetimeDistanceLabel)
     }
 }

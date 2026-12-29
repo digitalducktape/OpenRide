@@ -5,6 +5,7 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.course
 import dev.digitalducktape.openride.core.ride.goal
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.classes.bestTake
 import dev.digitalducktape.openride.ui.classes.classVideo
@@ -38,11 +39,13 @@ data class RideHistoryRow(
     val goalNote: String? = null,
     /** `null` when it can't be ridden again: a game, or a class whose name wasn't kept. */
     val redo: Redo? = null,
+    /** Formatted distance ("8.4 mi", "13.5 km"), or `null` when unknown. */
+    val distanceLabel: String? = null,
 ) {
     /** A class is known by its name, any other ride by its date. */
     val title: String get() = className ?: dateLabel
     val detail: String
-        get() = listOfNotNull(dateLabel.takeIf { className != null }, durationLabel, classNote, goalNote).joinToString(" · ")
+        get() = listOfNotNull(dateLabel.takeIf { className != null }, durationLabel, distanceLabel, classNote, goalNote).joinToString(" · ")
 }
 
 /**
@@ -53,12 +56,21 @@ data class RideHistoryRow(
 object RideHistoryMapper {
     private val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
-    fun map(rides: List<Ride>, zoneId: ZoneId = ZoneId.systemDefault()): List<RideHistoryRow> {
+    fun map(
+        rides: List<Ride>,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        units: UnitSystem = UnitSystem.Imperial,
+    ): List<RideHistoryRow> {
         val prs = rides.groupBy { it.course }.mapNotNull { (course, takes) -> course?.let { takes.bestTake()?.id } }.toSet()
-        return rides.map { map(it, zoneId, isPr = it.id in prs) }
+        return rides.map { map(it, zoneId, isPr = it.id in prs, units = units) }
     }
 
-    fun map(ride: Ride, zoneId: ZoneId = ZoneId.systemDefault(), isPr: Boolean = false): RideHistoryRow {
+    fun map(
+        ride: Ride,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        isPr: Boolean = false,
+        units: UnitSystem = UnitSystem.Imperial,
+    ): RideHistoryRow {
         val date = Instant.ofEpochMilli(ride.startEpochMs).atZone(zoneId).toLocalDate()
         val justRide = ride.videoId == null && ride.gamePlan == null
         return RideHistoryRow(
@@ -74,6 +86,7 @@ object RideHistoryMapper {
             isPr = isPr,
             goalNote = if (justRide) goalNote(ride.goal) else null,
             redo = if (justRide) Redo.OfJustRide(ride.goal) else ride.classVideo()?.let(Redo::OfClass),
+            distanceLabel = ride.distanceMiles?.let(units::formatDistance),
         )
     }
 
