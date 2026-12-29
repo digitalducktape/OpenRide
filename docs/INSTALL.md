@@ -58,7 +58,7 @@ The app ships with an **opt-in** launcher alias (`.HomeLauncherAlias`, an
 that is **disabled by default** — installing the app never hijacks the tablet's home screen
 on its own. You turn it on from inside the app:
 
-1. Turn on **Settings → Set OpenRide as the home screen launcher**.
+1. Turn on **Settings → Advanced → Use OpenRide as home**.
 2. Android asks *"Set OpenRide as your default home app?"* — pick **OpenRide** and tap
    **Set as default**. If you cancel, the switch stays off. Where the prompt isn't
    available, Android's own Home settings page opens instead.
@@ -158,7 +158,7 @@ Once OpenRide is the launcher, the stock Settings app icon may not be one tap aw
 OpenRide's Settings tab covers this (T12, PRD P1-5):
 
 - **Android settings** — opens Android's top-level Settings screen (Wi-Fi, Bluetooth, volume, display).
-- **Set OpenRide as the home screen launcher** — makes OpenRide the tablet's home screen, or stops it (see section 2).
+- **Advanced → Use OpenRide as home** — makes OpenRide the tablet's home screen, or stops it (see section 2).
 
 Both just fire a standard `Settings.ACTION_*` intent at whatever Settings app is installed —
 no special permission or Peloton-specific hook involved.
@@ -170,7 +170,7 @@ browser): OpenRide runs a foreground service for the whole ride, and the ride is
 History as usual. Ending it from the floating card, or back in OpenRide, both save it.
 
 To see your live metrics over the other app, allow **Display over other apps** for OpenRide. It asks
-once after you pick a rider; later, use **Settings → Display OpenRide in other apps**. Allow it on
+once after you pick a rider; later, use **Settings → Advanced → Display OpenRide in other apps**. Allow it on
 the Android page that opens (choose OpenRide first if you see a list of apps). If the tablet's
 settings don't offer that page, the same permission can be granted over ADB (use `dev.digitalducktape.openride.real` for
 the sensor build):
@@ -188,7 +188,7 @@ pause and end); minimise it to a bubble; or hide it until you next leave OpenRid
 
 To fully back out of everything above, roughly in reverse order:
 
-1. Turn off **Settings → Set OpenRide as the home screen launcher** (or skip straight to step 2, which removes it
+1. Turn off **Settings → Advanced → Use OpenRide as home** (or skip straight to step 2, which removes it
    entirely anyway).
 2. Uninstall OpenRide: `adb uninstall dev.digitalducktape.openride.real` — this also removes its
    local database (profiles/ride history), so back up first if you want to keep that (see

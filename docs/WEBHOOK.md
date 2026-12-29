@@ -2,7 +2,7 @@
 
 When a rider finishes a ride, OpenRide can send a summary of it to an address the rider chooses: Home Assistant, n8n, Node-RED, or your own small server. It is **off until a rider saves an address**, and it is set **per rider**, so one rider's rides never go to another rider's address.
 
-Set it up in **Settings → Ride webhook**: enter the address and, optionally, a signing secret, then tap **Save** and **Send test**. The result of the last request (the HTTP status, or the error) shows under the setting.
+Set it up in **Settings → Advanced → Ride webhook**: enter the address and, optionally, a signing secret, then tap **Save** and **Send test**. The result of the last request (the HTTP status, or the error) shows under the setting.
 
 ## What is sent
 
@@ -115,5 +115,5 @@ If you share usage metrics, OpenRide reports when the webhook is turned on or of
 
 ## Restoring a backup
 
-Because the address and secret aren't in the backup, a restore onto a new install leaves every rider's webhook off. Restoring a backup made before the webhook existed also gives each rider a new `riderId`, which turns off any webhook already set up on this bike. Either way, set the address again under Settings → Ride webhook.
+Because the address and secret aren't in the backup, a restore onto a new install leaves every rider's webhook off. Restoring a backup made before the webhook existed also gives each rider a new `riderId`, which turns off any webhook already set up on this bike. Either way, set the address again under Settings → Advanced → Ride webhook.
 

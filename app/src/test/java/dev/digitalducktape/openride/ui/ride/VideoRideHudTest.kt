@@ -78,6 +78,20 @@ class VideoRideHudTest {
             VideoDockNotice("AUTO-PAUSED", "Pedal to resume"),
             VideoHudLabels.dockNotice(InRideUiState(autoPaused = true)),
         )
+        val manuallyPaused = InRideUiState(sessionState = RideSessionState.Paused)
+        assertEquals(
+            VideoDockNotice("PAUSED", "Ride time stopped"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused),
+        )
+        assertEquals(
+            VideoDockNotice("AUTO-PAUSED", "Pedal to resume"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(autoPaused = true)),
+        )
+        assertEquals(
+            VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection"),
+            VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(sensorsOffline = true)),
+        )
+        assertNull(VideoHudLabels.hiddenHudNotice(InRideUiState(sessionState = RideSessionState.Active)))
         assertEquals("GOAL 30:00", VideoHudLabels.goalLabel(RideGoal.Duration(1_800)))
         assertEquals("GOAL 250 KJ", VideoHudLabels.goalLabel(RideGoal.Output(250.0)))
     }
@@ -109,6 +123,28 @@ class VideoRideHudTest {
         compose.onNodeWithText("16.2").assertIsDisplayed()
         compose.onNodeWithText("3.65").assertIsDisplayed()
         compose.onNodeWithText("72").assertIsDisplayed()
+    }
+
+    @Test
+    fun `RideMetricsDock preserves recorded distance and total output when bike sensors are offline`() {
+        val state = InRideUiState(
+            elapsedSec = 886,
+            sessionState = RideSessionState.Active,
+            sensorsOffline = true,
+            metrics = BikeMetrics(cadenceRpm = 67, resistancePercent = 44, powerWatts = 99, speedMph = 16.2),
+            aggregates = LiveAggregates(avgPower = 81, outputKj = 71.766),
+            distanceMiles = 3.65,
+        )
+
+        compose.setContent {
+            OpenRideTheme { RideMetricsDock(uiState = state) }
+        }
+
+        compose.onNodeWithText("BIKE SENSORS OFFLINE").assertIsDisplayed()
+        compose.onNodeWithText("--").assertIsDisplayed()
+        compose.onNodeWithText("3.65").assertIsDisplayed()
+        compose.onNodeWithText("72").assertIsDisplayed()
+        compose.onNodeWithText("16.2").assertDoesNotExist()
     }
 
     @Test
@@ -411,7 +447,9 @@ class VideoRideHudTest {
     }
 
     @Test
-    fun `FullscreenControlRail shows Restore, album art, and vertical transport controls cleanly`() {
+    fun `FullscreenControlRail keeps ride pause and resume separate from music transport`() {
+        var ridePaused by mutableStateOf(false)
+        var rideToggles = 0
         var restored = 0
         var toggled = 0
         var openedApp = 0
@@ -421,6 +459,11 @@ class VideoRideHudTest {
         compose.setContent {
             OpenRideTheme {
                 FullscreenControlRail(
+                    isPaused = ridePaused,
+                    onPauseResume = {
+                        rideToggles++
+                        ridePaused = !ridePaused
+                    },
                     showMusicToggle = true,
                     musicExpanded = true,
                     onRestoreHud = { restored++ },
@@ -447,6 +490,13 @@ class VideoRideHudTest {
             }
         }
 
+        compose.onNodeWithText("● REC").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause ride").performClick()
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Resume ride").performClick()
+        compose.onNodeWithText("● REC").assertIsDisplayed()
+        assertEquals(2, rideToggles)
+        assertEquals(0, playPause)
         compose.onNodeWithContentDescription("Show ride HUD").performClick()
         compose.onNodeWithContentDescription("Hide music player").performClick()
         compose.onNodeWithContentDescription("Previous").performClick()
@@ -456,6 +506,7 @@ class VideoRideHudTest {
         assertEquals(1, toggled)
         assertEquals(1, prev)
         assertEquals(1, playPause)
+        assertEquals(2, rideToggles)
         assertEquals(1, next)
     }
 
@@ -471,6 +522,32 @@ class VideoRideHudTest {
         compose.waitForIdle()
         compose.onNodeWithText("HR · Z3").assertDoesNotExist()
         compose.onNodeWithText("HR").assertIsDisplayed()
+    }
+
+    @Test
+    fun `RideMetricsDock keeps cadence, output and resistance together, with the graph after them`() {
+        compose.setContent { OpenRideTheme { RideMetricsDock(uiState = heartRateRide(138, maxHr = 185)) } }
+
+        fun left(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.left
+        val graph = compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric")
+            .fetchSemanticsNode().boundsInRoot.left
+        val shown = listOf(left("CADENCE · RPM"), left("OUTPUT · WATTS"), left("RESISTANCE · %"), graph, left("HR · BPM"), left("SPEED"))
+        assertEquals(shown.sorted(), shown)
+    }
+
+    @Test
+    fun `RideMetricsDock without notices keeps its numbers through an auto-pause`() {
+        val state = InRideUiState(
+            sessionState = RideSessionState.Paused,
+            autoPaused = true,
+            metrics = BikeMetrics(cadenceRpm = 0, resistancePercent = 20, powerWatts = 0, speedMph = 0.0),
+            aggregates = LiveAggregates(avgCadence = 59, maxCadence = 73, avgPower = 81, maxPower = 117, avgResistance = 44, outputKj = 71.766),
+        )
+        compose.setContent { OpenRideTheme { RideMetricsDock(uiState = state, showNotices = false) } }
+
+        compose.onNodeWithText("AUTO-PAUSED").assertDoesNotExist()
+        compose.onNodeWithText("81").assertIsDisplayed()
+        compose.onNodeWithText("73").assertIsDisplayed()
     }
 
     @Test

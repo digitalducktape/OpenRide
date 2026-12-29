@@ -323,7 +323,7 @@ class AppContainer(private val applicationContext: Context) {
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
 
-    /** Whether YouTube classes start with captions hidden: off (YouTube decides) unless the rider turns it on. */
+    /** Whether YouTube classes start with captions hidden: on unless the rider turns it off (then YouTube decides). */
     val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }
 
     /**

@@ -51,7 +51,7 @@ owns full-screen flows; `Main` hosts the tabbed section with an inner `NavHost` 
 | 6 | **Creator page** | `ui/creator/*` | LATEST shelf plus one shelf per playlist; back |
 | 7 | **Games** tab | `ui/games/GamesLauncherScreen.kt` | One "Enter Games" launcher (from games-hub); "saving your last games ride" notice. The hub itself is Godot and out of scope |
 | 8 | **History** tab | `ui/history/*` | Lifetime stats band, records band, month calendar with ride dots, ride list (game badge for game rides), Export CSV of all rides, tap → Ride summary |
-| 9 | **Profile** tab (settings) | `ui/profile/ProfileTabScreen.kt`, `SettingsShortcuts.kt` | Avatar, name, weight, FTP; Edit profile; Switch rider (confirm); Wi-Fi and device settings; HR strap; App updates; Content sources; GPX route load/change/clear; Back up / Restore (confirm, then back to rider select); auto-backup path note |
+| 9 | **Profile** tab (settings) | `ui/profile/ProfileTabScreen.kt`, `AdvancedSettingsScreen.kt`, `SettingsShortcuts.kt` | Edit profile; HR strap; units; auto-pause; Content sources; captions; music app and controls; Android settings; About & support. **Advanced**: GPX route load/change/clear; other-apps display; Peloton import; webhook; Back up / Restore (confirm, then back to rider select); home launcher; usage metrics |
 | 10 | **HR strap pairing** | `ui/profile/HrPairingScreen.kt`, `HrPairingViewModel` | BLE permission flow, scan list, pick, forget, open settings |
 | 11 | **App updates** | `ui/update/*` | Check → Download → Install, each an explicit tap |
 | 12 | **Content sources** | `ui/sources/*` | Look up a creator or playlist, classify Workout / Scenic, hide built-ins |
@@ -139,8 +139,8 @@ just enough to stay at 4.5 : 1 both ways; lime (`DefaultAccent`) before a rider 
   `OrSecondaryButton` "Add rider".
 - *Home*: two columns. Left, the Just Ride tile: a full-width **Start ride** and the goal. Right,
   the Games BETA tile. The tiles take the height left after any notice.
-- *Profile → Settings*: grouped `OrSettingsRow` lists (Rider, Ride, Classes, Device, Backup) in
-  three columns on one page; Edit profile is the Rider group's row.
+- *Profile → Settings*: grouped `OrSettingsRow` lists in two columns on one page (Your profile, Ride
+  preferences, Classes, Music), with what a rider sets once on a second page, **Advanced**.
 - *History, Classes, Creator, Sources, Summary, Updates, HR*: same structure, re-skinned with the
   components and the bike type scale.
 - *Ride summary*: one screen (header with Export and Done; graph left; games and FTP right).

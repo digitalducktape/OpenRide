@@ -54,6 +54,19 @@ class ProfileTabLabelsTest {
     }
 
     @Test
+    fun `the auto-pause row says what stopping does`() {
+        assertEquals("On. Stop pedaling and the ride pauses", ProfileTabLabels.autoPause(true))
+        assertEquals("Off. The ride and class keep going", ProfileTabLabels.autoPause(false))
+    }
+
+    @Test
+    fun `the advanced row names what's inside, or the loaded route`() {
+        assertEquals("Routes, backup, privacy", ProfileTabLabels.advancedSummary(null))
+        assertEquals("Route loaded · 1.0 mi", ProfileTabLabels.advancedSummary(1609.344))
+        assertEquals("Route loaded · 1.0 km", ProfileTabLabels.advancedSummary(1000.0, UnitSystem.Metric))
+    }
+
+    @Test
     fun `the import summary names only what happened`() {
         assertEquals("Imported 336 rides", ProfileTabLabels.importSummary(WorkoutImportSummary(336, 0, 0, 0)))
         assertEquals(
