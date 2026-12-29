@@ -1,6 +1,7 @@
 OpenRide 1.7 adds interval workouts, races against your own best, and a Home screen that takes you straight back to your last class.
 
 • Interval workouts in Just Ride. Pick a preset or set your own. You get a countdown, a cadence to aim for and a beep before each change.
+• A guided 20-minute FTP test, and a page that shows your FTP over time.
 • Take a class again and race your best on it, second by second. A Just Ride with a time goal works the same way. Beat your best and you get a crown.
 • Home shows your week, your last classes and one-tap time goals. Games has its own tile under Just Ride.
 • History names the class you took, and Ride again starts it again. You can reset your PRs and keep your rides.

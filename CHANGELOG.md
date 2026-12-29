@@ -8,7 +8,9 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio), w
 
 ### Added
 
-- Interval workouts in Just Ride. Pick a preset or set your own warm-up, rounds, hard, recovery and cooldown. You get a countdown, a cadence to aim for, the whole workout as blocks, and beeps before each change. ([#139](https://github.com/digitalducktape/openride/issues/139), [#140](https://github.com/digitalducktape/openride/pull/140))
+- Interval workouts in Just Ride. Pick a preset or set your own warm-up, rounds, hard, recovery and cooldown. You get a countdown, a cadence to aim for, the whole workout as blocks, and beeps before each change that you can mute. History and the summary show how each part went. ([#139](https://github.com/digitalducktape/openride/issues/139), [#140](https://github.com/digitalducktape/openride/pull/140), [#148](https://github.com/digitalducktape/openride/pull/148))
+- A guided 20-minute FTP test, from **Intervals** on Home or **Settings → FTP**. It shows your average as you go and suggests a new FTP at the end. ([#148](https://github.com/digitalducktape/openride/pull/148))
+- An **FTP & zones** page with your FTP over time and your seven power zones. ([#148](https://github.com/digitalducktape/openride/pull/148))
 - Race your own best when you take a class again, or on a Just Ride with a time goal. Beat it and you get a crown and fireworks. Only rides from 1.7 on can be raced. ([#135](https://github.com/digitalducktape/openride/pull/135))
 - A new Home with your week, your last classes, and 20, 30, 45 and 60 minute goals. Games has its own tile under Just Ride. ([#136](https://github.com/digitalducktape/openride/pull/136))
 - A page for each class with your past rides on it. Nothing records until you tap **Start class**. ([#136](https://github.com/digitalducktape/openride/pull/136))
@@ -21,6 +23,8 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio), w
 - History and the ride summary name the class, who made it, and whether you ended early. A class counts as completed only if you finish it. ([#134](https://github.com/digitalducktape/openride/pull/134))
 - Going back during a ride asks if you want to pause, end or stay. The ride shows on the other tabs, and a class picks up where you left it. ([#132](https://github.com/digitalducktape/openride/pull/132))
 - When a class ends you can keep riding or finish and save. ([#132](https://github.com/digitalducktape/openride/pull/132))
+- The same choice comes up when a Just Ride reaches its goal. If you've stopped pedaling, the ride saves itself after a minute. ([#148](https://github.com/digitalducktape/openride/pull/148))
+- Lifetime totals and personal records have their own cards at the top of History. ([#148](https://github.com/digitalducktape/openride/pull/148))
 - Bigger cadence and resistance numbers in Just Ride. ([#133](https://github.com/digitalducktape/openride/pull/133))
 - **Settings** keeps the everyday choices on its first page and the rest under **Advanced**. ([#133](https://github.com/digitalducktape/openride/pull/133))
 - Classes start with captions hidden, unless you've chosen otherwise. ([#133](https://github.com/digitalducktape/openride/pull/133))
