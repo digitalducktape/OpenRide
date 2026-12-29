@@ -187,18 +187,23 @@ class ClassesViewModel(
      * A video that can't be verified ([refusesUnverified]) is refused with a transient [messages]
      * notice, and stays refused until a page fetch re-verifies it.
      *
-     * @param fromHome the rider took the class again from Home, which only telemetry tells apart.
+     * @param from where the rider picked the class, which only telemetry tells apart.
      */
-    fun startRideForVideo(video: Video, fromHome: Boolean = false): RideEntryResult {
+    fun startRideForVideo(video: Video, from: ClassSource = ClassSource.CLASSES): RideEntryResult {
         val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
         if (rideSessionManager.refusesUnverified(video, profileId)) {
             _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
             return RideEntryResult.Rejected
         }
         val classInfo = ClassInfo(video.title, video.channelName, video.durationSec)
-        val entry = if (fromHome) RideEntry.HOME_RIDE_AGAIN else RideEntry.CLASSES
+        val entry = when (from) {
+            ClassSource.HOME -> RideEntry.HOME_RIDE_AGAIN
+            ClassSource.HISTORY -> RideEntry.HISTORY_RIDE_AGAIN
+            ClassSource.CLASSES -> RideEntry.CLASSES
+            ClassSource.CREATOR -> RideEntry.CREATOR
+        }
         val result = rideSessionManager.requestRide(profileId, video.id, classInfo, entry, routeLoaded())
-        if (result is RideEntryResult.Started) reportClassStart(video, if (fromHome) ClassSource.HOME else ClassSource.CLASSES)
+        if (result is RideEntryResult.Started) reportClassStart(video, from)
         return result
     }
 
@@ -210,7 +215,7 @@ class ClassesViewModel(
                 val (channel, channelSource) = channelFor(section.channelId, section.sourceType, section.channelName)
                 classTelemetry.start(channel, channelSource, section.category, source)
             } else {
-                // Not in any loaded row: taken again from Home, maybe before the rows ever loaded. The video's own
+                // Not in any loaded row: taken again from Home or History, maybe before the rows ever loaded. The video's own
                 // channel name could be a playlist uploader's, which must never be sent, so it goes as unknown.
                 classTelemetry.start(
                     ChannelName.of(""), ChannelSource.CUSTOM, ContentCategory.Scenic, source,

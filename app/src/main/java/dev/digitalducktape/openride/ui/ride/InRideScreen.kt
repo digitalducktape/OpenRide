@@ -92,6 +92,8 @@ fun InRideScreen(
         if (timedSec != null) viewModel.race(timedSec).collect { value = it }
     }
     val race = standings?.let { TimedRace(it, timedSec ?: 0, finished = uiState.elapsedSec >= (timedSec ?: 0), hidden = raceHidden) }
+    val racing = standings?.racing == true
+    LaunchedEffect(racing, raceHidden) { if (racing) viewModel.reportRace(raceHidden) }
     // Once a ride, however often the rider comes back to this screen.
     val celebrate = remember { !viewModel.recordCelebrated }
     LaunchedEffect(race?.record != null) { if (race?.record != null) viewModel.recordCelebrated = true }

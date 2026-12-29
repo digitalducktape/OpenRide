@@ -18,6 +18,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import kotlinx.coroutines.Dispatchers
+import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -73,6 +74,22 @@ class HomeViewModelTest {
 
         assertTrue(started is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
+    }
+
+    @Test
+    fun `a Just Ride again from History says where it came from and its goal`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val telemetry = RecordingTelemetry()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope, telemetry = telemetry)
+        HomeViewModel(activeProfileHolder, profileRepository, manager, rideRepository, routeLoaded = { false })
+            .rideAgain(RideGoal.Duration(targetSec = 1_800))
+
+        val sent = telemetry.events.single().props()
+        assertEquals("history_ride_again", sent["entry"])
+        assertEquals("30m", sent["goal"])
     }
 
     @Test

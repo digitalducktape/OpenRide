@@ -27,6 +27,7 @@ import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import dev.digitalducktape.openride.core.telemetry.ClassSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -533,7 +534,7 @@ class ClassesViewModelTest {
     }
 
     @Test
-    fun `taking a class again from Home says so, and never names a channel it doesn't know`() = runTest {
+    fun `taking a class again from Home or History says so, and never names a channel it doesn't know`() = runTest {
         val profileId = profileRepository.createProfile(
             Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
         )
@@ -545,12 +546,16 @@ class ClassesViewModelTest {
             classTelemetry = dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry(recording),
         )
 
-        viewModel.startRideForVideo(previewVideos.first(), fromHome = true)
+        for ((from, sent) in listOf(ClassSource.HOME to "home", ClassSource.HISTORY to "history")) {
+            recording.clear()
+            viewModel.startRideForVideo(previewVideos.first(), from)
 
-        assertEquals("home_ride_again", recording.events.single { it.name == "ride_start" }.props()["entry"])
-        val classStart = recording.events.single { it.name == "class_start" }.props()
-        assertEquals("home", classStart["source"])
-        assertFalse(classStart.values.any { it.toString().contains("Hill Club") })
+            assertEquals("${sent}_ride_again", recording.events.single { it.name == "ride_start" }.props()["entry"])
+            val classStart = recording.events.single { it.name == "class_start" }.props()
+            assertEquals(sent, classStart["source"])
+            assertFalse(classStart.values.any { it.toString().contains("Hill Club") })
+            manager.discard(DiscardReason.TOO_SHORT)
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.BackUse
 import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RideGoalKind
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
 import dev.digitalducktape.openride.core.telemetry.RideEntry
@@ -279,7 +280,7 @@ class RideSessionManager(
         }
         runCatching {
             rideTracker?.begin(rideType)
-            telemetry.track(RideStart(rideType, entry, route))
+            telemetry.track(RideStart(rideType, entry, route, RideGoalKind.of(goal.value).takeIf { rideType != RideType.GAMES }))
         }
         emitLifecycle(RideLifecycleSignal.ACTIVE)
         return true
@@ -523,6 +524,11 @@ class RideSessionManager(
         rideTracker?.markClassFinish(choice)
     }
 
+    /** The ride has a race on its screen, [hidden] or not. Only feeds `ride_end` telemetry. */
+    fun reportRace(hidden: Boolean) {
+        rideTracker?.markRace(hidden)
+    }
+
     /** Sends `ride_end`. [activeSec] is riding time only: the ticker runs while Active, so pauses (and a
      *  games hub visit, which pauses the ride) are not in it. Never throws. */
     private fun reportEnd(outcome: RideOutcome, reason: DiscardReason, activeSec: Int) {
@@ -545,6 +551,7 @@ class RideSessionManager(
                     endedFrom = summary.endedFrom.takeIf { outcome == RideOutcome.SAVED },
                     back = summary.back,
                     classFinish = summary.classFinish,
+                    race = summary.race,
                 ),
             )
         }

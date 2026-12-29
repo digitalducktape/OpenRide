@@ -30,6 +30,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RaceUse
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
 import dev.digitalducktape.openride.core.telemetry.RideEntry
@@ -253,6 +254,12 @@ class VideoRideLifecycleTest {
         compose.onNodeWithText("CLASS PR").assertDoesNotExist()
         compose.onNodeWithText("Show race").performClick()
         compose.onNodeWithText("CLASS PR").assertIsDisplayed()
+
+        // Usage metrics: no race the first time, and this one as the rider left it.
+        compose.onNodeWithText("Hide race").performClick()
+        compose.onNodeWithText("Finish & save").performClick()
+        compose.waitUntil(5_000) { rideTime.runCurrent(); settle(); telemetry.events.count { it is RideEnd } == 2 }
+        assertEquals(listOf(RaceUse.NONE, RaceUse.HIDDEN), telemetry.events.filterIsInstance<RideEnd>().map { it.race })
     }
 
     // --- Helpers -------------------------------------------------------------------------------

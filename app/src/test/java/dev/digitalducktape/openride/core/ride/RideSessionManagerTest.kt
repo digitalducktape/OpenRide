@@ -14,6 +14,7 @@ import dev.digitalducktape.openride.core.telemetry.DurationBucket
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.core.telemetry.RideGoalKind
 import dev.digitalducktape.openride.core.telemetry.RideOutcome
 import dev.digitalducktape.openride.core.telemetry.RideStart
 import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
@@ -934,7 +935,18 @@ class RideSessionManagerTest {
     fun `start emits ride_start with type, entry and route`() = runTest {
         val manager = telemetryManager()
         manager.start(profileId, videoId = "abc", entry = RideEntry.CLASSES, route = true)
-        assertEquals(listOf<TelemetryEvent>(RideStart(RideType.CLASS, RideEntry.CLASSES, true)), telemetry.events)
+        assertEquals(listOf<TelemetryEvent>(RideStart(RideType.CLASS, RideEntry.CLASSES, true, RideGoalKind.NONE)), telemetry.events)
+    }
+
+    @Test
+    fun `ride_start says what kind of goal was set, but not for games`() = runTest {
+        val manager = telemetryManager()
+        manager.setGoal(RideGoal.Duration(30 * 60))
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        manager.discard(DiscardReason.TOO_SHORT)
+        manager.setGoal(RideGoal.Output(312.0))
+        manager.start(profileId, gamePlan = "visit", entry = RideEntry.GAMES, route = false)
+        assertEquals(listOf(RideGoalKind.M30, null), telemetry.events.filterIsInstance<RideStart>().map { it.goal })
     }
 
     @Test

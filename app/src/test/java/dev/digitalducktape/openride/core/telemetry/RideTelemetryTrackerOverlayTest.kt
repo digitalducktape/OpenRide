@@ -100,6 +100,16 @@ class RideTelemetryTrackerOverlayTest {
         assertNull(begun(RideType.GAMES).also { it.markBack(BackUse.END) }.end().back)
     }
 
+    @Test fun theRaceIsSentAsItWasLeft() = runTest {
+        val t = begun()
+        t.markRace(hidden = false)
+        t.markRace(hidden = true)
+        assertEquals(RaceUse.HIDDEN, t.end().race)
+        t.begin(RideType.CLASS); runCurrent()
+        assertEquals(RaceUse.NONE, t.end().race)
+        assertNull(begun(RideType.GAMES).end().race)
+    }
+
     @Test fun gamesRidesLeaveTheOverlayOut() = runTest {
         val t = begun(RideType.GAMES)
         t.overlayShowing(OverlayView.ROW)

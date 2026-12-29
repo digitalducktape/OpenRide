@@ -47,10 +47,14 @@ import dev.digitalducktape.openride.ui.navigation.requestGames
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.classes.ClassesRoute
 import dev.digitalducktape.openride.core.music.MusicApps
+import dev.digitalducktape.openride.core.telemetry.ClassSource
+import dev.digitalducktape.openride.core.telemetry.GamesEntry
+import dev.digitalducktape.openride.core.telemetry.GamesOpen
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
 import dev.digitalducktape.openride.core.telemetry.NotificationAccessReporter
 import dev.digitalducktape.openride.core.telemetry.OverlaySetting
+import dev.digitalducktape.openride.core.telemetry.PrsReset
 import dev.digitalducktape.openride.core.telemetry.Screen
 import dev.digitalducktape.openride.core.telemetry.ScreenView
 import dev.digitalducktape.openride.core.telemetry.OverlayPermissionReporter
@@ -173,7 +177,12 @@ fun MainScaffold(
     val chooseClass = { choice: ClassChoice -> manager.chooseClass(choice, onOpenClassPage, requestRide) }
     var showRiderWarning by remember { mutableStateOf(false) }
 
-    fun openGames() = requestRide { manager.requestGames { launchGames(context) } }
+    fun openGames(from: GamesEntry) = requestRide {
+        manager.requestGames {
+            appContainer.telemetry.trackSafely { GamesOpen(from) }
+            launchGames(context)
+        }
+    }
 
     fun returnToRide() = requestRide {
         when (val state = manager.state.value) {
@@ -194,6 +203,7 @@ fun MainScaffold(
             onConfirm = {
                 confirmResetPrs = false
                 historyViewModel.resetPrs()
+                appContainer.telemetry.trackSafely { PrsReset }
             },
         )
     }
@@ -330,15 +340,15 @@ fun MainScaffold(
                 HomeRoute(
                     viewModel = homeViewModel,
                     onRideRequest = requestRide,
-                    onRideAgain = { video -> requestRide { classesViewModel.startRideForVideo(video, fromHome = true) } },
+                    onRideAgain = { video -> requestRide { classesViewModel.startRideForVideo(video, from = ClassSource.HOME) } },
                     onOpenClass = { video ->
-                        chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video, fromHome = true) })
+                        chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video, from = ClassSource.HOME) })
                     },
                     onBrowseClasses = { length ->
                         classesViewModel.showLength(length)
                         navigateToTab(MainTabs.Classes)
                     },
-                    onOpenGames = ::openGames,
+                    onOpenGames = { openGames(GamesEntry.HOME) },
                 )
             }
             composable(MainTabs.Classes) {
@@ -353,7 +363,7 @@ fun MainScaffold(
             composable(MainTabs.Games) {
                 // A launcher: the Games hub inside Godot holds the picker, circuits and settings.
                 val saving by appContainer.gameVisitManager.saving.collectAsState()
-                GamesLauncherScreen(saving = saving, onEnter = ::openGames)
+                GamesLauncherScreen(saving = saving, onEnter = { openGames(GamesEntry.TAB) })
             }
             composable(MainTabs.History) {
                 HistoryRoute(
@@ -363,7 +373,7 @@ fun MainScaffold(
                     },
                     onRideAgain = { redo ->
                         when (redo) {
-                            is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video) })
+                            is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video, from = ClassSource.HISTORY) })
                             is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
                         }
                     },

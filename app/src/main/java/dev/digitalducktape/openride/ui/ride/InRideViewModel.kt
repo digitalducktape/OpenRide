@@ -220,6 +220,8 @@ class InRideViewModel(
 
     fun reportClassFinish(choice: ClassFinishChoice) = rideSessionManager.reportClassFinish(choice)
 
+    fun reportRace(hidden: Boolean) = rideSessionManager.reportRace(hidden)
+
     /** Throws the ride away. `false` if it is still there, because a save had already begun. */
     fun discardRide(): Boolean {
         rideSessionManager.discard(DiscardReason.TOO_SHORT)

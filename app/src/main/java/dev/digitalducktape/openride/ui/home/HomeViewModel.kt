@@ -75,15 +75,15 @@ class HomeViewModel(
     fun setGoal(goal: RideGoal) = rideSessionManager.setGoal(goal)
 
     /** Requests Just Ride for the selected rider, or reports the current session. */
-    fun startQuickRide(): RideEntryResult {
+    fun startQuickRide(entry: RideEntry = RideEntry.HOME_QUICK_START): RideEntryResult {
         val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
-        return rideSessionManager.requestRide(profileId, entry = RideEntry.HOME_QUICK_START, route = routeLoaded())
+        return rideSessionManager.requestRide(profileId, entry = entry, route = routeLoaded())
     }
 
-    /** Just Ride once more, with the [goal] it had last time. */
+    /** Just Ride once more from History, with the [goal] it had last time. */
     fun rideAgain(goal: RideGoal): RideEntryResult {
         setGoal(goal)
-        return startQuickRide()
+        return startQuickRide(RideEntry.HISTORY_RIDE_AGAIN)
     }
 
     fun returnOrStartRide(): RideEntryResult {

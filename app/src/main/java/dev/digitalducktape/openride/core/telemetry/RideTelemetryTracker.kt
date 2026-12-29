@@ -25,6 +25,8 @@ data class RideSummary(
     val back: BackUse? = null,
     /** What followed a class that played to its end; null otherwise. */
     val classFinish: ClassFinishChoice? = null,
+    /** Whether there was a race against past rides, and if it was left showing; null for games rides. */
+    val race: RaceUse? = null,
 ) {
     companion object {
         val EMPTY = RideSummary(HrState.NONE, HrDropsBucket.ZERO, SensorState.NEVER, null, false)
@@ -69,6 +71,7 @@ class RideTelemetryTracker(
     @Volatile private var controlsUsed = false
     @Volatile private var back = BackUse.NOT_USED
     @Volatile private var classFinish: ClassFinishChoice? = null
+    @Volatile private var race = RaceUse.NONE
 
     // The floating card (#100). Written from the overlay service on main, read by end() on main.
     private val overlayLock = Any()
@@ -91,6 +94,7 @@ class RideTelemetryTracker(
             controlsUsed = false
             back = BackUse.NOT_USED
             classFinish = null
+            race = RaceUse.NONE
             synchronized(overlayLock) {
                 overlayUsed = false
                 endedFromOverlay = false
@@ -118,6 +122,11 @@ class RideTelemetryTracker(
     /** The rider answered Back's "Leave ride screen?"; the last answer is the one sent. */
     fun markBack(use: BackUse) {
         back = use
+    }
+
+    /** There is a race on this ride's screen, [hidden] or not; how it was left is the one sent. */
+    fun markRace(hidden: Boolean) {
+        race = if (hidden) RaceUse.HIDDEN else RaceUse.SHOWN
     }
 
     /** What followed the class's end; the first answer is the one sent. */
@@ -180,6 +189,7 @@ class RideTelemetryTracker(
             musicControlsUsed = controlsUsed,
             back = back.takeIf { type != RideType.GAMES },
             classFinish = classFinish.takeIf { type == RideType.CLASS },
+            race = race.takeIf { type != RideType.GAMES },
         ).withOverlay()
     }.getOrDefault(RideSummary.EMPTY)
 

@@ -234,6 +234,8 @@ fun VideoRideScreen(
         classPlayback.setMuted(videoId, classMuted)
     }
     LaunchedEffect(Unit) { classTelemetry.captionsHidden(hideCaptions) }
+    val racing = race?.racing == true
+    LaunchedEffect(racing, raceHidden) { if (racing) viewModel.reportRace(raceHidden) }
     RideBackHandler(
         isPaused = uiState.isPaused,
         dismissTransient = {
