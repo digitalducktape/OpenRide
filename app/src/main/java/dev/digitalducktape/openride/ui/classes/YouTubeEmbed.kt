@@ -22,12 +22,14 @@ package dev.digitalducktape.openride.ui.classes
  *
  * The bike tablet can't keep up with YouTube's default pick (#73), so [H264_PREFERENCE_SCRIPT]
  * has the page report the codecs it decodes badly as unsupported, the way a browser without
- * them would. YouTube then chooses the stream itself, as it always does, and its own quality
- * menu (the player's gear) still works for a rider who wants to pick by hand.
+ * them would. YouTube then chooses the stream itself, as it always does (except on an old
+ * WebView, see [html]), and its own quality menu (the player's gear) still works for a rider who
+ * wants to pick by hand.
  *
  * ToS constraints (PRD Non-Goal #5) still shape the parameters: YouTube's own player chrome
  * stays enabled (`"controls": 1`), playback control goes through the official player API
- * only, and nothing is ever downloaded or cached — the WebView streams from YouTube's player
+ * only (the one exception is the old-WebView quality in [html], which that API no longer
+ * offers), and nothing is ever downloaded or cached — the WebView streams from YouTube's player
  * exactly like a browser would.
  */
 object YouTubeEmbed {
@@ -51,6 +53,11 @@ object YouTubeEmbed {
      *   player parameter that turns captions *off* (`cc_load_policy` only forces them on), so the
      *   page unloads the captions module once the player is ready and again whenever YouTube
      *   reloads it. The player's CC button still turns them back on.
+     * @param oldWebView the WebView can't run document-start scripts, so the page sets up the
+     *   player's frame itself: [H264_PREFERENCE_SCRIPT], and 1080p from the first frame. On the
+     *   original Bike's tablet (WebView 91) the picture freezes for good when Auto steps up from
+     *   720p to 1080p. Playing one quality avoids the step; the rider can still pick another from
+     *   the player's gear, which doesn't freeze.
      * @param startPaused the ride is paused as the player is built. A pause sent with
      *   `evaluateJavascript` before the page has loaded is lost, so it has to be in the page.
      * @param startSec where to start: the ride's bookmark when a class is reopened.
@@ -59,6 +66,7 @@ object YouTubeEmbed {
         videoId: String,
         startMuted: Boolean = false,
         hideCaptions: Boolean = false,
+        oldWebView: Boolean = false,
         startPaused: Boolean = false,
         startSec: Double = 0.0,
     ): String {
@@ -78,6 +86,28 @@ object YouTubeEmbed {
             <div id="player"></div>
             <script>
               var player = null;
+              // On a WebView without document-start scripts, reach into the player's frame (it
+              // shares this page's origin) as it loads, until the video is playing.
+              var oldWebView = $oldWebView;
+              var preferH264 = $PREFER_H264;
+              var frameTimer = null;
+              function watchPlayerFrame() {
+                if (!oldWebView) { return; }
+                clearInterval(frameTimer);
+                var qualitySet = false;
+                frameTimer = setInterval(function () {
+                  var frame = document.querySelector('iframe');
+                  if (!frame) { return; }
+                  try {
+                    preferH264(frame.contentWindow);
+                    var inner = frame.contentDocument.getElementById('movie_player');
+                    if (!qualitySet && inner && inner.setPlaybackQualityRange) {
+                      inner.setPlaybackQualityRange('hd1080', 'hd1080');
+                      qualitySet = true;
+                    }
+                  } catch (err) { /* not ready */ }
+                }, 4);
+              }
               // The ride can pause before the player finishes bootstrapping; remember the
               // latest requested state and apply it in onReady.
               var wantPaused = $startPaused;
@@ -183,6 +213,7 @@ object YouTubeEmbed {
                 builtMuted = wantMuted;
                 builtAt = startSec;
                 positionConfirmed = false;
+                watchPlayerFrame();
                 player = new YT.Player('player', {
                   host: '$BASE_URL',
                   videoId: '$videoId',
@@ -222,6 +253,7 @@ object YouTubeEmbed {
                       }
                       // The length is only known once the video is playing (telemetry, #85).
                       if (e.data === YT.PlayerState.PLAYING) {
+                        clearInterval(frameTimer);
                         clearPauseTimer();
                         if (wantPaused) {
                           if (!pauseConfirmed || Date.now() < pauseIgnoreUntil || document.visibilityState !== 'visible') {
@@ -287,6 +319,7 @@ object YouTubeEmbed {
                     // YouTube's numeric error code and nothing else (telemetry, #85).
                     onError: function (e) {
                       if (e.target !== player) { return; }
+                      clearInterval(frameTimer);
                       if (window.$BRIDGE_NAME) { window.$BRIDGE_NAME.onPlayerError(e.data); }
                     }
                   }
@@ -397,8 +430,11 @@ object YouTubeEmbed {
      * script it played H.264 at 720p60 dropping about 2%. The original Bike has no hardware VP9
      * decoder at all (the issue's report). H.264 tops out at 1080p, which is the screen.
      */
-    val H264_PREFERENCE_SCRIPT: String = """
-        (function () {
+    val H264_PREFERENCE_SCRIPT: String get() = "($PREFER_H264)(window);"
+
+    /** [H264_PREFERENCE_SCRIPT] as a function of the window to patch. */
+    private val PREFER_H264: String = """
+        function (window) {
           if (window.__openrideH264) { return; }
           window.__openrideH264 = true;
           var avoid = /vp0?9|vp8|av01/i;
@@ -407,11 +443,11 @@ object YouTubeEmbed {
             var isTypeSupported = ms.isTypeSupported.bind(ms);
             ms.isTypeSupported = function (type) { return !avoid.test(String(type)) && isTypeSupported(type); };
           }
-          var canPlayType = HTMLMediaElement.prototype.canPlayType;
-          HTMLMediaElement.prototype.canPlayType = function (type) {
+          var canPlayType = window.HTMLMediaElement.prototype.canPlayType;
+          window.HTMLMediaElement.prototype.canPlayType = function (type) {
             return avoid.test(String(type)) ? '' : canPlayType.call(this, type);
           };
-          var mc = navigator.mediaCapabilities;
+          var mc = window.navigator.mediaCapabilities;
           if (mc && mc.decodingInfo) {
             var decodingInfo = mc.decodingInfo.bind(mc);
             mc.decodingInfo = function (config) {
@@ -421,6 +457,6 @@ object YouTubeEmbed {
               return decodingInfo(config);
             };
           }
-        })();
+        }
     """.trimIndent()
 }
