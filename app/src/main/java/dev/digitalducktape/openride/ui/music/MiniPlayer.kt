@@ -60,7 +60,10 @@ import dev.digitalducktape.openride.core.music.MusicApps
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
 import dev.digitalducktape.openride.core.telemetry.MusicPlayerOpen
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
+import dev.digitalducktape.openride.core.telemetry.MusicSetup
+import dev.digitalducktape.openride.core.telemetry.MusicSetupChoice
 import dev.digitalducktape.openride.core.telemetry.MusicSurface
+import dev.digitalducktape.openride.core.telemetry.NotificationAccessReporter
 import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.core.music.NowPlaying
 import dev.digitalducktape.openride.core.music.NowPlayingMonitor
@@ -652,11 +655,23 @@ private fun rememberMusicPrompt(monitor: NowPlayingMonitor): MusicPrompt {
     return MusicPrompt.of(hasAccess, declined, rememberDefaultMusicApp(monitor))
 }
 
+/** Reports whether a trip to Android's Notification access page ended with it granted. */
+@Composable
+internal fun rememberMusicAccessReporter(): NotificationAccessReporter {
+    val context = LocalContext.current
+    return remember { NotificationAccessReporter(context.appContainer.telemetry) }
+}
+
 /** Nothing playing: [MusicButton] for the rider's own app and access. */
 @Composable
 private fun OpenMusicAppButton(monitor: NowPlayingMonitor, surface: MusicSurface, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val telemetry = context.appContainer.telemetry
+    val access = rememberMusicAccessReporter()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        monitor.refresh()
+        access.onResume(monitor.hasAccess.value)
+    }
     MusicButton(
         prompt = rememberMusicPrompt(monitor),
         app = rememberDefaultMusicApp(monitor),
@@ -668,8 +683,15 @@ private fun OpenMusicAppButton(monitor: NowPlayingMonitor, surface: MusicSurface
             telemetry.trackSafely { MusicPlayerOpen(surface) }
             MusicApps.open(context, app.packageName)
         },
-        onDeclineControls = monitor::declineControls,
-        onOpenAccessSettings = { openMusicAccessSettings(context, monitor.listenerComponent) },
+        onDeclineControls = {
+            telemetry.trackSafely { MusicSetup(MusicSetupChoice.APP_ONLY) }
+            monitor.declineControls()
+        },
+        onOpenAccessSettings = {
+            telemetry.trackSafely { MusicSetup(MusicSetupChoice.CONTROLS) }
+            access.onSettingsOpened()
+            openMusicAccessSettings(context, monitor.listenerComponent)
+        },
         modifier = modifier,
     )
 }

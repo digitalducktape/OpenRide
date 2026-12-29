@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** `ride_end`'s floating-card props (#100): whether the overlay was blocked, shown or used, and how. */
+/** `ride_end`'s props for Back and the class's end, and its floating-card props (#100): whether the overlay was blocked, shown or used, and how. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RideTelemetryTrackerOverlayTest {
     private var blocked: OverlayUse? = null
@@ -75,6 +75,29 @@ class RideTelemetryTrackerOverlayTest {
         val s = t.end()
         assertEquals(OverlayUse.NOT_SHOWN, s.overlay)
         assertEquals(EndedFrom.APP, s.endedFrom)
+    }
+
+    @Test fun theLastBackAnswerAndTheFirstClassFinishAreSent() = runTest {
+        val t = begun(RideType.CLASS)
+        t.markBack(BackUse.STAYED)
+        t.markBack(BackUse.PAUSED)
+        t.markClassFinish(ClassFinishChoice.KEPT_RIDING)
+        t.markClassFinish(ClassFinishChoice.AUTO_SAVED)
+        val s = t.end()
+        assertEquals(BackUse.PAUSED, s.back)
+        assertEquals(ClassFinishChoice.KEPT_RIDING, s.classFinish)
+
+        t.begin(RideType.CLASS); runCurrent()
+        val next = t.end()
+        assertEquals(BackUse.NOT_USED, next.back)
+        assertNull(next.classFinish)
+    }
+
+    @Test fun onlyClassesHaveAClassFinishAndGamesHaveNoBack() = runTest {
+        val ride = begun().also { it.markClassFinish(ClassFinishChoice.FINISHED) }.end()
+        assertEquals(BackUse.NOT_USED, ride.back)
+        assertNull(ride.classFinish)
+        assertNull(begun(RideType.GAMES).also { it.markBack(BackUse.END) }.end().back)
     }
 
     @Test fun gamesRidesLeaveTheOverlayOut() = runTest {

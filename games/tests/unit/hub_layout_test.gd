@@ -34,6 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	Engine.time_scale = 1.0
 	Session._on_now_playing({})
 	local.hub.rider.name = local.hub.RIDER_NAME
 	local.hub.phase = ""
@@ -102,6 +103,7 @@ func test_home_with_bests_and_without_the_camera() -> void:
 
 
 func test_every_game_screen() -> void:
+	Engine.time_scale = 4.0  # a pop to sit through per length on every game
 	for e in HubState.games(hub.state):
 		hub.nav.push(HubNav.GAME, {"game_id": e.id})
 		await _settle()
