@@ -18,7 +18,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.digitalducktape.openride.AppContainer
 import dev.digitalducktape.openride.BuildConfig
+import dev.digitalducktape.openride.core.ride.FtpTestWorkout
+import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.games.session.VisitDestination
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.ui.classes.ClassChoice
@@ -34,6 +37,8 @@ import dev.digitalducktape.openride.ui.about.AboutRoute
 import dev.digitalducktape.openride.ui.update.UpdateRoute
 import dev.digitalducktape.openride.ui.update.UpdateViewModel
 import dev.digitalducktape.openride.ui.main.MainScaffold
+import dev.digitalducktape.openride.ui.profile.FtpHistoryRoute
+import dev.digitalducktape.openride.ui.profile.FtpHistoryViewModel
 import dev.digitalducktape.openride.ui.profile.ProfileEditorRoute
 import dev.digitalducktape.openride.ui.profile.ProfileEditorViewModel
 import dev.digitalducktape.openride.ui.profile.ProfileSelectRoute
@@ -41,6 +46,7 @@ import dev.digitalducktape.openride.ui.profile.ProfileSelectViewModel
 import dev.digitalducktape.openride.ui.telemetry.TelemetryInfoScreen
 import dev.digitalducktape.openride.ui.profile.HrPairingRoute
 import dev.digitalducktape.openride.ui.profile.HrPairingViewModel
+import dev.digitalducktape.openride.ui.ride.FtpTestStartDialog
 import dev.digitalducktape.openride.ui.ride.InRideScreen
 import dev.digitalducktape.openride.ui.ride.InRideViewModel
 import dev.digitalducktape.openride.ui.ride.VideoRideScreen
@@ -137,6 +143,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.activeProfileHolder,
                         telemetry = appContainer.telemetry,
                         units = appContainer.unitsSettings.system.value,
+                        ftpHistoryRepository = appContainer.ftpHistoryRepository,
                     )
                 },
             )
@@ -161,6 +168,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.activeProfileHolder,
                         editActiveProfile = true,
                         units = appContainer.unitsSettings.system.value,
+                        ftpHistoryRepository = appContainer.ftpHistoryRepository,
                     )
                 },
             )
@@ -171,6 +179,60 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                 onSaved = { navController.popBackStack() },
                 onCancel = { navController.popBackStack() },
             )
+        }
+
+        composable(
+            route = Destinations.FtpHistory,
+            arguments = listOf(
+                navArgument(Destinations.AutoOpenTestArg) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
+        ) { backStackEntry ->
+            val viewModel: FtpHistoryViewModel = viewModel(
+                factory = viewModelFactory {
+                    FtpHistoryViewModel(
+                        appContainer.activeProfileHolder,
+                        appContainer.profileRepository,
+                        appContainer.ftpHistoryRepository,
+                    )
+                },
+            )
+            val rider = appContainer.activeProfile.collectAsState().value
+            val audioPrefs by appContainer.intervalSettings.audioPrefs.collectAsState()
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
+            val autoOpen = backStackEntry.arguments?.getBoolean(Destinations.AutoOpenTestArg) == true
+            var showStartDialog by rememberSaveable { mutableStateOf(autoOpen) }
+
+            FtpHistoryRoute(
+                viewModel = viewModel,
+                onStartFtpTest = { showStartDialog = true },
+                onDone = { navController.popBackStack() },
+            )
+
+            if (showStartDialog) {
+                FtpTestStartDialog(
+                    currentFtp = rider?.ftp,
+                    audioPrefs = audioPrefs,
+                    onSetMuted = appContainer.intervalSettings::setMuted,
+                    onPreviewSound = GuidedTonePlayer::playPreview,
+                    onDismiss = { showStartDialog = false },
+                    onStart = {
+                        showStartDialog = false
+                        val riderId = rider?.id ?: return@FtpTestStartDialog
+                        val test = FtpTestWorkout(targetFtpWatts = rider.ftp)
+                        requestRide {
+                            appContainer.rideSessionManager.requestFtpTest(
+                                profileId = riderId,
+                                test = test,
+                                entry = RideEntry.FTP_TEST,
+                                route = appContainer.routeHolder.activeRoute.value != null,
+                            )
+                        }
+                    },
+                )
+            }
         }
 
         composable(Destinations.Main) {
@@ -378,14 +440,31 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.rideSessionManager,
                         rideId,
                         appContainer.telemetry,
+                        appContainer.ftpHistoryRepository,
                     )
                 },
             )
             val units by appContainer.unitsSettings.system.collectAsState()
+            val activeRiderId = appContainer.activeProfileHolder.activeProfileId.collectAsState().value
+            val summaryRide = viewModel.ride.collectAsState().value
             RideSummaryRoute(
                 viewModel = viewModel,
                 onDismiss = { navController.popBackStack() },
                 units = units,
+                onConfirmWithFtpTest = if (summaryRide != null && summaryRide.profileId == activeRiderId) {
+                    {
+                        val finishedId = (appContainer.rideSessionManager.state.value as? RideSessionState.Finished)?.ride?.id
+                        if (finishedId == rideId) {
+                            appContainer.rideSessionManager.reset()
+                        }
+                        navController.navigate(Destinations.ftpHistory(autoOpenTest = true)) {
+                            popUpTo(Destinations.Main) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
     }

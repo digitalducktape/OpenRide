@@ -82,4 +82,10 @@ data class Ride(
     val goalKj: Double? = null,
     @ColumnInfo(defaultValue = "1") val countsForPr: Boolean = true,
     val distanceMiles: Double? = null,
+    /** Average watts across the scored 20-minute FTP test window; null unless this ride completed one. */
+    val ftpTestScoredAvgWatts: Int? = null,
+    /** Outcome of a guided FTP test ride; null for non-test rides. */
+    val ftpTestStatus: FtpTestStatus? = null,
+    /** Versioned JSON snapshot of a guided workout (intervals or FTP test) for History silhouettes & Ride again. */
+    val workoutJson: String? = null,
 )

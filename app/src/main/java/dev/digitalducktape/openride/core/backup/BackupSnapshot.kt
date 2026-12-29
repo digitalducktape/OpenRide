@@ -1,5 +1,8 @@
 package dev.digitalducktape.openride.core.backup
 
+import dev.digitalducktape.openride.core.data.FtpHistoryEntry
+import dev.digitalducktape.openride.core.data.FtpSource
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.GameResult
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.Ride
@@ -71,6 +74,10 @@ data class RideBackup(
     val countsForPr: Boolean = true,
     /** Added with schema 15 (#141); absent from older backups. */
     val distanceMiles: Double? = null,
+    /** Added with schema 16; absent from older backups. */
+    val ftpTestScoredAvgWatts: Int? = null,
+    val ftpTestStatus: String? = null,
+    val workoutJson: String? = null,
 )
 
 @Serializable
@@ -102,11 +109,13 @@ fun ProfileBackup.toEntity() = Profile(
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
+    ftpTestScoredAvgWatts, ftpTestStatus?.name, workoutJson,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
     maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
+    ftpTestScoredAvgWatts, ftpTestStatus?.let { raw -> FtpTestStatus.entries.firstOrNull { it.name == raw } }, workoutJson,
 )
 
 /** A mini-games segment result (#35). */
@@ -143,10 +152,33 @@ fun GameResultBackup.toEntity() = GameResult(
 fun RideSample.toBackup() = RideSampleBackup(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
 fun RideSampleBackup.toEntity() = RideSample(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
 
+/** One FTP history log row (schema 15). */
+@Serializable
+data class FtpHistoryBackup(
+    val id: Long,
+    val profileId: Long,
+    val recordedAtMs: Long,
+    val ftpWatts: Int,
+    val source: String,
+    val rideId: Long? = null,
+    val scoredAvgWatts: Int? = null,
+)
+
+fun FtpHistoryEntry.toBackup() = FtpHistoryBackup(id, profileId, recordedAtMs, ftpWatts, source.name, rideId, scoredAvgWatts)
+fun FtpHistoryBackup.toEntity(validRideIds: Set<Long>) = FtpHistoryEntry(
+    id = id,
+    profileId = profileId,
+    recordedAtMs = recordedAtMs,
+    ftpWatts = ftpWatts,
+    source = FtpSource.entries.firstOrNull { it.name == source } ?: FtpSource.MANUAL,
+    rideId = rideId?.takeIf { it in validRideIds },
+    scoredAvgWatts = scoredAvgWatts,
+)
+
 /**
- * A full-database snapshot (PRD P1-8): every profile, ride, per-second sample and game result, plus a
- * [version] field so a future format change can be detected and handled deliberately rather
- * than silently misparsed (PRD's explicit "version field in the format" requirement).
+ * A full-database snapshot (PRD P1-8): every profile, ride, per-second sample, game result, and FTP
+ * history entry, plus a [version] field so a future format change can be detected and handled
+ * deliberately rather than silently misparsed (PRD's explicit "version field in the format" requirement).
  */
 @Serializable
 data class BackupSnapshot(
@@ -157,6 +189,8 @@ data class BackupSnapshot(
     val samples: List<RideSampleBackup>,
     /** Mini-games results (#35). Absent from older files, which read as none. */
     val gameResults: List<GameResultBackup> = emptyList(),
+    /** FTP history log (schema 15). Absent from older files, which read as none. */
+    val ftpHistory: List<FtpHistoryBackup> = emptyList(),
 ) {
     companion object {
         const val CURRENT_VERSION = 1

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -27,14 +29,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -76,6 +81,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
+import kotlinx.coroutines.delay
 
 /** Provided by MainActivity so any screen can show the player without threading it through. */
 val LocalNowPlaying = compositionLocalOf<NowPlayingMonitor?> { null }
@@ -520,6 +526,128 @@ fun NowPlayingPanel(
     }
 }
 
+/**
+ * Compact docked music strip for the bottom-left pocket during a scored 20-minute FTP test:
+ * stays quietly dimmed at 55% alpha with a hairline outline (no marquee motion in peripheral
+ * vision, hidden altogether when nothing is playing), keeps 56 dp Play/Pause + Next targets for
+ * sweaty fingers, and brightens to 100% for 4 s whenever tapped.
+ */
+@Composable
+fun NowPlayingDocked(
+    modifier: Modifier = Modifier,
+    monitor: NowPlayingMonitor? = LocalNowPlaying.current,
+    surface: MusicSurface = MusicSurface.JUST_RIDE,
+) {
+    if (monitor == null) return
+    val openApp = rememberOpenPlayingApp(monitor, surface)
+    val tracker = LocalContext.current.appContainer.rideTelemetryTracker
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { monitor.refresh() }
+    val playing by monitor.nowPlaying.collectAsState()
+    val current = playing ?: return
+
+    NowPlayingDockedCard(
+        playing = current,
+        onOpenApp = openApp,
+        onPlayPause = {
+            tracker.markMusicControl()
+            monitor.playPause()
+        },
+        onNext = {
+            tracker.markMusicControl()
+            monitor.next()
+        },
+        modifier = modifier,
+    )
+}
+
+/** Stateless docked music card so previews and snapshots can render an active track directly. */
+@Composable
+internal fun NowPlayingDockedCard(
+    playing: NowPlaying,
+    onOpenApp: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var wakeSeq by remember { mutableIntStateOf(0) }
+    var awake by remember { mutableStateOf(false) }
+    LaunchedEffect(wakeSeq) {
+        if (wakeSeq > 0) {
+            awake = true
+            delay(DockedAwakeMs)
+            awake = false
+        }
+    }
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (awake) 1f else 0.58f,
+        animationSpec = tween(durationMillis = if (awake) 150 else 600),
+        label = "docked-music-alpha",
+    )
+
+    Row(
+        modifier = modifier
+            .width(DockedWidth)
+            .height(DockedHeight)
+            .alpha(cardAlpha)
+            .clip(OrShapes.Small)
+            .background(OrColors.Background.copy(alpha = 0.85f))
+            .border(1.dp, OrColors.Outline, OrShapes.Small)
+            .padding(horizontal = OrSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClickLabel = "Open the music app") {
+                    wakeSeq++
+                    onOpenApp()
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            AlbumArt(playing, DockedArt)
+            Text(
+                text = playing.title,
+                style = OrType.Body.copy(fontWeight = FontWeight.Medium),
+                color = OrColors.OnBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        IconButton(
+            onClick = {
+                wakeSeq++
+                onPlayPause()
+            },
+            modifier = Modifier.size(DockedButton),
+        ) {
+            Icon(
+                imageVector = if (playing.isPlaying) OrIcons.Pause else OrIcons.Play,
+                contentDescription = if (playing.isPlaying) "Pause" else "Play",
+                tint = OrColors.OnBackground,
+                modifier = Modifier.size(DockedIcon),
+            )
+        }
+        IconButton(
+            onClick = {
+                wakeSeq++
+                onNext()
+            },
+            enabled = playing.canNext,
+            modifier = Modifier.size(DockedButton),
+        ) {
+            Icon(
+                imageVector = OrIcons.SkipNext,
+                contentDescription = "Next",
+                tint = if (playing.canNext) OrColors.OnBackground else OrColors.Outline,
+                modifier = Modifier.size(DockedIcon),
+            )
+        }
+    }
+}
+
 /** [NowPlayingPanel] with no song: why there isn't one, and the one button that helps. */
 @Composable
 internal fun RowScope.NowPlayingPanelIdle(text: String, button: @Composable (Modifier) -> Unit) {
@@ -826,6 +954,14 @@ private val PanelWidth = 392.dp
 private val PanelArt = 128.dp
 private val PanelButton = 64.dp
 private val PanelIcon = 40.dp
+
+/** Docked bottom-left FTP music strip: 280 × 72 dp, 56 dp art & buttons, no marquee. */
+private val DockedWidth = 296.dp
+private val DockedHeight = 72.dp
+private val DockedArt = 56.dp
+private val DockedButton = 56.dp
+private val DockedIcon = 28.dp
+private const val DockedAwakeMs = 4_000L
 
 /** Three tiles a row in the picker, at the widest a form dialog gets. */
 private val PickerWidth = 560.dp

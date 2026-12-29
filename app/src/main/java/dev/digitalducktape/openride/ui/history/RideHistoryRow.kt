@@ -1,7 +1,10 @@
 package dev.digitalducktape.openride.ui.history
 
 import dev.digitalducktape.openride.core.content.Video
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.core.ride.FtpTestScorer
+import dev.digitalducktape.openride.core.ride.RecordedWorkout
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.course
 import dev.digitalducktape.openride.core.ride.goal
@@ -18,6 +21,7 @@ import java.time.format.DateTimeFormatter
 sealed interface Redo {
     data class OfClass(val video: Video) : Redo
     data class OfJustRide(val goal: RideGoal) : Redo
+    data object OfFtpTest : Redo
 }
 
 /** Display-ready row for the history list (PRD P0-5: date, duration, output kJ, avg cadence). */
@@ -37,6 +41,8 @@ data class RideHistoryRow(
     val isPr: Boolean = false,
     /** "30 min goal", for a Just Ride that had one. */
     val goalNote: String? = null,
+    /** Recorded guided workout (intervals or FTP test), used to draw a mini block silhouette. */
+    val workout: RecordedWorkout? = null,
     /** `null` when it can't be ridden again: a game, or a class whose name wasn't kept. */
     val redo: Redo? = null,
     /** Formatted distance ("8.4 mi", "13.5 km"), or `null` when unknown. */
@@ -73,6 +79,8 @@ object RideHistoryMapper {
     ): RideHistoryRow {
         val date = Instant.ofEpochMilli(ride.startEpochMs).atZone(zoneId).toLocalDate()
         val justRide = ride.videoId == null && ride.gamePlan == null
+        val recordedWorkout = RecordedWorkout.decode(ride.workoutJson)
+        val rideGoal = ride.goal
         return RideHistoryRow(
             rideId = ride.id,
             dateLabel = dateFormatter.format(date),
@@ -80,21 +88,38 @@ object RideHistoryMapper {
             outputKjLabel = "%.0f kJ".format(ride.outputKj),
             avgCadenceLabel = "${ride.avgCadence} rpm avg",
             gameBadge = GameLabels.planBadge(ride.gamePlan),
-            // Classes ridden before their names were kept are still classes.
-            className = ride.classTitle ?: ride.videoId?.let { "Class" },
+            // Classes keep their name; guided workouts show their title ("4 × 4 min intervals", "20-min FTP test").
+            className = ride.classTitle
+                ?: ride.videoId?.let { "Class" }
+                ?: recordedWorkout?.title
+                ?: ride.ftpTestStatus?.let { "20-min FTP test" },
             classNote = classNote(ride),
             isPr = isPr,
-            goalNote = if (justRide) goalNote(ride.goal) else null,
-            redo = if (justRide) Redo.OfJustRide(ride.goal) else ride.classVideo()?.let(Redo::OfClass),
+            goalNote = if (justRide) ftpTestNote(ride) ?: goalNote(rideGoal).takeIf { recordedWorkout == null } else null,
+            workout = recordedWorkout,
+            redo = when {
+                justRide && (ride.ftpTestStatus != null || recordedWorkout?.kind == RecordedWorkout.KIND_FTP_TEST) -> Redo.OfFtpTest
+                justRide -> Redo.OfJustRide(rideGoal)
+                else -> ride.classVideo()?.let(Redo::OfClass)
+            },
             distanceLabel = ride.distanceMiles?.let(units::formatDistance),
         )
+    }
+
+    private fun ftpTestNote(ride: Ride): String? = when (ride.ftpTestStatus) {
+        FtpTestStatus.VALID -> ride.ftpTestScoredAvgWatts?.let { "FTP ${FtpTestScorer.derivedFtp(it)} W" }
+        FtpTestStatus.PAUSED_TOO_LONG -> "Paused >15 s"
+        FtpTestStatus.ENDED_EARLY -> "Ended early"
+        FtpTestStatus.SENSOR_DROPOUT -> "Sensor dropout"
+        null -> null
     }
 
     private fun goalNote(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "${goal.targetSec / 60} min goal"
         is RideGoal.Output -> "%.0f kJ goal".format(goal.targetKj)
-        // An interval ride is saved without its workout.
-        is RideGoal.Intervals, RideGoal.None -> null
+        is RideGoal.Intervals -> goal.workout.shortGoalLabel
+        is RideGoal.FtpTest -> goal.workout.shortGoalLabel
+        RideGoal.None -> null
     }
 
     /** The class's creator and whether it was cut short, or null when neither says anything. */

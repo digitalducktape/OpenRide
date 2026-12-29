@@ -278,12 +278,12 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
-        // An interval workout's countdown takes the clock's place, so the row stays as wide as it was.
+        // A guided workout's countdown takes the clock's place, so the row stays as wide as it was.
         val interval = FloatingMetricsLabels.interval(ride)
         Stat(
             value = interval?.first ?: FloatingMetricsLabels.time(ride),
             unit = null,
-            label = FloatingMetricsLabels.status(ride) ?: interval?.second ?: if (ride.intervalWorkout != null) "Workout done" else "Time",
+            label = FloatingMetricsLabels.status(ride) ?: interval?.second ?: if (ride.guidedWorkout != null) "Workout done" else "Time",
             valueStyle = RowValue,
             valueColor = ride.intervalCue?.let { intervalColor(it.segment.kind) } ?: OrColors.OnBackground,
             labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else cardLabelColor(),
@@ -335,7 +335,7 @@ private fun Expanded(
                         Text(interval.second, style = OrType.Subtitle.onCard(), color = OrColors.OnBackground, maxLines = 1)
                         Text("Aim for ${IntervalLabels.cadence(cue.segment.kind)} rpm", style = Label.onCard(), color = cardLabelColor(), maxLines = 1)
                     }
-                    ride.intervalWorkout != null -> Pill("Workout done", OrColors.Success)
+                    ride.guidedWorkout != null -> Pill("Workout done", OrColors.Success)
                 }
                 Spacer(Modifier.weight(1f))
                 if (settingsOpen) {
@@ -353,7 +353,7 @@ private fun Expanded(
                 return@Column
             }
 
-            val workout = ride.intervalWorkout
+            val workout = ride.guidedWorkout
             if (workout != null && ride.intervalCue != null) {
                 Spacer(Modifier.height(OrSpacing.sm))
                 IntervalBlocks(workout, ride.intervalPositionSec, Modifier.fillMaxWidth().height(44.dp), ground = OrColors.Surface)

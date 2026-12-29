@@ -19,7 +19,18 @@ sealed interface RideGoal {
 
     /** A structured interval workout, followed along the ride's clock. */
     data class Intervals(val workout: IntervalWorkout) : RideGoal
+
+    /** A guided FTP test workout, followed along the ride's clock. */
+    data class FtpTest(val workout: FtpTestWorkout) : RideGoal
 }
+
+/** The structured [GuidedWorkout] carried by [RideGoal.Intervals] or [RideGoal.FtpTest], or `null`. */
+val RideGoal.guidedWorkout: GuidedWorkout?
+    get() = when (this) {
+        is RideGoal.Intervals -> workout
+        is RideGoal.FtpTest -> workout
+        else -> null
+    }
 
 /** The times that stand for a class length, so that a Just Ride of one of them and a class can be compared. */
 val CLASS_GOAL_MINUTES = listOf(20, 30, 45, 60)
@@ -27,9 +38,12 @@ val CLASS_GOAL_MINUTES = listOf(20, 30, 45, 60)
 /** The class length this time stands for; `null` for a time of the rider's own, which is only compared with itself. */
 val RideGoal.Duration.classLengthSec: Int? get() = targetSec.takeIf { it % 60 == 0 && it / 60 in CLASS_GOAL_MINUTES }
 
-/** What a ride can be raced on again: its class, or for a Just Ride the time it was set to. */
-val Ride.course: Any? get() = videoId ?: goalSec?.takeIf { gamePlan == null }
+/** What a ride can be raced on again: its class, or for a plain Just Ride the time it was set to. */
+val Ride.course: Any? get() = videoId ?: goalSec?.takeIf { gamePlan == null && workoutJson == null }
 
-/** The goal this ride was ridden with. */
+/** The goal this ride was ridden with (reconstructing custom interval workouts from [Ride.workoutJson]). */
 val Ride.goal: RideGoal
-    get() = goalSec?.let(RideGoal::Duration) ?: goalKj?.let(RideGoal::Output) ?: RideGoal.None
+    get() = RecordedWorkout.decode(workoutJson)?.intervalSpec?.toWorkoutOrNull()?.let(RideGoal::Intervals)
+        ?: goalSec?.let(RideGoal::Duration)
+        ?: goalKj?.let(RideGoal::Output)
+        ?: RideGoal.None

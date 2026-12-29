@@ -1,18 +1,40 @@
 package dev.digitalducktape.openride.core.ride
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** Remembers the last interval workout the rider set up, so it's one tap to ride it again. */
+/** Audio preferences for guided workouts (intervals and FTP test). */
+data class GuidedAudioPrefs(
+    val muted: Boolean = false,
+)
+
+/** Remembers the last interval workout and audio cue preference, so it's one tap to ride again. */
 interface IntervalSettings {
     var workout: IntervalWorkout
+    val audioPrefs: StateFlow<GuidedAudioPrefs>
+    fun setMuted(muted: Boolean)
 }
 
-/** A store that keeps the workout in memory, for tests. */
-class InMemoryIntervalSettings(override var workout: IntervalWorkout = IntervalWorkout.FourByFour) : IntervalSettings
+/** A store that keeps interval and audio settings in memory, for tests. */
+class InMemoryIntervalSettings(
+    override var workout: IntervalWorkout = IntervalWorkout.FourByFour,
+    initialAudio: GuidedAudioPrefs = GuidedAudioPrefs(),
+) : IntervalSettings {
+    private val _audioPrefs = MutableStateFlow(initialAudio)
+    override val audioPrefs: StateFlow<GuidedAudioPrefs> = _audioPrefs.asStateFlow()
 
-/** The real store: SharedPreferences. The 4 × 4 until the rider changes it. */
+    override fun setMuted(muted: Boolean) {
+        _audioPrefs.value = _audioPrefs.value.copy(muted = muted)
+    }
+}
+
+/** The real store: SharedPreferences. The 4 × 4 and countdown beeps until the rider changes them. */
 class SharedPrefsIntervalSettings(context: Context) : IntervalSettings {
     private val prefs = context.applicationContext.getSharedPreferences("intervals", Context.MODE_PRIVATE)
+    private val _audioPrefs = MutableStateFlow(GuidedAudioPrefs(muted = prefs.getBoolean("audio_muted", false)))
+    override val audioPrefs: StateFlow<GuidedAudioPrefs> = _audioPrefs.asStateFlow()
 
     override var workout: IntervalWorkout
         get() = IntervalWorkout.FourByFour.let {
@@ -31,4 +53,8 @@ class SharedPrefsIntervalSettings(context: Context) : IntervalSettings {
             .putInt("recovery", value.recoverySec)
             .putInt("cooldown", value.cooldownSec)
             .apply()
+    override fun setMuted(muted: Boolean) {
+        prefs.edit().putBoolean("audio_muted", muted).apply()
+        _audioPrefs.value = _audioPrefs.value.copy(muted = muted)
+    }
 }

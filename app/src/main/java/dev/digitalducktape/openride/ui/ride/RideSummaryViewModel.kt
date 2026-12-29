@@ -1,6 +1,9 @@
 package dev.digitalducktape.openride.ui.ride
 
 import androidx.lifecycle.ViewModel
+import dev.digitalducktape.openride.core.data.FtpHistoryRepository
+import dev.digitalducktape.openride.core.data.FtpSource
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
@@ -9,6 +12,7 @@ import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
 import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FtpEstimator
+import dev.digitalducktape.openride.core.ride.FtpTestScorer
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.NewRecord
@@ -46,6 +50,7 @@ class RideSummaryViewModel(
     private val rideSessionManager: RideSessionManager,
     private val rideId: Long,
     private val telemetry: Telemetry = NoOpTelemetry,
+    private val ftpHistoryRepository: FtpHistoryRepository? = null,
 ) : ViewModel() {
     private val _ride = MutableStateFlow<Ride?>(null)
     val ride: StateFlow<Ride?> = _ride.asStateFlow()
@@ -72,6 +77,10 @@ class RideSummaryViewModel(
     private val _ftpApplied = MutableStateFlow(false)
     /** `true` once [applySuggestedFtp] has successfully updated the rider's profile. */
     val ftpApplied: StateFlow<Boolean> = _ftpApplied.asStateFlow()
+
+    private val _ftpApplying = MutableStateFlow(false)
+    /** `true` while [applySuggestedFtp] is in flight (guards against double-taps). */
+    val ftpApplying: StateFlow<Boolean> = _ftpApplying.asStateFlow()
 
     private val _hrZoneSummary = MutableStateFlow<HeartRateZoneSummary?>(null)
     /** Cached per-zone HR durations for this ride's snapshotted max HR, or `null` if unavailable. */
@@ -105,7 +114,13 @@ class RideSummaryViewModel(
         _gameResults.value = GameLabels.resultRows(rideRepository.getGameResults(rideId))
         val ftp = loadedRide?.let { profileRepository.getProfile(it.profileId) }?.ftp
         _currentFtp.value = ftp
-        _suggestedFtp.value = FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
+        val isFtpTest = loadedRide?.ftpTestStatus != null
+        _suggestedFtp.value = if (isFtpTest) {
+            null
+        } else {
+            FtpEstimator.estimateFtp(loadedSamples)?.takeIf { it > (ftp ?: 0) }
+        }
+        _ftpApplied.value = loadedRide != null && ftpHistoryRepository?.isRideApplied(loadedRide.id) == true
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
         val earlier = loadedRide?.let { ride ->
             rideRepository.observeHistory(ride.profileId).first().filter { it.classFinished == true && it.startEpochMs < ride.startEpochMs }
@@ -126,16 +141,37 @@ class RideSummaryViewModel(
     }
 
     /**
-     * Applies [suggestedFtp] to the profile that logged this ride. No-op if the ride hasn't
-     * loaded, there's no suggestion, or the profile has since been
-     * deleted.
+     * Applies either the completed FTP test result (allowing updates up or down) or the passive
+     * [suggestedFtp] to the profile that logged this ride, recording one idempotent history row.
      */
     suspend fun applySuggestedFtp() {
+        if (_ftpApplying.value || _ftpApplied.value) return
         val ride = _ride.value ?: return
-        val ftp = _suggestedFtp.value ?: return
-        val profile = profileRepository.getProfile(ride.profileId) ?: return
-        profileRepository.updateProfile(profile.copy(ftp = ftp))
-        _ftpApplied.value = true
+        val testAvg = ride.ftpTestScoredAvgWatts.takeIf { ride.ftpTestStatus == FtpTestStatus.VALID }
+        val (ftp, source) = if (testAvg != null) {
+            FtpTestScorer.derivedFtp(testAvg) to FtpSource.TEST_20
+        } else {
+            (_suggestedFtp.value ?: return) to FtpSource.ESTIMATE
+        }
+        _ftpApplying.value = true
+        try {
+            val repo = ftpHistoryRepository
+            if (repo != null) {
+                repo.applyRideFtp(
+                    profileId = ride.profileId,
+                    rideId = ride.id,
+                    ftpWatts = ftp,
+                    source = source,
+                    scoredAvgWatts = testAvg,
+                )
+            } else {
+                val profile = profileRepository.getProfile(ride.profileId) ?: return
+                profileRepository.updateProfile(profile.copy(ftp = ftp))
+            }
+            _ftpApplied.value = true
+        } finally {
+            _ftpApplying.value = false
+        }
     }
 
     /**

@@ -14,6 +14,13 @@ object Destinations {
     /** Edit the active rider's profile fields (feedback: editable profile), from the Profile tab. */
     const val ProfileEdit = "profile_edit"
 
+    /** FTP overview, 7-zone watt breakdown, history sparkline, and FTP test launch. */
+    private const val FtpHistoryBase = "ftp_history"
+    const val AutoOpenTestArg = "autoOpenTest"
+    const val FtpHistory = "$FtpHistoryBase?$AutoOpenTestArg={$AutoOpenTestArg}"
+
+    fun ftpHistory(autoOpenTest: Boolean = false) = "$FtpHistoryBase?$AutoOpenTestArg=$autoOpenTest"
+
     const val Main = "main"
     const val InRide = "in_ride"
 

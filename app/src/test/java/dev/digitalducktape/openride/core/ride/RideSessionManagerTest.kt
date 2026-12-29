@@ -977,8 +977,8 @@ class RideSessionManagerTest {
         advanceTimeBy(15_000)
         runCurrent()
         val short = IntervalBeep.Countdown
-        val long = IntervalBeep.Change
-        assertEquals(listOf(7 to short, 8 to short, 9 to short, 10 to long, 17 to short, 18 to short, 19 to short, 20 to long), heard)
+        val ease = IntervalBeep.EaseOff
+        assertEquals(listOf(7 to short, 8 to short, 9 to short, 10 to ease, 17 to short, 18 to short, 19 to short, 20 to ease), heard)
     }
 
     @Test

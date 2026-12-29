@@ -1,9 +1,11 @@
 package dev.digitalducktape.openride.ui.profile
 
 import androidx.lifecycle.ViewModel
+import dev.digitalducktape.openride.core.data.FtpHistoryRepository
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.FtpValidation
 import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
@@ -80,6 +82,8 @@ class ProfileEditorViewModel(
     private val units: UnitSystem = UnitSystem.Imperial,
     /** Calendar year for birth-year validation and Tanaka estimation; injectable for tests. */
     private val currentYear: Int = Year.now().value,
+    /** Optional FTP history store; when provided, manual FTP edits are logged cleanly. */
+    private val ftpHistoryRepository: FtpHistoryRepository? = null,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ProfileEditorUiState(units = units, currentYear = currentYear))
     val uiState: StateFlow<ProfileEditorUiState> = _uiState.asStateFlow()
@@ -184,8 +188,8 @@ class ProfileEditorViewModel(
 
         val ftp: Int? = when {
             current.ftpInput.isBlank() -> null
-            else -> current.ftpInput.toIntOrNull()?.takeIf { it > 0 } ?: run {
-                next = next.copy(ftpError = "Enter an FTP in watts greater than 0")
+            else -> current.ftpInput.toIntOrNull()?.takeIf(FtpValidation::isValid) ?: run {
+                next = next.copy(ftpError = FtpValidation.ERROR_MESSAGE)
                 valid = false
                 null
             }
@@ -217,32 +221,54 @@ class ProfileEditorViewModel(
 
         if (editActiveProfile) {
             val id = activeProfileHolder.activeProfileId.value ?: return false
-            val existing = profileRepository.getProfile(id) ?: return false
-            profileRepository.updateProfile(
-                existing.copy(
-                    name = trimmedName,
-                    avatarEmoji = current.avatarEmoji,
-                    avatarColor = current.avatarColor,
-                    avatarPhotoPath = current.avatarPhotoPath,
-                    weightKg = weightKg,
-                    ftp = ftp,
-                    birthYear = birthYear,
-                    maxHeartRateBpm = maxHr,
-                ),
-            )
+            val historyRepo = ftpHistoryRepository
+            if (historyRepo != null) {
+                val saved = historyRepo.saveProfileWithFtpHistory(
+                    profileId = id,
+                    buildProfile = { existing ->
+                        checkNotNull(existing).copy(
+                            name = trimmedName,
+                            avatarEmoji = current.avatarEmoji,
+                            avatarColor = current.avatarColor,
+                            avatarPhotoPath = current.avatarPhotoPath,
+                            weightKg = weightKg,
+                            ftp = ftp,
+                            birthYear = birthYear,
+                            maxHeartRateBpm = maxHr,
+                        )
+                    },
+                )
+                if (saved == null) return false
+            } else {
+                val existing = profileRepository.getProfile(id) ?: return false
+                profileRepository.updateProfile(
+                    existing.copy(
+                        name = trimmedName,
+                        avatarEmoji = current.avatarEmoji,
+                        avatarColor = current.avatarColor,
+                        avatarPhotoPath = current.avatarPhotoPath,
+                        weightKg = weightKg,
+                        ftp = ftp,
+                        birthYear = birthYear,
+                        maxHeartRateBpm = maxHr,
+                    ),
+                )
+            }
         } else {
-            val id = profileRepository.createProfile(
-                Profile(
-                    name = trimmedName,
-                    avatarEmoji = current.avatarEmoji,
-                    avatarColor = current.avatarColor,
-                    avatarPhotoPath = current.avatarPhotoPath,
-                    weightKg = weightKg,
-                    ftp = ftp,
-                    birthYear = birthYear,
-                    maxHeartRateBpm = maxHr,
-                ),
+            val newProfile = Profile(
+                name = trimmedName,
+                avatarEmoji = current.avatarEmoji,
+                avatarColor = current.avatarColor,
+                avatarPhotoPath = current.avatarPhotoPath,
+                weightKg = weightKg,
+                ftp = ftp,
+                birthYear = birthYear,
+                maxHeartRateBpm = maxHr,
             )
+            val id = ftpHistoryRepository?.saveProfileWithFtpHistory(
+                profileId = null,
+                buildProfile = { newProfile },
+            ) ?: profileRepository.createProfile(newProfile)
             activeProfileHolder.setActiveProfile(id)
             telemetry.trackSafely { ProfileCreated(hasPhoto = current.avatarPhotoPath != null) }
         }

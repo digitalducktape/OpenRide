@@ -1,24 +1,39 @@
 package dev.digitalducktape.openride.ui.ride
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import dev.digitalducktape.openride.core.ride.GuidedAudioPrefs
+import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
+import dev.digitalducktape.openride.core.ride.GuidedWorkout
 import dev.digitalducktape.openride.core.ride.IntervalCue
 import dev.digitalducktape.openride.core.ride.IntervalKind
 import dev.digitalducktape.openride.core.ride.IntervalSegment
@@ -30,10 +45,12 @@ import dev.digitalducktape.openride.ui.designsystem.OrHeartRateZoneColors
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
+import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
+import kotlinx.coroutines.launch
 
-/** The interval workout's text, kept out of the composables so it's plain-JUnit testable. */
+/** The guided workout's text, kept out of the composables so it's plain-JUnit testable. */
 object IntervalLabels {
     /** "3:07", "0:42": what's left of a segment. */
     fun countdown(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
@@ -45,23 +62,29 @@ object IntervalLabels {
         else -> countdown(sec)
     }
 
-    /** "Hard 2 of 4", "Warm-up". */
-    fun name(segment: IntervalSegment, workout: IntervalWorkout): String =
-        segment.round?.let { "${segment.kind.label} $it of ${workout.rounds}" } ?: segment.kind.label
+    /** "Hard 2 of 4", "Warm-up", "20-min FTP test". */
+    fun name(segment: IntervalSegment, workout: GuidedWorkout): String = workout.segmentTitle(segment)
+
+    fun next(segment: IntervalSegment?): String =
+        segment?.let { "Next: ${it.displayLabel} · ${length(it.durationSec)}" } ?: "Last part"
 
     /** "Effort 8–9 / 10, then 3 min recovery": what this part asks for and what follows it. */
     fun ask(cue: IntervalCue): String {
         val kind = cue.segment.kind
         val effort = if (kind.effort.first().isDigit()) "Effort ${kind.effort}" else kind.effort
-        return effort + (cue.next?.let { ", then ${length(it.durationSec)} ${it.kind.label.lowercase()}" } ?: ", last part")
+        if (cue.segment.scored && cue.remainingSec > GuidedWorkout.FINAL_MINUTE_SEC) return effort
+        return effort + (cue.next?.let { ", then ${length(it.durationSec)} ${it.displayLabel.lowercase()}" } ?: ", last part")
     }
 
     /** "4 × 4 min", for Home's goal button. */
     fun short(workout: IntervalWorkout): String = "${workout.rounds} × ${length(workout.hardSec)}"
 
+    /** "4 × 4 min intervals · 45 min" or "20 min FTP test · 39 min". */
+    fun summary(workout: GuidedWorkout): String = workout.summaryLabel
+
     /** "Hard 2 of 4 · 3:07 left", or null without a workout or once it's complete. */
     fun left(ride: InRideUiState): String? {
-        val workout = ride.intervalWorkout ?: return null
+        val workout = ride.guidedWorkout ?: return null
         return ride.intervalCue?.let { "${name(it.segment, workout)} · ${countdown(it.remainingSec)} left" }
     }
 
@@ -69,9 +92,9 @@ object IntervalLabels {
 
     /** The one-line version for the class player's narrow side strip: "HARD 3:07". */
     fun strip(ride: InRideUiState): String? {
-        ride.intervalWorkout ?: return null
+        ride.guidedWorkout ?: return null
         val cue = ride.intervalCue ?: return "WORKOUT DONE"
-        return "${cue.segment.kind.label.uppercase()} ${countdown(cue.remainingSec)}"
+        return "${cue.segment.displayLabel.uppercase()} ${countdown(cue.remainingSec)}"
     }
 }
 
@@ -80,20 +103,114 @@ fun intervalColor(kind: IntervalKind): Color = when (kind) {
     IntervalKind.WarmUp, IntervalKind.Cooldown -> OrHeartRateZoneColors[1]
     IntervalKind.Hard -> OrHeartRateZoneColors[4]
     IntervalKind.Recovery -> OrHeartRateZoneColors[2]
+    IntervalKind.Scored -> OrHeartRateZoneColors[3]
 }
 
-/** An interval workout in the timer's place: what's left of this part, what it asks for, and what's next. */
+/**
+ * Shared Sound / Muted cue selector with live `2 · 1 · GO` beep preview and reactive
+ * hardware-volume warning, used by both [dev.digitalducktape.openride.ui.home.IntervalDialog]
+ * and [FtpTestStartDialog]. Cancels any in-flight preview on re-tap, mute, or dialog dismissal.
+ */
+@Composable
+internal fun GuidedAudioCueSection(
+    leadingContent: @Composable () -> Unit,
+    audioPrefs: GuidedAudioPrefs,
+    onSetMuted: (Boolean) -> Unit,
+    onPreviewSound: (suspend () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var mediaMuted by remember { mutableStateOf(GuidedTonePlayer.isMediaMuted()) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                mediaMuted = GuidedTonePlayer.isMediaMuted()
+            }
+        }
+        val registered = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            true
+        }.getOrDefault(false)
+        onDispose {
+            GuidedTonePlayer.cancelPreview()
+            if (registered) runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            leadingContent()
+            Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs)) {
+                OrChip(
+                    text = "Sound",
+                    selected = !audioPrefs.muted,
+                    onClick = {
+                        if (audioPrefs.muted) onSetMuted(false)
+                        mediaMuted = GuidedTonePlayer.isMediaMuted()
+                        onPreviewSound?.let { preview -> scope.launch { preview() } }
+                    },
+                )
+                OrChip(
+                    text = "Muted",
+                    selected = audioPrefs.muted,
+                    onClick = {
+                        GuidedTonePlayer.cancelPreview()
+                        if (!audioPrefs.muted) onSetMuted(true)
+                    },
+                )
+            }
+        }
+        if (!audioPrefs.muted && mediaMuted) {
+            Text(
+                text = "Media volume is muted — turn up bike volume to hear cues.",
+                style = OrType.Caption,
+                color = OrColors.Warning,
+                modifier = Modifier.padding(top = OrSpacing.xs),
+            )
+        }
+    }
+}
+
+/**
+ * Shared recording status indicator for Just Ride and Guided workouts: steady green while saving
+ * samples, amber when paused (never gray and never flashing).
+ */
+@Composable
+internal fun RecordingIndicator(isPaused: Boolean, modifier: Modifier = Modifier) {
+    if (isPaused) {
+        OrEyebrow("❚❚ Paused", color = OrColors.Warning, modifier = modifier)
+    } else {
+        OrEyebrow("● Recording", color = OrColors.Success, modifier = modifier)
+    }
+}
+
+/** A guided workout in the timer's place: what's left of this part, what it asks for, total/remaining workout time, and recording status. */
 @Composable
 internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
-    val workout = uiState.intervalWorkout ?: return
+    val workout = uiState.guidedWorkout ?: return
+    val totalLeftSec = (workout.totalSec - uiState.intervalPositionSec).coerceAtLeast(0)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
         Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricPrimary, color = intervalColor(cue.segment.kind), maxLines = 1)
         Column {
             Text(IntervalLabels.name(cue.segment, workout), style = OrType.ScreenTitle, color = OrColors.OnBackground, maxLines = 1)
             Text(IntervalLabels.ask(cue), style = OrType.Body, color = OrColors.OnSurfaceMuted, maxLines = 1)
-            Row(Modifier.padding(top = OrSpacing.xs), Arrangement.spacedBy(OrSpacing.md)) {
+            Row(Modifier.padding(top = OrSpacing.xs), Arrangement.spacedBy(OrSpacing.sm)) {
                 OrEyebrow("Elapsed ${TimeFormat.elapsed(uiState.elapsedSec)}", modifier = Modifier.alignByBaseline())
-                if (uiState.sessionState == RideSessionState.Active) OrEyebrow("● Recording", color = OrColors.Success, modifier = Modifier.alignByBaseline())
+                OrEyebrow("· ${TimeFormat.elapsed(totalLeftSec)} left", modifier = Modifier.alignByBaseline())
+                if (uiState.sessionState == RideSessionState.Active || uiState.autoPaused) {
+                    RecordingIndicator(isPaused = uiState.isPaused, modifier = Modifier.alignByBaseline())
+                }
             }
         }
     }
@@ -104,10 +221,19 @@ internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
  * "interval" because a plain Back and Skip read as the music's (bike test, 2026-12-29).
  */
 @Composable
-internal fun IntervalSkipButtons(onSkip: (forward: Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun IntervalSkipButtons(
+    onSkip: (forward: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    backLabel: String = "Previous interval",
+    backEnabled: Boolean = true,
+    showNext: Boolean = true,
+    nextEnabled: Boolean = true,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-        OrSecondaryButton("Previous interval", onClick = { onSkip(false) })
-        OrSecondaryButton("Next interval", onClick = { onSkip(true) })
+        OrSecondaryButton(backLabel, enabled = backEnabled, onClick = { onSkip(false) })
+        if (showNext) {
+            OrSecondaryButton("Next interval", enabled = nextEnabled, onClick = { onSkip(true) })
+        }
     }
 }
 

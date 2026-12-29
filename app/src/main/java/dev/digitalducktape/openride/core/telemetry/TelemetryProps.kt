@@ -28,7 +28,7 @@ enum class Screen(override val wire: String) : Wire {
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
     HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
     CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
-    ADVANCED_SETTINGS("advanced_settings"), CLASS_PAGE("class_page"),
+    CLASS_PAGE("class_page"), ADVANCED_SETTINGS("advanced_settings"), FTP_HISTORY("ftp_history"),
 }
 
 enum class ConsentSource(override val wire: String) : Wire { FIRST_RUN("first_run"), SETTINGS("settings") }
@@ -42,19 +42,21 @@ enum class DeletedRideType(override val wire: String) : Wire {
 
 enum class RideEntry(override val wire: String) : Wire {
     HOME_QUICK_START("home_quick_start"), HOME_RIDE_AGAIN("home_ride_again"),
-    HISTORY_RIDE_AGAIN("history_ride_again"), CLASSES("classes"), CREATOR("creator"), GAMES("games"),
+    HISTORY_RIDE_AGAIN("history_ride_again"), CLASSES("classes"), CREATOR("creator"),
+    GAMES("games"), FTP_TEST("ftp_test"),
 }
 
 /** The goal a ride started with: one of Home's own times, or only the kind of one the rider typed. */
 enum class RideGoalKind(override val wire: String) : Wire {
     NONE("none"), M20("20m"), M30("30m"), M45("45m"), M60("60m"), OTHER_TIME("other_time"), OUTPUT("output"),
-    INTERVALS("intervals");
+    INTERVALS("intervals"), FTP_TEST("ftp_test");
 
     companion object {
         fun of(goal: RideGoal): RideGoalKind = when (goal) {
             RideGoal.None -> NONE
             is RideGoal.Output -> OUTPUT
             is RideGoal.Intervals -> INTERVALS
+            is RideGoal.FtpTest -> FTP_TEST
             is RideGoal.Duration -> when (goal.targetSec) {
                 20 * 60 -> M20
                 30 * 60 -> M30

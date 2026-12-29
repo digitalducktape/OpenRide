@@ -2,7 +2,11 @@ package dev.digitalducktape.openride.core.backup
 
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
+import dev.digitalducktape.openride.core.data.FtpHistoryDao
+import dev.digitalducktape.openride.core.data.FtpHistoryEntry
+import dev.digitalducktape.openride.core.data.FtpSource
 import dev.digitalducktape.openride.core.data.GameResultDao
+import dev.digitalducktape.openride.core.ride.FtpValidation
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileDao
 import dev.digitalducktape.openride.core.data.RideDao
@@ -40,6 +44,7 @@ class BackupRepository(
     private val rideDao: RideDao,
     private val avatarPhotoStore: AvatarPhotoStore? = null,
     private val gameResultDao: GameResultDao? = null,
+    private val ftpHistoryDao: FtpHistoryDao? = null,
     private val onProfilesReplaced: (Set<String>) -> Unit = {},
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
@@ -57,6 +62,7 @@ class BackupRepository(
         rides = rideDao.getAllRidesOnce().map { it.toBackup() },
         samples = rideDao.getAllSamplesOnce().map { it.toBackup() },
         gameResults = gameResultDao?.getAllOnce()?.map { it.toBackup() }.orEmpty(),
+        ftpHistory = ftpHistoryDao?.getAllOnce()?.map { it.toBackup() }.orEmpty(),
     )
 
     private fun encodePhoto(profile: Profile): String? = profile.avatarPhotoPath
@@ -112,7 +118,32 @@ class BackupRepository(
                 if (rideSamples.isNotEmpty()) entity.copy(distanceMiles = distanceMilesFromSamples(rideSamples)) else entity
             }
         }
+        val restoredProfileIds = restoredProfiles.map { it.id }.toSet()
+        val restoredRideIds = restoredRides.map { it.id }.toSet()
+        val seenRideIds = mutableSetOf<Long>()
+        val restoredHistory = if (snapshot.ftpHistory.isNotEmpty()) {
+            snapshot.ftpHistory.mapNotNull { entry ->
+                if (entry.profileId !in restoredProfileIds || !FtpValidation.isValid(entry.ftpWatts)) return@mapNotNull null
+                val entity = entry.toEntity(restoredRideIds)
+                // Respect the unique rideId index if a corrupt backup links two entries to one ride.
+                val safeRideId = entity.rideId?.takeIf { seenRideIds.add(it) }
+                entity.copy(rideId = safeRideId)
+            }
+        } else {
+            // Older backup with no ftp_history: seed one BASELINE entry per profile with a positive FTP.
+            val nowMs = epochMillisProvider()
+            restoredProfiles.mapNotNull { profile ->
+                val ftp = profile.ftp?.takeIf(FtpValidation::isValid) ?: return@mapNotNull null
+                FtpHistoryEntry(
+                    profileId = profile.id,
+                    recordedAtMs = nowMs,
+                    ftpWatts = ftp,
+                    source = FtpSource.BASELINE,
+                )
+            }
+        }
         database.withTransaction {
+            ftpHistoryDao?.deleteAll()
             gameResultDao?.deleteAll()
             rideDao.deleteAllSamples()
             rideDao.deleteAllRides()
@@ -122,6 +153,7 @@ class BackupRepository(
             rideDao.insertRides(restoredRides)
             rideDao.insertSamples(restoredSamples)
             gameResultDao?.insertAll(snapshot.gameResults.map { it.toEntity() })
+            ftpHistoryDao?.insertAll(restoredHistory)
         }
         onProfilesReplaced(restoredProfiles.map { it.uuid }.toSet())
     }

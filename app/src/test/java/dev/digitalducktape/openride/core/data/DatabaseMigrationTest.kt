@@ -438,7 +438,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun `a version-1 database migrates to the schema Room expects at version 15`() = runTest {
+    fun `a version-1 database migrates to the schema Room expects at version 16`() = runTest {
         val name = "migration-chain-test.db"
         context.deleteDatabase(name)
         openV1Database(name).execSQL(
@@ -457,6 +457,7 @@ class DatabaseMigrationTest {
                 MIGRATION_12_13,
                 MIGRATION_13_14,
                 MIGRATION_14_15,
+                MIGRATION_15_16,
             )
             .allowMainThreadQueries()
             .build()
@@ -502,6 +503,7 @@ class DatabaseMigrationTest {
                 MIGRATION_12_13,
                 MIGRATION_13_14,
                 MIGRATION_14_15,
+                MIGRATION_15_16,
             )
             .allowMainThreadQueries()
             .build()
@@ -535,7 +537,7 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
             .allowMainThreadQueries()
             .build()
         try {
@@ -598,6 +600,41 @@ class DatabaseMigrationTest {
             assertTrue(c.moveToNext())
             assertEquals(3L, c.getLong(0))
             assertEquals(0.0, c.getDouble(1), 0.0)
+        }
+    }
+
+    @Test
+    fun `migration 15 to 16 creates ftp_history, seeds baseline only for positive FTP, and validates schema`() = runTest {
+        val name = "migration-15-16.db"
+        context.deleteDatabase(name)
+        val v15 = openV1Database(name)
+        listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+            MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+        ).forEach { it.migrate(v15) }
+        v15.version = 15
+        v15.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, ftp, uuid) VALUES (1, 'Sam', '🚴', 0, 210, 'p1')")
+        v15.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, ftp, uuid) VALUES (2, 'Alex', '⚡', 0, NULL, 'p2')")
+        v15.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, ftp, uuid) VALUES (3, 'Zero', '🔥', 0, 0, 'p3')")
+        helper?.close()
+        helper = null
+
+        val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
+            .addMigrations(MIGRATION_15_16)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val samHistory = room.ftpHistoryDao().getForProfile(1)
+            assertEquals(1, samHistory.size)
+            assertEquals(210, samHistory.single().ftpWatts)
+            assertEquals(FtpSource.BASELINE, samHistory.single().source)
+            assertTrue("Seeded baseline timestamp should be positive", samHistory.single().recordedAtMs > 0L)
+            assertEquals(emptyList<FtpHistoryEntry>(), room.ftpHistoryDao().getForProfile(2))
+            assertEquals(emptyList<FtpHistoryEntry>(), room.ftpHistoryDao().getForProfile(3))
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
         }
     }
 }

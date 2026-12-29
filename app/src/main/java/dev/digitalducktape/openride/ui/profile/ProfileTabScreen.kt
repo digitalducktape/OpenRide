@@ -48,6 +48,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
+import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsDivider
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsGroup
 import dev.digitalducktape.openride.ui.designsystem.component.OrSettingsRow
@@ -110,6 +111,8 @@ fun ProfileTabScreen(
     onOverlayPermissionOpened: () -> Unit = {},
     /** Back in front: whether the overlay is permitted now. */
     onOverlayPermissionChecked: (granted: Boolean) -> Unit = {},
+    /** Opens the FTP & zones / history / test screen. */
+    onOpenFtpHistory: () -> Unit = {},
     /** The Advanced page opened. It isn't a nav destination, so it reports itself (usage metrics). */
     onAdvancedOpened: () -> Unit = {},
 ) {
@@ -259,6 +262,7 @@ fun ProfileTabScreen(
             musicControlsOn = musicControlsOn,
             routeDistanceMeters = activeRoute?.totalDistanceMeters,
             onEditProfile = onEditProfile,
+            onOpenFtpHistory = onOpenFtpHistory,
             onManageHeartRateStrap = onManageHeartRateStrap,
             onResetPrs = onResetPrs,
             onUnitsChanged = unitsSettings::set,
@@ -349,6 +353,7 @@ private fun EverydaySettings(
     musicControlsOn: Boolean,
     routeDistanceMeters: Double?,
     onEditProfile: () -> Unit,
+    onOpenFtpHistory: () -> Unit,
     onManageHeartRateStrap: () -> Unit,
     onResetPrs: (() -> Unit)?,
     onUnitsChanged: (UnitSystem) -> Unit,
@@ -384,6 +389,12 @@ private fun EverydaySettings(
                         value = activeProfile?.let { ProfileTabLabels.riderDetails(it, units) }
                             ?: "Name, weight, FTP, max HR, avatar",
                         onClick = onEditProfile,
+                        trailing = {
+                            OrSecondaryButton(
+                                text = activeProfile?.ftp?.takeIf { it > 0 }?.let { "FTP · $it W" } ?: "FTP & test",
+                                onClick = onOpenFtpHistory,
+                            )
+                        },
                     )
                     OrSettingsDivider()
                     OrSettingsRow(

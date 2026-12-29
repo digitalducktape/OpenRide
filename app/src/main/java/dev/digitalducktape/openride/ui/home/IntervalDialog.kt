@@ -3,13 +3,18 @@ package dev.digitalducktape.openride.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.GuidedAudioPrefs
 import dev.digitalducktape.openride.core.ride.IntervalKind
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -31,6 +37,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrFormDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
+import dev.digitalducktape.openride.ui.ride.GuidedAudioCueSection
 import dev.digitalducktape.openride.ui.ride.IntervalBlocks
 import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.intervalColor
@@ -52,13 +59,21 @@ internal object IntervalForm {
     }
 }
 
-/** Sets up an interval workout with big − / + buttons: a preset to start from, then each part's length. */
+/**
+ * Sets up an interval workout with big − / + buttons: a preset to start from, live block preview,
+ * each part's length, and cue sound preferences (or a quick jump into the 20-minute FTP test).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IntervalDialog(
     initial: IntervalWorkout,
     onDismiss: () -> Unit,
     onUse: (IntervalWorkout) -> Unit,
     modifier: Modifier = Modifier,
+    audioPrefs: GuidedAudioPrefs = GuidedAudioPrefs(),
+    onSetMuted: (Boolean) -> Unit = {},
+    onPreviewSound: (suspend () -> Unit)? = null,
+    onStartFtpTest: (() -> Unit)? = null,
 ) {
     var workout by remember { mutableStateOf(initial) }
     OrFormDialog(
@@ -68,31 +83,46 @@ fun IntervalDialog(
         onDismiss = onDismiss,
         modifier = modifier,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(bottom = OrSpacing.md),
-        ) {
-            IntervalWorkout.PRESETS.forEach { (name, preset) ->
-                OrChip(text = name, selected = workout == preset, onClick = { workout = preset })
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
+                modifier = Modifier.fillMaxWidth().padding(bottom = OrSpacing.md),
+            ) {
+                IntervalWorkout.PRESETS.forEach { (name, preset) ->
+                    OrChip(text = name, selected = workout == preset, onClick = { workout = preset })
+                }
+                if (onStartFtpTest != null) {
+                    OrChip(text = "FTP test", selected = false, onClick = onStartFtpTest)
+                }
             }
-            Text(
-                text = "Total ${IntervalLabels.length(workout.totalSec)}",
-                style = OrType.Subtitle,
-                color = OrColors.OnBackground,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
+            val w = workout
+            // The workout takes shape as it's set up, the way the ride will show it.
+            IntervalBlocks(
+                w,
+                positionSec = null,
+                Modifier.fillMaxWidth().padding(bottom = OrSpacing.md).height(84.dp),
+                ground = OrColors.Surface,
+            )
+            Stepper("Warm-up", intervalColor(IntervalKind.WarmUp), IntervalLabels.length(w.warmUpSec)) { workout = w.copy(warmUpSec = IntervalForm.easy(w.warmUpSec, it)) }
+            Stepper("Rounds", null, "${w.rounds}") { workout = w.copy(rounds = IntervalForm.rounds(w.rounds, it)) }
+            Stepper("Hard", intervalColor(IntervalKind.Hard), IntervalLabels.length(w.hardSec)) { workout = w.copy(hardSec = IntervalForm.effort(w.hardSec, it)) }
+            Stepper("Recovery", intervalColor(IntervalKind.Recovery), IntervalLabels.length(w.recoverySec)) { workout = w.copy(recoverySec = IntervalForm.effort(w.recoverySec, it)) }
+            Stepper("Cooldown", intervalColor(IntervalKind.Cooldown), IntervalLabels.length(w.cooldownSec)) { workout = w.copy(cooldownSec = IntervalForm.easy(w.cooldownSec, it)) }
+            GuidedAudioCueSection(
+                leadingContent = {
+                    Text(
+                        text = "Total ${IntervalLabels.length(w.totalSec)}",
+                        style = OrType.Subtitle,
+                        color = OrColors.OnBackground,
+                    )
+                },
+                audioPrefs = audioPrefs,
+                onSetMuted = onSetMuted,
+                onPreviewSound = onPreviewSound,
+                modifier = Modifier.padding(top = OrSpacing.sm),
             )
         }
-        val w = workout
-        // The workout takes shape as it's set up, the way the ride will show it.
-        IntervalBlocks(w, positionSec = null, Modifier.fillMaxWidth().padding(bottom = OrSpacing.md).height(96.dp), ground = OrColors.Surface)
-        Stepper("Warm-up", intervalColor(IntervalKind.WarmUp), IntervalLabels.length(w.warmUpSec)) { workout = w.copy(warmUpSec = IntervalForm.easy(w.warmUpSec, it)) }
-        Stepper("Rounds", null, "${w.rounds}") { workout = w.copy(rounds = IntervalForm.rounds(w.rounds, it)) }
-        Stepper("Hard", intervalColor(IntervalKind.Hard), IntervalLabels.length(w.hardSec)) { workout = w.copy(hardSec = IntervalForm.effort(w.hardSec, it)) }
-        Stepper("Recovery", intervalColor(IntervalKind.Recovery), IntervalLabels.length(w.recoverySec)) { workout = w.copy(recoverySec = IntervalForm.effort(w.recoverySec, it)) }
-        Stepper("Cooldown", intervalColor(IntervalKind.Cooldown), IntervalLabels.length(w.cooldownSec)) { workout = w.copy(cooldownSec = IntervalForm.easy(w.cooldownSec, it)) }
     }
 }
 

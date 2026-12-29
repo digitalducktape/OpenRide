@@ -17,7 +17,7 @@ class ScreenViewReporterTest {
         .map { it.get(null) as String }
 
     @Test fun everyRouteIsMappedOrDeliberatelyUnsent() {
-        val args = setOf(Destinations.RideIdArg, Destinations.VideoIdArg, Destinations.SourceIdArg)
+        val args = setOf(Destinations.RideIdArg, Destinations.VideoIdArg, Destinations.SourceIdArg, Destinations.AutoOpenTestArg)
         val real = (constants(Destinations::class.java) + constants(MainTabs::class.java)).filter { it !in args }
         assert(real.size >= 15) { "reflection found too few routes: $real" }
         for (route in real) {

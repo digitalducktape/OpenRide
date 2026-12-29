@@ -27,7 +27,7 @@ class HistoryLabelsTest {
             listOf(
                 OrStatValue("Rides", "3"),
                 OrStatValue("Time", "2:07:52"),
-                OrStatValue("Output", "1248", "kJ"),
+                OrStatValue("Output", "1,248", "kJ"),
             ),
             HistoryLabels.lifetime(stats),
         )
@@ -37,7 +37,7 @@ class HistoryLabelsTest {
                 OrStatValue("Rides", "3"),
                 OrStatValue("Time", "2:07:52"),
                 OrStatValue("Distance", "26.4", "mi"),
-                OrStatValue("Output", "1248", "kJ"),
+                OrStatValue("Output", "1,248", "kJ"),
             ),
             HistoryLabels.lifetime(withDistance, UnitSystem.Imperial),
         )
@@ -76,7 +76,7 @@ class HistoryLabelsTest {
         assertEquals(
             listOf(
                 OrStatValue("Best ride", "655", "kJ"),
-                OrStatValue("Best avg", "174", "watts"),
+                OrStatValue("Best avg", "174", "W"),
                 OrStatValue("Longest", "1:02:40"),
             ),
             HistoryLabels.records(stats),

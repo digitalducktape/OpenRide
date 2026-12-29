@@ -8,9 +8,13 @@ import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassRace
+import dev.digitalducktape.openride.core.ride.FtpTestLiveState
+import dev.digitalducktape.openride.core.ride.GoalCompletion
+import dev.digitalducktape.openride.core.ride.GuidedWorkout
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
+import dev.digitalducktape.openride.core.ride.IntervalBeep
 import dev.digitalducktape.openride.core.ride.IntervalCue
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
@@ -22,6 +26,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.classLengthSec
 import dev.digitalducktape.openride.core.ride.debounceHrZone
 import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
+import dev.digitalducktape.openride.core.ride.guidedWorkout
 import java.time.Year
 import dev.digitalducktape.openride.core.route.Route
 import dev.digitalducktape.openride.core.route.RouteHolder
@@ -92,15 +97,24 @@ data class InRideUiState(
     val recentSamples: List<RideSample> = emptyList(),
     /** What the rider reads speed and distance in (#103); the numbers above stay mph and miles. */
     val units: UnitSystem = UnitSystem.Imperial,
-    /** How far skips have moved the interval workout from the ride's clock. */
+    /** How far skips have moved a guided workout from the ride's clock. */
     val intervalOffsetSec: Int = 0,
+    /** Live pacing state during a guided 20-minute FTP test; null for all other rides. */
+    val ftpTestLive: FtpTestLiveState? = null,
+    /** Whether a Just Ride / guided workout's target has been reached and is prompting to finish. */
+    val goalCompletion: GoalCompletion = GoalCompletion.Running,
+    /** Seconds until idle auto-save fires while [goalCompletion] is [GoalCompletion.Prompting], or null while pedaling. */
+    val goalAutoSaveRemainingSec: Int? = null,
 ) {
-    /** The interval workout being ridden, or `null`. */
+    /** The guided workout (intervals or FTP test) being ridden, or `null`. */
+    val guidedWorkout: GuidedWorkout? get() = goal.guidedWorkout
+
+    /** The interval workout being ridden, or `null` (for non-FTP interval callers). */
     val intervalWorkout: IntervalWorkout? get() = (goal as? RideGoal.Intervals)?.workout
     val intervalPositionSec: Int get() = elapsedSec + intervalOffsetSec
 
     /** The workout's current part, or `null` without a workout or once it's complete. */
-    val intervalCue: IntervalCue? get() = intervalWorkout?.cueAt(intervalPositionSec)
+    val intervalCue: IntervalCue? get() = guidedWorkout?.cueAt(intervalPositionSec)
 
     val sensorsAvailable: Boolean get() = !sensorsOffline
     val isPaused: Boolean get() = sessionState == RideSessionState.Paused
@@ -134,6 +148,8 @@ data class InRideUiState(
                 ?.let { (liveOutputKj / it).coerceIn(0.0, 1.0) }
             is RideGoal.Intervals -> (g.workout.totalSec.takeIf { it > 0 })
                 ?.let { (intervalPositionSec.toDouble() / it).coerceIn(0.0, 1.0) }
+            is RideGoal.FtpTest -> (g.workout.totalSec.takeIf { it > 0 })
+                ?.let { (intervalPositionSec.toDouble() / it).coerceIn(0.0, 1.0) }
         }
 }
 
@@ -162,6 +178,7 @@ class InRideViewModel(
 
     val uiState: Flow<InRideUiState> = feed.uiState
     val sessionState = rideSessionManager.state
+    val guidedCueEvents = rideSessionManager.guidedCueEvents
 
     /** The class's bookmark and current player, which outlive this screen with the ride. */
     val classPlayback: ClassPlaybackTracker get() = rideSessionManager.classPlayback
@@ -223,6 +240,7 @@ class InRideViewModel(
 
     fun skipInterval(forward: Boolean) = feed.skipInterval(forward)
 
+    fun keepRidingAfterGoal() = rideSessionManager.keepRidingAfterGoal()
     /**
      * Stops the ride and persists it. Deliberately does *not* call
      * [RideSessionManager.reset] — that happens when the summary screen this navigates to is
@@ -331,28 +349,40 @@ class LiveRideFeed(
     // folded into one flow so the outer combine stays within combine()'s 5-arg typed limit.
     private val secondaryFlow: Flow<SecondaryFlow> = combine(
         heartRateAndZoneFlow,
-        rideSessionManager.autoPaused,
+        combine(
+            rideSessionManager.autoPaused,
+            rideSessionManager.goalCompletion,
+            rideSessionManager.goalAutoSaveRemainingSec,
+        ) { a, g, rem -> Triple(a, g, rem) },
         routeFlow,
         rideSessionManager.distanceMiles,
         rideSessionManager.recentSamples,
-    ) { (hr, hrZone), autoPaused, route, distanceMiles, recentSamples ->
-        SecondaryFlow(hr, hrZone, autoPaused, route, distanceMiles, recentSamples)
+    ) { (hr, hrZone), (autoPaused, goalCompletion, autoSaveRem), route, distanceMiles, recentSamples ->
+        SecondaryFlow(hr, hrZone, autoPaused, goalCompletion, autoSaveRem, route, distanceMiles, recentSamples)
+    }
+
+    private val guidedFlow: Flow<GuidedRideFlow> = combine(
+        rideSessionManager.goal,
+        rideSessionManager.intervalOffsetSec,
+        rideSessionManager.ftpTestLive,
+    ) { goal, offsetSec, ftpTestLive ->
+        GuidedRideFlow(goal, offsetSec, ftpTestLive)
     }
 
     val uiState: Flow<InRideUiState> = combine(
         coreFlow,
-        combine(rideSessionManager.goal, rideSessionManager.intervalOffsetSec, ::Pair),
+        guidedFlow,
         profileTargetsFlow,
         secondaryFlow,
         units,
-    ) { core, (goal, intervalOffsetSec), targets, secondary, units ->
+    ) { core, guided, targets, secondary, units ->
         InRideUiState(
             elapsedSec = core.elapsedSec,
             sessionState = core.sessionState,
             metrics = core.metrics,
             aggregates = core.aggregates,
             sensorsOffline = core.sensorsOffline,
-            goal = goal,
+            goal = guided.goal,
             ftp = targets.ftp,
             maxHeartRateBpm = targets.maxHeartRateBpm,
             heartRateBpm = secondary.hr.bpm,
@@ -364,7 +394,10 @@ class LiveRideFeed(
             distanceMiles = secondary.distanceMiles,
             recentSamples = secondary.recentSamples,
             units = units,
-            intervalOffsetSec = intervalOffsetSec,
+            intervalOffsetSec = guided.intervalOffsetSec,
+            ftpTestLive = guided.ftpTestLive,
+            goalCompletion = secondary.goalCompletion,
+            goalAutoSaveRemainingSec = secondary.goalAutoSaveRemainingSec,
         )
     }.map { state ->
         // Map the ride's distance onto the active route for the grade/progress overlay (T21).
@@ -399,10 +432,18 @@ class LiveRideFeed(
         val state: ConnectionState,
     )
 
+    private data class GuidedRideFlow(
+        val goal: RideGoal,
+        val intervalOffsetSec: Int,
+        val ftpTestLive: FtpTestLiveState?,
+    )
+
     private data class SecondaryFlow(
         val hr: HeartRateSnapshot,
         val hrZone: HeartRateZone?,
         val autoPaused: Boolean,
+        val goalCompletion: GoalCompletion,
+        val goalAutoSaveRemainingSec: Int?,
         val route: Route?,
         val distanceMiles: Double,
         val recentSamples: List<RideSample>,

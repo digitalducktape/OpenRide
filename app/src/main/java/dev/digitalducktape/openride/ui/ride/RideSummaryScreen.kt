@@ -36,10 +36,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
+import dev.digitalducktape.openride.core.ride.IntervalKind
+import dev.digitalducktape.openride.core.ride.RecordedSegment
+import dev.digitalducktape.openride.core.ride.RecordedWorkout
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.classes.LengthFilter
@@ -80,12 +84,14 @@ fun RideSummaryRoute(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     units: UnitSystem = UnitSystem.Imperial,
+    onConfirmWithFtpTest: (() -> Unit)? = null,
 ) {
     val ride by viewModel.ride.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
     val suggestedFtp by viewModel.suggestedFtp.collectAsStateWithLifecycle()
     val currentFtp by viewModel.currentFtp.collectAsStateWithLifecycle()
     val ftpApplied by viewModel.ftpApplied.collectAsStateWithLifecycle()
+    val ftpApplying by viewModel.ftpApplying.collectAsStateWithLifecycle()
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
     val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
@@ -106,7 +112,18 @@ fun RideSummaryRoute(
     Box(modifier) {
         RideSummaryScreen(
             uiState = RideSummaryUiState(
-                ride, samples, gameBadge, gameResults, suggestedFtp, currentFtp, ftpApplied, hrZoneSummary, earlierTakes, record, units,
+                ride = ride,
+                samples = samples,
+                gameBadge = gameBadge,
+                gameResults = gameResults,
+                suggestedFtp = suggestedFtp,
+                currentFtp = currentFtp,
+                ftpApplied = ftpApplied,
+                ftpApplying = ftpApplying,
+                hrZoneSummary = hrZoneSummary,
+                earlierTakes = earlierTakes,
+                record = record,
+                units = units,
             ),
             onExportTcx = {
                 val id = ride?.id
@@ -119,6 +136,7 @@ fun RideSummaryRoute(
                 viewModel.sampleCsvContent()?.let { csv -> ExportShare.share(context, "ride_$id.csv", csv, "text/csv") }
             },
             onApplyFtp = { scope.launch { viewModel.applySuggestedFtp() } },
+            onConfirmWithFtpTest = onConfirmWithFtpTest,
             onDelete = { confirmDelete = true },
             onDone = dismiss,
         )
@@ -163,6 +181,7 @@ fun RideSummaryScreen(
     onDelete: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onConfirmWithFtpTest: (() -> Unit)? = null,
 ) {
     var selectedMetric by remember { mutableStateOf(RideMetric.Output) }
     val current = uiState.ride
@@ -182,7 +201,9 @@ fun RideSummaryScreen(
             Column(modifier = Modifier.weight(1f).padding(end = OrSpacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
                     Text(
-                        text = current.classTitle ?: "Ride complete",
+                        text = current.classTitle
+                            ?: uiState.recordedWorkout?.title
+                            ?: if (current.ftpTestStatus != null) "20-min FTP test" else "Ride complete",
                         style = OrType.ScreenTitle,
                         color = OrColors.OnBackground,
                         maxLines = 1,
@@ -240,11 +261,44 @@ fun RideSummaryScreen(
                         )
                     }
                 }
+                val recordedWorkout = uiState.recordedWorkout
+                val graphSegmentBands = remember(recordedWorkout) {
+                    recordedWorkout?.segments
+                        ?.filter { it.actualDurationSec > 0 }
+                        ?.map { seg ->
+                            val alpha = when (seg.intervalKind) {
+                                IntervalKind.Hard -> 0.16f
+                                IntervalKind.Scored -> 0.18f
+                                IntervalKind.Recovery -> 0.08f
+                                IntervalKind.WarmUp, IntervalKind.Cooldown -> 0.06f
+                            }
+                            MetricSegmentBand(
+                                startSec = seg.actualStartSec,
+                                endSec = seg.actualEndSec,
+                                label = seg.shortGraphLabel,
+                                color = intervalColor(seg.intervalKind),
+                                alpha = alpha,
+                            )
+                        }
+                        .orEmpty()
+                }
+                val ftpRefWatts = current.ftpTestScoredAvgWatts
+                    ?.takeIf { selectedMetric == RideMetric.Output && current.ftpTestStatus == FtpTestStatus.VALID }
                 MetricGraph(
                     points = RideMetricStats.points(selectedMetric, uiState.samples),
                     zoneBands = graphZoneBands,
+                    segmentBands = graphSegmentBands,
+                    referenceLineValue = ftpRefWatts,
+                    referenceLineLabel = ftpRefWatts?.let { "20-MIN AVG $it\u00A0W" },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
+                val hardReps = remember(recordedWorkout) { recordedWorkout?.hardReps.orEmpty() }
+                if (selectedMetric == RideMetric.Output && hardReps.size >= 2) {
+                    HardRepsBreakdown(
+                        reps = hardReps,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 hrZoneSummary?.let { summary ->
                     HrTimeInZoneStrip(
                         summary = summary,
@@ -257,12 +311,27 @@ fun RideSummaryScreen(
                     if (uiState.gameResults.isNotEmpty()) {
                         GameResultsList(rows = uiState.gameResults, modifier = Modifier.fillMaxWidth().weight(1f, fill = false))
                     }
+                    current.ftpTestStatus?.let { status ->
+                        FtpTestResultCard(
+                            status = status,
+                            rideStartEpochMs = current.startEpochMs,
+                            scoredAvgWatts = current.ftpTestScoredAvgWatts,
+                            derivedFtp = uiState.ftpTestDerivedFtp,
+                            currentFtp = uiState.currentFtp,
+                            applied = uiState.ftpApplied,
+                            applying = uiState.ftpApplying,
+                            onApply = onApplyFtp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     uiState.suggestedFtp?.let { ftp ->
                         FtpSuggestionCard(
                             suggestedFtp = ftp,
                             currentFtp = uiState.currentFtp,
                             applied = uiState.ftpApplied,
+                            applying = uiState.ftpApplying,
                             onApply = onApplyFtp,
+                            onConfirmWithFtpTest = onConfirmWithFtpTest,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -362,6 +431,116 @@ private fun HrTimeInZoneStrip(
     }
 }
 
+/** Per-rep Hard effort wattage bars under the Output graph, with baseline scaling, avg dash, and consistency. */
+@Composable
+private fun HardRepsBreakdown(
+    reps: List<RecordedSegment>,
+    modifier: Modifier = Modifier,
+) {
+    val maxWatts = reps.maxOf { it.avgWatts }.coerceAtLeast(1)
+    val minWatts = reps.minOf { it.avgWatts }.coerceAtLeast(0)
+    val avgWatts = reps.map { it.avgWatts }.average()
+    val loFloor = (minWatts * 0.85).coerceAtMost((maxWatts - 1).toDouble()).coerceAtLeast(0.0)
+    val span = (maxWatts - loFloor).coerceAtLeast(1.0)
+    val barMaxHeight = 44.dp
+    val avgFrac = if (maxWatts == minWatts) {
+        0.82f
+    } else {
+        (0.30f + 0.70f * ((avgWatts - loFloor) / span).toFloat()).coerceIn(0.30f, 1f)
+    }
+    val consistency = remember(reps) { RecordedWorkout.repConsistencyLabel(reps) }
+    val showAllNumbers = reps.size <= 10
+    val hardColor = intervalColor(IntervalKind.Hard)
+    val avgLineColor = OrColors.OnSurfaceMuted.copy(alpha = 0.65f)
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OrSpacing.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OrEyebrow(text = "Hard reps (avg W)")
+            consistency?.let { (label, positive) ->
+                Text(
+                    text = label,
+                    style = OrType.Caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (positive) OrColors.Success else OrColors.Warning,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            reps.forEach { rep ->
+                val isBest = rep.avgWatts == maxWatts
+                val showNum = showAllNumbers || rep.avgWatts == maxWatts || rep.avgWatts == minWatts
+                Text(
+                    text = if (showNum) "${rep.avgWatts}" else "",
+                    style = OrType.Subtitle.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                    color = if (isBest) OrColors.OnBackground else OrColors.OnBackground.copy(alpha = 0.75f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barMaxHeight),
+        ) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val y = size.height * (1f - avgFrac)
+                drawLine(
+                    color = avgLineColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, y),
+                    end = androidx.compose.ui.geometry.Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                reps.forEach { rep ->
+                    val frac = if (maxWatts == minWatts) {
+                        0.82f
+                    } else {
+                        (0.30f + 0.70f * ((rep.avgWatts - loFloor) / span).toFloat()).coerceIn(0.30f, 1f)
+                    }
+                    val isBest = rep.avgWatts == maxWatts
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(frac)
+                            .clip(OrShapes.Small)
+                            .background(hardColor.copy(alpha = if (isBest) 1f else 0.75f)),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            reps.forEach { rep ->
+                Text(
+                    text = if (showAllNumbers || rep.avgWatts == maxWatts || rep.avgWatts == minWatts) rep.shortGraphLabel else "",
+                    style = OrType.Caption,
+                    color = OrColors.OnSurfaceMuted,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 /** A game session's segments (#35): each game, its role and difficulty, score and stars. */
 @Composable
 private fun GameResultsList(rows: List<GameLabels.ResultRow>, modifier: Modifier = Modifier) {
@@ -391,6 +570,84 @@ private fun GameResultsList(rows: List<GameLabels.ResultRow>, modifier: Modifier
 private fun classLengthLabel(ride: Ride?): String =
     ride?.classLengthSec?.let { LengthFilter.of(it).shortLabel } ?: "${(ride?.goalSec ?: 0) / 60} min"
 
+private const val STALE_FTP_TEST_MS = 14L * 24 * 60 * 60 * 1000
+
+@Composable
+private fun FtpTestResultCard(
+    status: FtpTestStatus,
+    rideStartEpochMs: Long,
+    scoredAvgWatts: Int?,
+    derivedFtp: Int?,
+    currentFtp: Int?,
+    applied: Boolean,
+    applying: Boolean,
+    onApply: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmStaleDowngrade by remember { mutableStateOf(false) }
+    val isStaleDowngrade = derivedFtp != null &&
+        currentFtp != null &&
+        derivedFtp < currentFtp &&
+        rideStartEpochMs > 0L &&
+        (System.currentTimeMillis() - rideStartEpochMs) > STALE_FTP_TEST_MS
+
+    if (confirmStaleDowngrade && derivedFtp != null && currentFtp != null) {
+        OrConfirmDialog(
+            title = "Replace current FTP?",
+            text = "This test is over 2 weeks old. Replace your current $currentFtp W FTP with $derivedFtp W?",
+            confirmText = "Set $derivedFtp W",
+            onDismiss = { confirmStaleDowngrade = false },
+            onConfirm = {
+                confirmStaleDowngrade = false
+                onApply()
+            },
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .background(OrColors.Surface, OrShapes.Small)
+            .padding(OrSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        if (status == FtpTestStatus.VALID && scoredAvgWatts != null && derivedFtp != null) {
+            OrEyebrow("20-min FTP test result", color = OrColors.Accent)
+            OrLabel(text = "New FTP: $derivedFtp\u00A0W", style = OrType.Title, color = OrColors.OnBackground)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "20-min avg $scoredAvgWatts\u00A0W",
+                    style = OrType.Body,
+                    color = OrColors.OnBackground,
+                )
+                val improved = currentFtp != null && currentFtp > 0 && derivedFtp > currentFtp
+                Text(
+                    text = RideSummaryUiState.ftpTestComparison(derivedFtp, currentFtp),
+                    style = OrType.Body,
+                    color = if (improved) OrColors.Success else OrColors.OnSurfaceMuted,
+                )
+            }
+            if (applied) {
+                OrLabel(text = "Applied to your profile", style = OrType.Button, color = OrColors.Success)
+            } else {
+                OrAccentButton(
+                    text = if (applying) "Saving…" else "Set as my FTP ($derivedFtp\u00A0W)",
+                    enabled = !applying,
+                    onClick = { if (isStaleDowngrade) confirmStaleDowngrade = true else onApply() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            OrEyebrow("FTP test incomplete")
+            OrLabel(text = "No FTP score recorded", style = OrType.Subtitle, color = OrColors.OnBackground)
+            Text(
+                text = RideSummaryUiState.ftpTestInvalidReason(status),
+                style = OrType.Body,
+                color = OrColors.OnSurfaceMuted,
+            )
+        }
+    }
+}
+
 /**
  * Shown once a ride's per-second series spans at least 20 minutes (PRD P1-3) and beats the
  * rider's FTP: 95% of the ride's best 20-minute average power, offered as an FTP update.
@@ -400,21 +657,37 @@ private fun FtpSuggestionCard(
     suggestedFtp: Int,
     currentFtp: Int?,
     applied: Boolean,
+    applying: Boolean,
     onApply: () -> Unit,
+    onConfirmWithFtpTest: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier.background(OrColors.Surface, OrShapes.Small).padding(OrSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            OrLabel(text = "Estimated FTP: $suggestedFtp W", style = OrType.Subtitle, color = OrColors.OnBackground)
-            Text(text = RideSummaryUiState.ftpBasis(currentFtp), style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                OrLabel(text = "Estimated FTP: $suggestedFtp W", style = OrType.Subtitle, color = OrColors.OnBackground)
+                Text(text = RideSummaryUiState.ftpBasis(currentFtp), style = OrType.Caption, color = OrColors.OnSurfaceMuted)
+            }
+            if (applied) {
+                OrLabel(text = "FTP updated", style = OrType.Button, color = OrColors.Success)
+            } else {
+                OrAccentButton(
+                    text = if (applying) "Saving…" else "Update FTP",
+                    enabled = !applying,
+                    onClick = onApply,
+                )
+            }
         }
-        if (applied) {
-            OrLabel(text = "FTP updated", style = OrType.Button, color = OrColors.Success)
-        } else {
-            OrAccentButton(text = "Update FTP", onClick = onApply)
+        if (!applied && onConfirmWithFtpTest != null) {
+            OrSecondaryButton(
+                text = "Confirm with FTP test",
+                enabled = !applying,
+                onClick = onConfirmWithFtpTest,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

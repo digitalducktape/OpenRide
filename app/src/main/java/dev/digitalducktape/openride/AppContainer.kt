@@ -48,8 +48,10 @@ import dev.digitalducktape.openride.core.data.MIGRATION_9_10
 import dev.digitalducktape.openride.core.data.MIGRATION_10_11
 import dev.digitalducktape.openride.core.data.MIGRATION_11_12
 import dev.digitalducktape.openride.core.data.MIGRATION_12_13
+import dev.digitalducktape.openride.core.data.FtpHistoryRepository
 import dev.digitalducktape.openride.core.data.MIGRATION_13_14
 import dev.digitalducktape.openride.core.data.MIGRATION_14_15
+import dev.digitalducktape.openride.core.data.MIGRATION_15_16
 import dev.digitalducktape.openride.core.webhook.DefaultWebhookTransport
 import dev.digitalducktape.openride.core.webhook.RideWebhook
 import dev.digitalducktape.openride.core.webhook.WebhookSender
@@ -155,7 +157,7 @@ class AppContainer(private val applicationContext: Context) {
             applicationContext,
             OpenRideDatabase::class.java,
             OpenRideDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build()
     }
 
     /** Rider avatar photos on disk (camera capture feature); paths live on [dev.digitalducktape.openride.core.data.Profile.avatarPhotoPath]. */
@@ -179,13 +181,17 @@ class AppContainer(private val applicationContext: Context) {
     }
 
     val rideRepository: RideRepository by lazy {
-        RideRepository(database, database.rideDao(), database.gameResultDao())
+        RideRepository(database, database.rideDao(), database.gameResultDao(), database.ftpHistoryDao())
+    }
+
+    val ftpHistoryRepository: FtpHistoryRepository by lazy {
+        FtpHistoryRepository(database, database.profileDao(), database.ftpHistoryDao(), database.rideDao())
     }
 
     /** Whole-database backup/restore to one shareable file (PRD P1-8, T15). */
     val backupRepository: BackupRepository by lazy {
         BackupRepository(
-            database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao(),
+            database, database.profileDao(), database.rideDao(), avatarPhotoStore, database.gameResultDao(), database.ftpHistoryDao(),
             onProfilesReplaced = webhookSettings::retainOnly,
         )
     }
@@ -203,9 +209,10 @@ class AppContainer(private val applicationContext: Context) {
             dataChanges = combine(
                 database.profileDao().observeAll(),
                 database.rideDao().observeRideCount(),
-                // A game session saves its results just after its ride.
+                // A game session saves its results just after its ride; FTP history can append on same-watt tests.
                 database.gameResultDao().observeCount(),
-            ) { profiles, rideCount, resultCount -> Triple(profiles, rideCount, resultCount) },
+                database.ftpHistoryDao().observeCount(),
+            ) { profiles, rideCount, resultCount, ftpCount -> listOf(profiles, rideCount, resultCount, ftpCount) },
             isDatabaseEmpty = {
                 database.profileDao().getAllOnce().isEmpty() && database.rideDao().getAllRidesOnce().isEmpty()
             },
@@ -329,11 +336,11 @@ class AppContainer(private val applicationContext: Context) {
     /** Miles or kilometres, for the whole app (#103). */
     val unitsSettings: UnitsSettings by lazy { SharedPrefsUnitsSettings(applicationContext) }
 
-    /** The interval workout the rider last set up. */
-    val intervalSettings: IntervalSettings by lazy { SharedPrefsIntervalSettings(applicationContext) }
-
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }
+
+    /** Remembers the last interval workout and guided-workout audio cue settings. */
+    val intervalSettings: IntervalSettings by lazy { SharedPrefsIntervalSettings(applicationContext) }
 
     /** Whether YouTube classes start with captions hidden: on unless the rider turns it off (then YouTube decides). */
     val classCaptionsSettings: ClassCaptionsSettings by lazy { SharedPrefsClassCaptionsSettings(applicationContext) }

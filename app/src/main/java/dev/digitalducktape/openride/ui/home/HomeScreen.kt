@@ -38,6 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.GuidedAudioPrefs
+import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideGoal
@@ -76,18 +78,24 @@ fun HomeRoute(
     onBrowseClasses: (LengthFilter) -> Unit,
     onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
+    onStartFtpTest: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val audioPrefs by viewModel.audioPrefs.collectAsStateWithLifecycle()
     HomeScreen(
         uiState = uiState,
         onStartRide = { onRideRequest(viewModel::returnOrStartRide) },
         onStartNewJustRide = { onRideRequest(viewModel::startQuickRide) },
         onSetGoal = viewModel::setGoal,
+        lastIntervals = { viewModel.lastIntervals },
+        audioPrefs = audioPrefs,
+        onSetAudioMuted = viewModel::setAudioMuted,
+        onPreviewSound = GuidedTonePlayer::playPreview,
+        onUseIntervals = viewModel::useIntervals,
+        onStartFtpTest = onStartFtpTest,
         onRideAgain = onRideAgain,
         onOpenClass = onOpenClass,
         onBrowseClasses = onBrowseClasses,
-        lastIntervals = { viewModel.lastIntervals },
-        onUseIntervals = viewModel::useIntervals,
         onOpenGames = onOpenGames,
         modifier = modifier,
     )
@@ -115,7 +123,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onStartNewJustRide: () -> Unit = onStartRide,
     lastIntervals: () -> IntervalWorkout = { IntervalWorkout.FourByFour },
+    audioPrefs: GuidedAudioPrefs = GuidedAudioPrefs(),
+    onSetAudioMuted: (Boolean) -> Unit = {},
+    onPreviewSound: (suspend () -> Unit)? = null,
     onUseIntervals: (IntervalWorkout) -> Unit = {},
+    onStartFtpTest: (() -> Unit)? = null,
 ) {
     var showGoalDialog by remember { mutableStateOf(false) }
     var showIntervalDialog by remember { mutableStateOf(false) }
@@ -196,9 +208,18 @@ fun HomeScreen(
     if (showIntervalDialog && uiState.goalEditingEnabled) {
         IntervalDialog(
             initial = remember { lastIntervals() },
+            audioPrefs = audioPrefs,
+            onSetMuted = onSetAudioMuted,
+            onPreviewSound = onPreviewSound,
+            onStartFtpTest = onStartFtpTest?.let { start ->
+                {
+                    showIntervalDialog = false
+                    start()
+                }
+            },
             onDismiss = { showIntervalDialog = false },
-            onUse = {
-                onUseIntervals(it)
+            onUse = { workout ->
+                onUseIntervals(workout)
                 showIntervalDialog = false
             },
         )
@@ -392,7 +413,7 @@ private fun GoalChips(
             )
         }
         OrChip(text = uiState.otherGoalLabel, selected = uiState.hasOtherGoal, onClick = onOtherGoal)
-        OrChip(text = uiState.intervalsLabel, selected = uiState.goal is RideGoal.Intervals, onClick = onIntervals)
+        OrChip(text = uiState.intervalsLabel, selected = uiState.hasGuidedGoal, onClick = onIntervals)
     }
 }
 

@@ -40,7 +40,11 @@ import dev.digitalducktape.openride.overlay.RideOverlayService
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.ride.FtpTestWorkout
+import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
 import dev.digitalducktape.openride.core.ride.RideEntryResult
+import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.ui.ride.FtpTestStartDialog
 import dev.digitalducktape.openride.ui.navigation.chooseClass
 import dev.digitalducktape.openride.ui.navigation.rememberRideEntryHandler
 import dev.digitalducktape.openride.ui.navigation.requestGames
@@ -195,6 +199,30 @@ fun MainScaffold(
     }
 
     var confirmResetPrs by remember { mutableStateOf(false) }
+    var showFtpTestStart by remember { mutableStateOf(false) }
+    if (showFtpTestStart) {
+        val audioPrefs by appContainer.intervalSettings.audioPrefs.collectAsState()
+        FtpTestStartDialog(
+            currentFtp = activeProfile?.ftp,
+            audioPrefs = audioPrefs,
+            onSetMuted = appContainer.intervalSettings::setMuted,
+            onPreviewSound = GuidedTonePlayer::playPreview,
+            onDismiss = { showFtpTestStart = false },
+            onStart = {
+                showFtpTestStart = false
+                val riderId = activeProfile?.id ?: return@FtpTestStartDialog
+                val test = FtpTestWorkout(targetFtpWatts = activeProfile?.ftp)
+                requestRide {
+                    manager.requestFtpTest(
+                        profileId = riderId,
+                        test = test,
+                        entry = RideEntry.FTP_TEST,
+                        route = appContainer.routeHolder.activeRoute.value != null,
+                    )
+                }
+            },
+        )
+    }
     if (confirmResetPrs) {
         OrConfirmDialog(
             title = "Reset PRs for ${activeProfile?.name ?: "this rider"}?",
@@ -350,6 +378,7 @@ fun MainScaffold(
                         navigateToTab(MainTabs.Classes)
                     },
                     onOpenGames = { openGames(GamesEntry.HOME) },
+                    onStartFtpTest = { showFtpTestStart = true },
                 )
             }
             composable(MainTabs.Classes) {
@@ -376,6 +405,7 @@ fun MainScaffold(
                         when (redo) {
                             is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video, from = ClassSource.HISTORY) })
                             is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
+                            Redo.OfFtpTest -> showFtpTestStart = true
                         }
                     },
                     onResetPrs = { confirmResetPrs = true },
@@ -399,6 +429,7 @@ fun MainScaffold(
                     onAdvancedOpened = { appContainer.telemetry.trackSafely { ScreenView(Screen.ADVANCED_SETTINGS) } },
                     onOverlayPermissionChecked = overlayPermission::onResume,
                     onEditProfile = { outerNavController.navigate(Destinations.ProfileEdit) },
+                    onOpenFtpHistory = { outerNavController.navigate(Destinations.ftpHistory()) { launchSingleTop = true } },
                     onRestoreComplete = {
                         // The active profile (and possibly its id entirely) may no longer be
                         // meaningful after a restore, so route back to profile select the same

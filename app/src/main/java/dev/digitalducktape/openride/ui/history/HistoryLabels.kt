@@ -5,6 +5,7 @@ import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 
 /**
  * The History tab's display strings, worked out from [HistoryStats] (pure, plain-JUnit
@@ -12,22 +13,25 @@ import java.time.YearMonth
  */
 object HistoryLabels {
     fun lifetime(stats: HistoryStats, units: UnitSystem = UnitSystem.Imperial): List<OrStatValue> = listOfNotNull(
-        OrStatValue("Rides", "${stats.totalRides}"),
+        OrStatValue("Rides", formatWhole(stats.totalRides)),
         OrStatValue("Time", TimeFormat.elapsed(stats.totalDurationSec.toInt())),
         stats.totalDistanceMiles?.let { OrStatValue("Distance", units.formatDistanceValue(it), units.distanceUnit) },
-        OrStatValue("Output", "%.0f".format(stats.totalOutputKj), "kJ"),
+        OrStatValue("Output", formatKj(stats.totalOutputKj), "kJ"),
     )
 
     fun records(stats: HistoryStats): List<OrStatValue> = listOf(
-        OrStatValue("Best ride", stats.bestOutputKj?.let { "%.0f".format(it) } ?: NONE, "kJ"),
-        OrStatValue("Best avg", stats.bestAvgPower?.toString() ?: NONE, "watts"),
+        OrStatValue("Best ride", stats.bestOutputKj?.let(::formatKj) ?: NONE, "kJ"),
+        OrStatValue("Best avg", stats.bestAvgPower?.let(::formatWhole) ?: NONE, "W"),
         OrStatValue("Longest", stats.longestRideSec?.let(TimeFormat::elapsed) ?: NONE),
     )
 
     /** "30 min" to its best in kJ, for each length the rider has finished a class of; may be empty. */
     fun classRecords(stats: HistoryStats): List<OrStatValue> = stats.bestClassKj.map { (length, kj) ->
-        OrStatValue(length.shortLabel, "%.0f".format(kj))
+        OrStatValue(length.shortLabel, formatKj(kj))
     }
+
+    internal fun formatKj(kj: Double): String = String.format(Locale.US, "%,.0f", kj)
+    private fun formatWhole(n: Int): String = String.format(Locale.US, "%,d", n)
 
     /**
      * Compact single-line summary for the calendar's viewed [month] ("12 rides · 64.2 mi"),

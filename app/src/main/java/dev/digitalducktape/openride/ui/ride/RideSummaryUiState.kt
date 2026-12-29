@@ -1,10 +1,13 @@
 package dev.digitalducktape.openride.ui.ride
 
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.FtpTestScorer
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.NewRecord
+import dev.digitalducktape.openride.core.ride.RecordedWorkout
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
 import dev.digitalducktape.openride.ui.common.TimeFormat
@@ -26,6 +29,7 @@ data class RideSummaryUiState(
     val suggestedFtp: Int? = null,
     val currentFtp: Int? = null,
     val ftpApplied: Boolean = false,
+    val ftpApplying: Boolean = false,
     /** Time-in-zone breakdown from the ride's snapshotted max HR, or `null` when unavailable. */
     val hrZoneSummary: HeartRateZoneSummary? = HeartRateZones.summarize(samples, ride?.maxHeartRateBpm),
     /** The rider's earlier finished takes of this ride's class, newest first. */
@@ -37,8 +41,17 @@ data class RideSummaryUiState(
     /** The tabs to offer: heart rate only when the ride recorded any. */
     val metrics: List<RideMetric> get() = RideMetric.available(samples)
 
-    /** The right-hand column (games, FTP suggestion) only shows when it has something. */
-    val hasSideColumn: Boolean get() = gameResults.isNotEmpty() || suggestedFtp != null
+    /** The right-hand column (games, FTP suggestion or FTP test result) only shows when it has something. */
+    val hasSideColumn: Boolean get() = gameResults.isNotEmpty() || suggestedFtp != null || ride?.ftpTestStatus != null
+
+    /** Derived FTP from a valid guided 20-minute FTP test ride, or null. */
+    val ftpTestDerivedFtp: Int?
+        get() = ride?.takeIf { it.ftpTestStatus == FtpTestStatus.VALID }
+            ?.ftpTestScoredAvgWatts
+            ?.let(FtpTestScorer::derivedFtp)
+
+    /** Decoded recorded guided workout (intervals or FTP test) for summary bands & per-rep breakdown. */
+    val recordedWorkout: RecordedWorkout? by lazy { RecordedWorkout.decode(ride?.workoutJson) }
 
     companion object {
         /** The delete confirmation's body (#84): what goes, and that it can't come back. */
@@ -48,6 +61,22 @@ data class RideSummaryUiState(
         /** Under the FTP suggestion: what it would replace, and where the number comes from. */
         fun ftpBasis(currentFtp: Int?): String =
             (currentFtp?.let { "Up from $it W\n" } ?: "") + "95% of your best 20 minutes"
+
+        /** Calm comparison text for a completed valid 20-minute FTP test (handles drops constructively). */
+        fun ftpTestComparison(newFtp: Int, currentFtp: Int?): String = when {
+            currentFtp == null || currentFtp <= 0 -> "Sets your 7 power zones for future rides."
+            newFtp > currentFtp -> "+${newFtp - currentFtp}\u00A0W vs $currentFtp\u00A0W"
+            newFtp < currentFtp -> "Was $currentFtp\u00A0W · zones match today's legs"
+            else -> "Matches your current $currentFtp\u00A0W"
+        }
+
+        /** Calm explanation when a guided FTP test finished without a valid FTP score. */
+        fun ftpTestInvalidReason(status: FtpTestStatus): String = when (status) {
+            FtpTestStatus.PAUSED_TOO_LONG -> "Manual pauses during the 20-min block exceeded 15 s. Your ride and totals were saved normally."
+            FtpTestStatus.ENDED_EARLY -> "Ended before the full 20-min test block finished. Your ride and totals were saved normally."
+            FtpTestStatus.SENSOR_DROPOUT -> "Bike sensor connection dropped during the 20-min test. Your ride and totals were saved normally."
+            FtpTestStatus.VALID -> ""
+        }
 
         /** "45:12 · 14.2 mi · 380 kcal", or the output in kJ when the bike gave no calories; then the class's creator. */
         fun subtitle(ride: Ride, units: UnitSystem = UnitSystem.Imperial): String = listOfNotNull(

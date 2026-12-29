@@ -21,6 +21,7 @@ class RideRepository(
     private val database: RoomDatabase,
     private val rideDao: RideDao,
     private val gameResultDao: GameResultDao? = null,
+    private val ftpHistoryDao: FtpHistoryDao? = null,
 ) {
     /**
      * Writes [ride] and [samples] in a single transaction: either both land, or neither
@@ -56,7 +57,11 @@ class RideRepository(
      * its totals and personal records, the Classes "taken" badges and the games' bests all read
      * the tables this removes from, so they follow without being told.
      */
-    suspend fun deleteRide(rideId: Long) = rideDao.deleteRide(rideId)
+    suspend fun deleteRide(rideId: Long) = database.withTransaction {
+        // Keep accepted FTP history entries when the underlying ride is deleted.
+        ftpHistoryDao?.detachRide(rideId)
+        rideDao.deleteRide(rideId)
+    }
 
     /** Starts [profileId]'s personal records over, for good. The rides themselves and their totals stay. */
     suspend fun resetPrs(profileId: Long) = rideDao.resetPrs(profileId)

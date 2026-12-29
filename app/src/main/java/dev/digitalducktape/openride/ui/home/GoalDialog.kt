@@ -26,8 +26,8 @@ internal object GoalForm {
         RideGoal.None -> GoalKind.None
         is RideGoal.Duration -> GoalKind.Duration
         is RideGoal.Output -> GoalKind.Output
-        // Set up in its own dialog; saving here replaces it.
-        is RideGoal.Intervals -> GoalKind.None
+        // Set up in their own dialogs; saving here replaces them.
+        is RideGoal.Intervals, is RideGoal.FtpTest -> GoalKind.None
     }
 
     /** The minutes field's starting text: the current time goal, else blank. */
