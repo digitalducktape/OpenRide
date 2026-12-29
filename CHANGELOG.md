@@ -2,6 +2,45 @@
 
 What changed in each OpenRide release, newest first. The APKs are on the [Releases page](https://github.com/digitalducktape/openride/releases).
 
+## 1.7.0 (not released yet)
+
+Most of this release was built by [jimbasilio](https://github.com/jimbasilio), with interval workouts from [pyrr](https://github.com/pyrr) and smoother video from [NikoWeaver](https://github.com/NikoWeaver). Thank you!
+
+### Added
+
+- Interval workouts in Just Ride. Pick a preset or set your own warm-up, rounds, hard, recovery and cooldown. You get a countdown, a cadence to aim for, the whole workout as blocks, and beeps before each change. ([#139](https://github.com/digitalducktape/openride/issues/139), [#140](https://github.com/digitalducktape/openride/pull/140))
+- Race your own best when you take a class again, or on a Just Ride with a time goal. Beat it and you get a crown and fireworks. Only rides from 1.7 on can be raced. ([#135](https://github.com/digitalducktape/openride/pull/135))
+- A new Home with your week, your last classes, and 20, 30, 45 and 60 minute goals. Games has its own tile under Just Ride. ([#136](https://github.com/digitalducktape/openride/pull/136))
+- A page for each class with your past rides on it. Nothing records until you tap **Start class**. ([#136](https://github.com/digitalducktape/openride/pull/136))
+- **Ride again** in History, and **Reset PRs** for a fresh start that keeps your rides. ([#136](https://github.com/digitalducktape/openride/pull/136))
+- Distance is saved with every ride, with weekly, monthly and lifetime totals. Older rides get theirs from their recorded power. It's also in the history CSV and the ride webhook. ([#141](https://github.com/digitalducktape/openride/issues/141), [#144](https://github.com/digitalducktape/openride/pull/144))
+- Power and heart rate zones on the floating card. ([#129](https://github.com/digitalducktape/openride/pull/129))
+
+### Changed
+
+- History and the ride summary name the class, who made it, and whether you ended early. A class counts as completed only if you finish it. ([#134](https://github.com/digitalducktape/openride/pull/134))
+- Going back during a ride asks if you want to pause, end or stay. The ride shows on the other tabs, and a class picks up where you left it. ([#132](https://github.com/digitalducktape/openride/pull/132))
+- When a class ends you can keep riding or finish and save. ([#132](https://github.com/digitalducktape/openride/pull/132))
+- Bigger cadence and resistance numbers in Just Ride. ([#133](https://github.com/digitalducktape/openride/pull/133))
+- **Settings** keeps the everyday choices on its first page and the rest under **Advanced**. ([#133](https://github.com/digitalducktape/openride/pull/133))
+- Classes start with captions hidden, unless you've chosen otherwise. ([#133](https://github.com/digitalducktape/openride/pull/133))
+- One **Set up music** button walks you through music access. ([#130](https://github.com/digitalducktape/openride/pull/130))
+- A ride under a minute can be discarded when you end it. ([#134](https://github.com/digitalducktape/openride/pull/134))
+- The summary suggests a new FTP only if it beats the one you have. ([#134](https://github.com/digitalducktape/openride/pull/134))
+
+### Fixed
+
+- Class video no longer stops and starts on the original Bike, whose tablet has an older web player. ([#73](https://github.com/digitalducktape/openride/issues/73), [#138](https://github.com/digitalducktape/openride/pull/138))
+- The floating card goes back to where you put it after you close the full view. ([#129](https://github.com/digitalducktape/openride/pull/129))
+- Opening Games over a paused ride asks what to do with that ride first. Before, nothing you played was recorded. ([#142](https://github.com/digitalducktape/openride/pull/142))
+- The 30 min filter finds classes that run a little over 30 minutes. ([#134](https://github.com/digitalducktape/openride/pull/134))
+- **Restore from file** no longer closes the app on a tablet with no file browser. ([#133](https://github.com/digitalducktape/openride/pull/133))
+- OpenRide recognizes a Bike+ with Peloton's newer sensor board when it reads through AfferFree. Nobody on the team has one to try.
+
+### Before you update
+
+1.7 upgrades the ride database, and older versions can't open it afterwards. If you might go back, tap **Settings → Back up** first and keep the file somewhere off the bike.
+
 ## 1.6.0 (2026-12-23)
 
 Most of this release was built by [jimbasilio](https://github.com/jimbasilio). Thank you!
