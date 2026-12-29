@@ -17,8 +17,11 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -242,15 +245,33 @@ class CreatorViewModelTest {
         activeProfileHolder.setActiveProfile(profileId)
         val (viewModel, manager) = viewModel(backgroundScope)
 
-        assertTrue(viewModel.startRideForVideo("vidLong00001"))
+        assertTrue(viewModel.startRideForVideo("vidLong00001") is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
     }
 
     @Test
-    fun `startRideForVideo returns false with no active profile`() = runTest {
+    fun `startRideForVideo rejects request with no active profile`() = runTest {
         val (viewModel, manager) = viewModel(backgroundScope)
 
-        assertFalse(viewModel.startRideForVideo("vidLong00001"))
+        assertEquals(RideEntryResult.Rejected, viewModel.startRideForVideo("vidLong00001"))
         assertEquals(RideSessionState.Idle, manager.state.value)
+    }
+
+    @Test
+    fun `entry returns existing session and rejects different workout`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        assertTrue(viewModel.startRideForVideo("classA") is RideEntryResult.Started)
+        assertTrue(viewModel.startRideForVideo("classA") is RideEntryResult.Existing)
+        assertTrue(viewModel.startRideForVideo("classB") is RideEntryResult.Conflict)
+        assertEquals("classA", manager.activeSession.value?.videoId)
+        manager.discard(DiscardReason.TOO_SHORT)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(viewModel.startRideForVideo("classA") is RideEntryResult.Conflict)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(RideEntryResult.Finished(saved.id), viewModel.startRideForVideo("classA"))
     }
 }

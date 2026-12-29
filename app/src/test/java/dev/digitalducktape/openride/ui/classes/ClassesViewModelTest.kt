@@ -19,8 +19,11 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
+import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -239,12 +242,12 @@ class ClassesViewModelTest {
     )
 
     @Test
-    fun `startRideForVideo returns false and starts nothing when no profile is active`() = runTest {
+    fun `startRideForVideo rejects request when no profile is active`() = runTest {
         val (viewModel, manager) = viewModel(backgroundScope)
 
         val started = viewModel.startRideForVideo(video("videoAbc123"))
 
-        assertFalse(started)
+        assertEquals(RideEntryResult.Rejected, started)
         assertEquals(RideSessionState.Idle, manager.state.value)
     }
 
@@ -258,7 +261,7 @@ class ClassesViewModelTest {
 
         val started = viewModel.startRideForVideo(video("videoAbc123"))
 
-        assertTrue(started)
+        assertTrue(started is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
     }
 
@@ -276,7 +279,7 @@ class ClassesViewModelTest {
         val started = viewModel.startRideForVideo(video("feedOnly", startable = false))
         runCurrent() // deliver the emitted message to the collector
 
-        assertFalse(started)
+        assertEquals(RideEntryResult.Rejected, started)
         assertEquals(RideSessionState.Idle, manager.state.value)
         assertEquals(1, messages.size)
     }
@@ -399,16 +402,16 @@ class ClassesViewModelTest {
 
         val id = viewModel.startRandomRide()
 
-        assertTrue(viewModel.rows.value.single().videos.any { it.id == id })
+        assertTrue(id is RideEntryResult.Started && viewModel.rows.value.single().videos.any { it.id == id.session.videoId })
         assertEquals(RideSessionState.Active, manager.state.value)
     }
 
     @Test
-    fun `startRandomRide returns null and starts nothing without a rider or a match`() = runTest {
+    fun `startRandomRide rejects request without a rider or a match`() = runTest {
         val (viewModel, manager) = viewModel(backgroundScope)
-        assertNull(viewModel.startRandomRide())
+        assertEquals(RideEntryResult.Rejected, viewModel.startRandomRide())
         viewModel.refresh()
-        assertNull(viewModel.startRandomRide())
+        assertEquals(RideEntryResult.Rejected, viewModel.startRandomRide())
         assertNotEquals(RideSessionState.Active, manager.state.value)
     }
 
@@ -511,5 +514,23 @@ class ClassesViewModelTest {
         viewModel.startRideForVideo(section.videos.first())
 
         assertEquals(1, recording.events.count { it.name == "class_start" })
+    }
+
+    @Test
+    fun `entry returns existing session and rejects different workout`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val (viewModel, manager) = viewModel(backgroundScope)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Started)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Existing)
+        assertTrue(viewModel.startRideForVideo(video("classB")) is RideEntryResult.Conflict)
+        assertEquals("classA", manager.activeSession.value?.videoId)
+        manager.discard(DiscardReason.TOO_SHORT)
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        assertTrue(viewModel.startRideForVideo(video("classA")) is RideEntryResult.Conflict)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(RideEntryResult.Finished(saved.id), viewModel.startRideForVideo(video("classA")))
     }
 }

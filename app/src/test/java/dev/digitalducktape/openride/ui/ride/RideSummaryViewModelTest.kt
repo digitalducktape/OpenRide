@@ -153,6 +153,20 @@ class RideSummaryViewModelTest {
         assertEquals(RideSessionState.Idle, manager.state.value)
     }
 
+    @Test
+    fun `dismissing an older summary preserves the pending finished ride`() = runTest {
+        val olderId = savedRide()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope) { 0L }
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        val finished = requireNotNull(manager.stop())
+        val viewModel = RideSummaryViewModel(rideRepository, profileRepository, manager, olderId)
+
+        viewModel.dismiss()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+        viewModel.deleteRide()
+        assertEquals(RideSessionState.Finished(finished), manager.state.value)
+    }
+
     // --- FTP suggestion (T13/#13) ------------------------------------------------------------
 
     private fun longRideOf(power: Int): Ride = Ride(

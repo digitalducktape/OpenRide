@@ -185,7 +185,7 @@ class HeartRateManager(
 
 /**
  * Whether OpenRide needs the strap: while it's in front ([foreground]), or a ride is recording
- * ([rideActive]) with the music app in front. Letting go waits [grace], so a quick trip to
+ * or briefly paused ([rideActive]) with the music app in front. Letting go waits [grace], so a quick trip to
  * Settings or the music app doesn't cost a reconnect (about 12 s on the bike).
  */
 @OptIn(ExperimentalCoroutinesApi::class)

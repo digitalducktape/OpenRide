@@ -18,7 +18,7 @@ package dev.digitalducktape.openride.ui.classes
  *   class (bike test, 2026-11-11). Unmuting is `unMute()`, which takes the sound back from the
  *   music app, as starting any class does.
  * - When the player reaches ENDED, the page notifies the app through the injected
- *   `OpenRideBridge` JavaScript interface so the workout can finish automatically.
+ *   `OpenRideBridge` JavaScript interface so the workout can finish, or offer a cooldown.
  *
  * The bike tablet can't keep up with YouTube's default pick (#73), so [H264_PREFERENCE_SCRIPT]
  * has the page report the codecs it decodes badly as unsupported, the way a browser without
@@ -58,14 +58,20 @@ object YouTubeEmbed {
      *   original Bike's tablet (WebView 91) the picture freezes for good when Auto steps up from
      *   720p to 1080p. Playing one quality avoids the step; the rider can still pick another from
      *   the player's gear, which doesn't freeze.
+     * @param startPaused the ride is paused as the player is built. A pause sent with
+     *   `evaluateJavascript` before the page has loaded is lost, so it has to be in the page.
+     * @param startSec where to start: the ride's bookmark when a class is reopened.
      */
     fun html(
         videoId: String,
         startMuted: Boolean = false,
         hideCaptions: Boolean = false,
         oldWebView: Boolean = false,
+        startPaused: Boolean = false,
+        startSec: Double = 0.0,
     ): String {
         require(VIDEO_ID.matches(videoId)) { "Not a YouTube video id: $videoId" }
+        val startAt = if (startSec.isFinite()) startSec.toInt().coerceAtLeast(0) else 0
         return """
             <!doctype html>
             <html>
@@ -104,7 +110,7 @@ object YouTubeEmbed {
               }
               // The ride can pause before the player finishes bootstrapping; remember the
               // latest requested state and apply it in onReady.
-              var wantPaused = false;
+              var wantPaused = $startPaused;
               // Likewise the rider's mute choice (#72).
               var wantMuted = $startMuted;
               // The rider's "hide captions" setting: cleared across a short post-PLAYING startup
@@ -130,10 +136,24 @@ object YouTubeEmbed {
                 if (positionTimer) { clearInterval(positionTimer); positionTimer = null; }
               }
 
+              // Where the player on screen was asked to start, and whether it has got there.
+              var builtAt = 0;
+              var positionConfirmed = false;
+
               function reportPosition(p) {
                 if (window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPosition && p && p.getCurrentTime) {
+                  // A player told to start at 14:46 reads 0 until it has seeked there; passing
+                  // that on would wipe the ride's bookmark.
+                  if (!positionConfirmed && builtAt >= 1 && p.getCurrentTime() < 1) { return; }
+                  positionConfirmed = true;
                   window.$BRIDGE_NAME.onPosition(p.getCurrentTime());
                 }
+              }
+
+              // A live stream has no place to come back to: it rejoins live.
+              function isLiveVideo(p) {
+                var videoData = p.getVideoData ? p.getVideoData() : null;
+                return !!(videoData && videoData.isLive);
               }
 
               function startPositionTimer(p) {
@@ -191,6 +211,8 @@ object YouTubeEmbed {
 
               function buildPlayer(startSec) {
                 builtMuted = wantMuted;
+                builtAt = startSec;
+                positionConfirmed = false;
                 watchPlayerFrame();
                 player = new YT.Player('player', {
                   host: '$BASE_URL',
@@ -249,8 +271,7 @@ object YouTubeEmbed {
                           dropCaptions(e.target, false);
                           scheduleCaptionSweeps(e.target);
                         }
-                        var videoData = e.target.getVideoData ? e.target.getVideoData() : null;
-                        var isLive = !!(videoData && videoData.isLive);
+                        var isLive = isLiveVideo(e.target);
                         if (!isLive && window.$BRIDGE_NAME && window.$BRIDGE_NAME.onDuration && e.target.getDuration) {
                           window.$BRIDGE_NAME.onDuration(e.target.getDuration());
                         }
@@ -265,6 +286,8 @@ object YouTubeEmbed {
                       // so timeline scrubbing and background app-switching don't pause the ride.
                       if (e.data === YT.PlayerState.PAUSED) {
                         clearPositionTimer();
+                        // Exactly where it stopped, or was scrubbed to while paused.
+                        if (!isLiveVideo(e.target)) { reportPosition(e.target); }
                         if (wantPaused) {
                           pauseConfirmed = true;
                           return;
@@ -305,6 +328,8 @@ object YouTubeEmbed {
 
               function rebuildPlayer() {
                 var at = player.getCurrentTime ? player.getCurrentTime() : 0;
+                // Rebuilt before it got to its start: still start there.
+                if (!positionConfirmed && at < 1) { at = builtAt; }
                 clearCaptionTimers();
                 clearPauseTimer();
                 clearPositionTimer();
@@ -315,7 +340,7 @@ object YouTubeEmbed {
                 buildPlayer(at);
               }
 
-              function onYouTubeIframeAPIReady() { buildPlayer(0); }
+              function onYouTubeIframeAPIReady() { buildPlayer($startAt); }
 
               function openridePause() {
                 clearPauseTimer();
