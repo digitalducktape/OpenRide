@@ -1,7 +1,5 @@
 package dev.digitalducktape.openride.ui.ride
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -37,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -49,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -163,22 +163,23 @@ private fun RaceCards(race: RaceStandings, finished: Boolean, name: (Racer) -> S
     val y = race.kj.keys.associateWith { racer -> key(racer) { slide(tops.getValue(racer), bouncy = racer == Racer.YOU) } }
 
     // 0 to 1 through a pass or a new PR, and 1 the rest of the time. One that happened off screen isn't replayed.
-    val pass = remember { Animatable(1f) }
+    val pass = remember { mutableFloatStateOf(1f) }
     val newPr = finished && race.record != null
     val moments = race.passes + if (newPr) 1 else 0
     var celebrated by remember { mutableIntStateOf(moments) }
     LaunchedEffect(moments) {
         if (moments == celebrated) return@LaunchedEffect
         celebrated = moments
-        pass.snapTo(0f)
-        pass.animateTo(1f, tween(PASS_MS, easing = LinearEasing))
+        val durationSec = PASS_MS / 1_000f
+        pass.floatValue = 0f
+        animateAt30Fps(durationSec) { pass.floatValue = it / durationSec }
     }
 
     Rail(race, y, gaining = race.gaining && !finished)
     race.kj.keys.forEach { racer ->
         key(racer) {
             val place = Modifier.offset(x = CardInset).graphicsLayer { translationY = y.getValue(racer).value }
-            if (racer == Racer.YOU) YourCard(race, newPr, pass, place.zIndex(1f)) else RivalCard(race, racer, name(racer), finished, place)
+            if (racer == Racer.YOU) YourCard(race, newPr, pass::floatValue, place.zIndex(1f)) else RivalCard(race, racer, name(racer), finished, place)
         }
     }
     val leader = race.order.first()
@@ -190,7 +191,7 @@ private fun RaceCards(race: RaceStandings, finished: Boolean, name: (Racer) -> S
             .size(27.dp, 21.dp)
             .graphicsLayer {
                 // Hops as the rider arrives under it.
-                val hop = if (race.leading) wave(pass.value / 0.6f) else 0f
+                val hop = if (race.leading) wave(pass.floatValue / 0.6f) else 0f
                 translationY = crownY.value - hop * CrownRoom.toPx()
                 rotationZ = 14f - hop * 30f
             }
@@ -225,7 +226,7 @@ private fun RivalCard(race: RaceStandings, racer: Racer, name: String, finished:
     val (gap, gapColor) = VideoHudLabels.raceGap(race, racer)
     // The last kJ of a chase fills the bottom of the card; full means level.
     val chasing = racer == race.target && !race.leading && race.gapKj(racer) < 1.0
-    val closed by animateFloatAsState(if (chasing) 1f - race.gapKj(racer).toFloat().coerceIn(0f, 1f) else 0f, tween(600), label = "lastKj")
+    val closed = animateFloatAsState(if (chasing) 1f - race.gapKj(racer).toFloat().coerceIn(0f, 1f) else 0f, tween(600), label = "lastKj")
     Column(
         modifier
             .size(CardWidth, RivalHeight)
@@ -235,8 +236,9 @@ private fun RivalCard(race: RaceStandings, racer: Racer, name: String, finished:
                 val y = size.height - 6.5.dp.toPx()
                 val from = CardPadding.toPx()
                 val to = size.width - from
+                val fill = closed.value
                 drawLine(OrColors.Outline, Offset(from, y), Offset(to, y), 4.dp.toPx(), StrokeCap.Round)
-                if (closed > 0f) drawLine(OrColors.DefaultAccent, Offset(from, y), Offset(from + (to - from) * closed, y), 4.dp.toPx(), StrokeCap.Round)
+                if (fill > 0f) drawLine(OrColors.DefaultAccent, Offset(from, y), Offset(from + (to - from) * fill, y), 4.dp.toPx(), StrokeCap.Round)
             }
             .padding(start = CardPadding, top = 10.dp)
             .semantics(mergeDescendants = true) {},
@@ -248,49 +250,55 @@ private fun RivalCard(race: RaceStandings, racer: Racer, name: String, finished:
     }
 }
 
+private val SweepColors = listOf(Color.Transparent, OrColors.OnBackground.copy(alpha = 0.5f), Color.Transparent)
+
 @Composable
-private fun YourCard(race: RaceStandings, newPr: Boolean, pass: Animatable<Float, *>, modifier: Modifier) = Column(
-    modifier
-        .size(CardWidth, YourHeight)
-        .graphicsLayer {
-            val pop = 1f + wave(pass.value / 0.5f) * if (newPr) 0.12f else 0.05f
-            scaleX = pop
-            scaleY = pop
-        }
-        .drawBehind {
-            // One ring spreads out from the card, as far as the video lets it.
-            val spread = pass.value
-            if (spread < 1f) {
-                val grow = 7.dp.toPx() * spread
-                drawRoundRect(
-                    OrColors.DefaultAccent.copy(alpha = (1f - spread) * 0.8f),
-                    Offset(-grow, -grow),
-                    Size(size.width + 2 * grow, size.height + 2 * grow),
-                    CornerRadius(8.dp.toPx() + grow),
-                    Stroke(3.dp.toPx()),
-                )
+private fun YourCard(race: RaceStandings, newPr: Boolean, pass: () -> Float, modifier: Modifier) {
+    val density = LocalDensity.current
+    val ringStroke = remember(density) { Stroke(with(density) { 3.dp.toPx() }) }
+    Column(
+        modifier
+            .size(CardWidth, YourHeight)
+            .graphicsLayer {
+                val pop = 1f + wave(pass() / 0.5f) * if (newPr) 0.12f else 0.05f
+                scaleX = pop
+                scaleY = pop
             }
-        }
-        .raceCard(OrColors.SurfaceRaised, OrColors.DefaultAccent, OrColors.DefaultAccent)
-        .drawWithContent {
-            drawContent()
-            // And one sweep of light crosses it.
-            val sweep = (pass.value - 0.25f) / 0.6f
-            if (sweep in 0f..1f) {
-                val band = 32.dp.toPx()
-                val x = -band + (size.width + band) * sweep
-                drawRect(
-                    Brush.horizontalGradient(listOf(Color.Transparent, OrColors.OnBackground.copy(alpha = 0.5f), Color.Transparent), x, x + band),
-                    Offset(x, 0f),
-                    Size(band, size.height),
-                )
+            .drawBehind {
+                // One ring spreads out from the card, as far as the video lets it.
+                val spread = pass()
+                if (spread < 1f) {
+                    val grow = 7.dp.toPx() * spread
+                    drawRoundRect(
+                        OrColors.DefaultAccent.copy(alpha = (1f - spread) * 0.8f),
+                        Offset(-grow, -grow),
+                        Size(size.width + 2 * grow, size.height + 2 * grow),
+                        CornerRadius(8.dp.toPx() + grow),
+                        ringStroke,
+                    )
+                }
             }
-        }
-        .padding(start = CardPadding, top = 10.dp)
-        .semantics(mergeDescendants = true) {},
-) {
-    Text(if (newPr) "NEW PR!" else "YOU", style = LabelStyle, color = OrColors.DefaultAccent, maxLines = 1)
-    Kilojoules(race.kj.getValue(Racer.YOU), YourKjStyle)
+            .raceCard(OrColors.SurfaceRaised, OrColors.DefaultAccent, OrColors.DefaultAccent)
+            .drawWithContent {
+                drawContent()
+                // And one sweep of light crosses it.
+                val sweep = (pass() - 0.25f) / 0.6f
+                if (sweep in 0f..1f) {
+                    val band = 32.dp.toPx()
+                    val x = -band + (size.width + band) * sweep
+                    drawRect(
+                        Brush.horizontalGradient(SweepColors, x, x + band),
+                        Offset(x, 0f),
+                        Size(band, size.height),
+                    )
+                }
+            }
+            .padding(start = CardPadding, top = 10.dp)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Text(if (newPr) "NEW PR!" else "YOU", style = LabelStyle, color = OrColors.DefaultAccent, maxLines = 1)
+        Kilojoules(race.kj.getValue(Racer.YOU), YourKjStyle)
+    }
 }
 
 @Composable
@@ -310,8 +318,21 @@ private fun RivalKilojoules(kj: Double, finalKj: Double) = Row(horizontalArrange
 /** The line the cards hang on. Arrows climb it, between the rider and their target, while they gain. */
 @Composable
 private fun Rail(race: RaceStandings, y: Map<Racer, State<Float>>, gaining: Boolean) {
-    val shown by animateFloatAsState(if (gaining) 1f else 0f, tween(400), label = "raceArrows")
+    val shown = animateFloatAsState(if (gaining) 1f else 0f, tween(400), label = "raceArrows")
     val climb = remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val arrowPath = remember(density) {
+        val half = with(density) { 3.6.dp.toPx() }
+        Path().apply {
+            moveTo(-half, half / 2)
+            lineTo(0f, -half / 2)
+            lineTo(half, half / 2)
+        }
+    }
+    val arrowStroke = remember(density) {
+        Stroke(with(density) { 2.2.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val dotStroke = remember(density) { Stroke(with(density) { 1.7.dp.toPx() }) }
     LaunchedEffect(gaining) {
         // Stepped rather than run at the display's rate: it can go on for minutes beside a video.
         while (gaining) {
@@ -319,40 +340,57 @@ private fun Rail(race: RaceStandings, y: Map<Racer, State<Float>>, gaining: Bool
             climb.floatValue = (climb.floatValue + ArrowStep / ArrowSpacing) % 1f
         }
     }
-    Canvas(Modifier.fillMaxSize()) {
+    // Own RenderNode via clipToBounds so 20 fps arrow climbs never re-record sibling race cards.
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         val x = RailX.toPx()
-        fun middle(racer: Racer) = y.getValue(racer).value + (if (racer == Racer.YOU) YourHeight else RivalHeight).toPx() / 2
-        val middles = race.kj.keys.map(::middle)
-        drawLine(OrColors.Outline, Offset(x, middles.min()), Offset(x, middles.max()), 2.7.dp.toPx(), StrokeCap.Round)
-        if (shown > 0f) drawArrows(x, middle(Racer.YOU), middle(race.target), climb.floatValue, shown)
+        val yourHalfH = YourHeight.toPx() / 2
+        val rivalHalfH = RivalHeight.toPx() / 2
+        fun middle(racer: Racer) = y.getValue(racer).value + if (racer == Racer.YOU) yourHalfH else rivalHalfH
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        race.kj.keys.forEach { racer ->
+            val m = middle(racer)
+            if (m < minY) minY = m
+            if (m > maxY) maxY = m
+        }
+        drawLine(OrColors.Outline, Offset(x, minY), Offset(x, maxY), 2.7.dp.toPx(), StrokeCap.Round)
+        val alpha = shown.value
+        if (alpha > 0f) drawArrows(x, middle(Racer.YOU), middle(race.target), climb.floatValue, alpha, arrowPath, arrowStroke)
+        val youRadius = 4.5.dp.toPx()
+        val rivalRadius = 3.dp.toPx()
         race.kj.keys.forEach { racer ->
             val at = Offset(x, middle(racer))
             if (racer == Racer.YOU) {
-                drawCircle(OrColors.DefaultAccent, 4.5.dp.toPx(), at)
+                drawCircle(OrColors.DefaultAccent, youRadius, at)
             } else {
-                drawCircle(OrColors.Background, 3.dp.toPx(), at)
-                drawCircle(raceColor(racer), 3.dp.toPx(), at, style = Stroke(1.7.dp.toPx()))
+                drawCircle(OrColors.Background, rivalRadius, at)
+                drawCircle(raceColor(racer), rivalRadius, at, style = dotStroke)
             }
         }
     }
 }
 
-private fun DrawScope.drawArrows(x: Float, from: Float, to: Float, climb: Float, alpha: Float) {
+private fun DrawScope.drawArrows(
+    x: Float,
+    from: Float,
+    to: Float,
+    climb: Float,
+    alpha: Float,
+    arrowPath: Path,
+    arrowStroke: Stroke,
+) {
     val clear = 9.dp.toPx()
     val top = min(from, to) + clear
     val bottom = maxOf(from, to) - clear
-    val half = 3.6.dp.toPx()
     val fade = 10.dp.toPx()
-    var at = bottom - climb * ArrowSpacing.toPx()
+    val spacing = ArrowSpacing.toPx()
+    var at = bottom - climb * spacing
     while (at > top) {
         val edge = (min(at - top, bottom - at) / fade).coerceIn(0f, 1f)
-        val arrow = Path().apply {
-            moveTo(x - half, at + half / 2)
-            lineTo(x, at - half / 2)
-            lineTo(x + half, at + half / 2)
+        translate(x, at) {
+            drawPath(arrowPath, OrColors.DefaultAccent.copy(alpha = edge * alpha), style = arrowStroke)
         }
-        drawPath(arrow, OrColors.DefaultAccent.copy(alpha = edge * alpha), style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        at -= ArrowSpacing.toPx()
+        at -= spacing
     }
 }
 
