@@ -180,6 +180,8 @@ build only; the fallback itself is covered by the unit tests above.
 
 Applies only when the model or device is a `g700` or `PLTN-ATR`, no TITAN board is on USB, and the
 global setting `peloton_platform` is `v1` (or is blank while `SensorData` offers to read a bike).
+When `peloton_platform` is blank, `peloton_platform_variant` is used instead. A setting Android won't
+let OpenRide read counts as blank.
 After Affernet has turned OpenRide away, the built-in reader tries `SensorData` first. If that is
 missing or stops answering, it subscribes to the numbers Peloton's workout service publishes:
 

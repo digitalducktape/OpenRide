@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** What is known about a class when its ride starts, saved with the ride so History can name it. */
+data class ClassInfo(val title: String, val creator: String, val lengthSec: Int?)
+
 /** Where a class is in its life within one ride. */
 enum class ClassStage {
     /** The video is still the ride's subject (playing, paused or loading). */
@@ -30,7 +33,21 @@ data class ClassPlayback(
     val durationSec: Double? = null,
     val muted: Boolean? = null,
     val stage: ClassStage = ClassStage.PLAYING,
-)
+) {
+    /**
+     * Whether the class counts as taken: the video ended, or the rider left in its last tenth
+     * (the goodbyes, or a stretch they skipped).
+     */
+    val finished: Boolean
+        get() = stage != ClassStage.PLAYING || (durationSec != null && positionSec >= durationSec * FINISHED_FROM)
+
+    companion object {
+        private const val FINISHED_FROM = 0.9
+
+        /** The player reports its position every 2 s while it plays; twice that is a video standing still. */
+        const val MAX_POSITION_AGE_SEC = 4
+    }
+}
 
 /** One player (one WebView). Compared by identity: only the newest attached one may be heard. */
 class ClassPlayerToken internal constructor()

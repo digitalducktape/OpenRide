@@ -48,15 +48,23 @@ data class ProfileCreated(val hasPhoto: Boolean) : TelemetryEvent {
 
 // Rides
 
-data class RideStart(val type: RideType, val entry: RideEntry, val route: Boolean) : TelemetryEvent {
+/** [goal] is omitted for games rides, which don't use it. */
+data class RideStart(
+    val type: RideType,
+    val entry: RideEntry,
+    val route: Boolean,
+    val goal: RideGoalKind? = null,
+) : TelemetryEvent {
     override val name get() = "ride_start"
-    override fun props() = props("type" to type.wire, "entry" to entry.wire, "route" to route.wire())
+    override fun props() = props(
+        "type" to type.wire, "entry" to entry.wire, "route" to route.wire(), "goal" to goal?.wire,
+    )
 }
 
 /**
  * [music] is omitted (null) for games rides, which report music in `games_visit_end`; classes send `none`.
  * [overlay], [overlayView] and [endedFrom] (#100) are omitted (null) for games rides, which never
- * use the floating card. [back] is omitted for games rides too, and [classFinish] unless a class
+ * use the floating card. [back] and [race] are omitted for games rides too, and [classFinish] unless a class
  * played to its end.
  */
 data class RideEnd(
@@ -74,6 +82,7 @@ data class RideEnd(
     val endedFrom: EndedFrom? = null,
     val back: BackUse? = null,
     val classFinish: ClassFinishChoice? = null,
+    val race: RaceUse? = null,
 ) : TelemetryEvent {
     override val name get() = "ride_end"
     override fun props() = props(
@@ -91,6 +100,7 @@ data class RideEnd(
         "ended_from" to endedFrom?.wire,
         "back" to back?.wire,
         "class_finish" to classFinish?.wire,
+        "race" to race?.wire,
     )
 }
 
@@ -150,6 +160,12 @@ data class ContentSourceAdded(val channel: ChannelName, val kind: SourceKind) : 
 }
 
 // Games
+
+/** The rider opened Games, from its tile on Home or its tab. */
+data class GamesOpen(val from: GamesEntry) : TelemetryEvent {
+    override val name get() = "games_open"
+    override fun props() = props("from" to from.wire)
+}
 
 data class GamesPlanStart(val mode: PlanMode, val difficulty: GameDifficulty, val music: GameMusic) : TelemetryEvent {
     override val name get() = "games_plan_start"
@@ -269,6 +285,12 @@ data class HistoryImport(
     override fun props() = props(
         "result" to result.wire, "imported" to imported.wire, "duplicates" to duplicates.wire(),
     )
+}
+
+/** The rider started their personal records over. */
+data object PrsReset : TelemetryEvent {
+    override val name get() = "prs_reset"
+    override fun props() = emptyMap<String, String>()
 }
 
 data class RideDeleted(val type: DeletedRideType) : TelemetryEvent {

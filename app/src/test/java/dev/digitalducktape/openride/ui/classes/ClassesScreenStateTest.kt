@@ -49,7 +49,7 @@ class ClassesScreenStateTest {
 
     @Test
     fun `a filter that matches nothing says so and offers no retry`() {
-        val filters = ClassFilters(length = LengthFilter.Over45)
+        val filters = ClassFilters(length = LengthFilter.About60)
         val state = ClassesScreenState.from(loaded, filters, listOf(section), emptyList(), emptyMap())
         val body = state.body as ClassesBody.Empty
         assertTrue(body.filtered)
@@ -66,10 +66,17 @@ class ClassesScreenStateTest {
     }
 
     @Test
+    fun `refreshing keeps the content on screen`() {
+        val state = ClassesScreenState.from(loaded.copy(refreshing = true), ClassFilters(), listOf(section), null, emptyMap())
+        assertTrue(state.refreshing)
+        assertEquals(ClassesBody.Shelves(listOf(section)), state.body)
+    }
+
+    @Test
     fun `the length chip reads Any length when unset`() {
         assertEquals("Any length", ClassesScreenState.lengthChipLabel(LengthFilter.Any))
-        assertEquals("20–30 min", ClassesScreenState.lengthChipLabel(LengthFilter.From20To30))
-        val state = ClassesScreenState(ClassesBody.Loading, ClassFilters(length = LengthFilter.Under20))
-        assertEquals("< 20 min", state.lengthLabel)
+        assertEquals("About 20 min", ClassesScreenState.lengthChipLabel(LengthFilter.About20))
+        val state = ClassesScreenState(ClassesBody.Loading, ClassFilters(length = LengthFilter.About30))
+        assertEquals("About 30 min", state.lengthLabel)
     }
 }

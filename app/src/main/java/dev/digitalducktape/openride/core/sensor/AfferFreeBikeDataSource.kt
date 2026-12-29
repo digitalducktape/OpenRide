@@ -39,7 +39,7 @@ import kotlin.math.roundToInt
  *   again over the existing app.
  * - **Model**: callback / push via [IAfferFree.subscribe] with an [IMetricsListener], plus an
  *   initial snapshot read via [IAfferFree.getLatest] if a fresh bike reading is already available.
- * - **Sample fields** (`Bundle`): `machine` (`"bike"` / `"bike_plus"` / `"tread"`), `source`
+ * - **Sample fields** (`Bundle`): `machine` (`"bike"` / `"bike_plus"` / `"flatiron"` / `"tread"`), `source`
  *   (`"usb"` / `"sensor_data"`), `receivedElapsedRealtimeMs` (`Long`), `rpm` (`Int`),
  *   `resistance` (`Int`, 0..100), `watts` (`Double`). Speed is derived via
  *   [pelotonSpeedMphFromPower] for parity with the affernet paths.
@@ -403,6 +403,9 @@ class AfferFreeBikeDataSource(
 
         const val MACHINE_BIKE = "bike"
         const val MACHINE_BIKE_PLUS = "bike_plus"
+        /** A Bike+ with the newer FlatIron board, which AfferFree reads since 0.3.4. */
+        const val MACHINE_FLATIRON = "flatiron"
+        private val BIKES = setOf(MACHINE_BIKE, MACHINE_BIKE_PLUS, MACHINE_FLATIRON)
         const val SOURCE_SENSOR_DATA = "sensor_data"
         const val SOURCE_METRICS_SERVICE = "metrics_service"
 
@@ -426,8 +429,7 @@ class AfferFreeBikeDataSource(
             }
             if (ageMs < 0L || ageMs > maxAgeMs) return null
 
-            val machine = sample.getString(KEY_MACHINE)
-            if (machine != MACHINE_BIKE && machine != MACHINE_BIKE_PLUS) return null
+            if (sample.getString(KEY_MACHINE) !in BIKES) return null
 
             if (!sample.containsKey(KEY_RPM) &&
                 !sample.containsKey(KEY_WATTS) &&

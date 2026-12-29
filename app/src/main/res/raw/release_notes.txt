@@ -1,16 +1,17 @@
-OpenRide 1.6 adds heart rate zones and a live graph of your ride, and your numbers no longer cover the class video.
+OpenRide 1.7 adds interval workouts, races against your own best, and a Home screen that takes you straight back to your last class.
 
-• See your heart rate zone while you ride. Put your birth year or max heart rate in Settings, Edit profile. The summary shows how long you spent in each zone.
-• In a class, your numbers sit in a bar under the video. You can also see how much time is left, and in fullscreen your music controls are beside the picture.
-• Just Ride has the same bar. Tap cadence, output, resistance or heart rate and it graphs the last two and a half minutes.
-• Set an FTP and you'll get a power zone gauge too.
-• Grupetto and OpenRide can now read the bike at the same time. OpenRide can also show heart rate from a watch paired through Grupetto.
-• OpenRide asks once if you want your numbers over other apps. You can change your mind later in Settings.
-• Backups no longer pile up after a reinstall.
-• On a Bike+ with Grupetto or AfferFree installed, resistance and output no longer drop to 0.
+• Interval workouts in Just Ride. Pick a preset or set your own. You get a countdown, a cadence to aim for and a beep before each change.
+• Take a class again and race your best on it, second by second. A Just Ride with a time goal works the same way. Beat your best and you get a crown.
+• Home shows your week, your last classes and one-tap time goals. Games has its own tile under Just Ride.
+• History names the class you took, and Ride again starts it again. You can reset your PRs and keep your rides.
+• Distance is saved with every ride, with totals for the week, the month and all time. Your older rides get theirs too.
+• Going back during a ride asks if you want to pause, end or stay. A class picks up where you left it.
+• The floating card shows your power and heart rate zones, and stays where you put it.
+• One button sets up music, and Settings has a simpler first page.
+• Class video is smoother on the original Bike.
 
-Got a regular Bike with Peloton's newer tablet (Android 13)? OpenRide should now get its numbers, but none of us has one to try. Please open an issue on GitHub and tell us either way. If you see nothing, start a ride in Peloton's app and come back.
+Classes now start with captions hidden. The CC button still works, and you can change it in Settings.
 
-Think you might go back to 1.5? Tap Settings, Back up before you update. 1.5 can't open your rides once 1.6 has upgraded them.
+Think you might go back to 1.6? Tap Settings, Back up before you update. 1.6 can't open your rides once 1.7 has upgraded them.
 
-jimbasilio built most of this release and rode the test builds on a Bike+. Thank you!
+Thank you to jimbasilio, pyrr and NikoWeaver, who built most of this release.

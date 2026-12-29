@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.digitalducktape.openride.core.telemetry.AppOpenReporter
 import kotlinx.coroutines.flow.first
+import dev.digitalducktape.openride.core.ride.IntervalBeeper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -62,6 +63,9 @@ class OpenRideApplication : Application() {
 
         // #100: an app ride keeps recording (and can float its metrics) with another app in front.
         appContainer.startRideOverlayWatch()
+
+        // An interval workout's beeps, whichever app is in front.
+        IntervalBeeper(appContainer.rideSessionManager).start(applicationScope)
     }
 }
 

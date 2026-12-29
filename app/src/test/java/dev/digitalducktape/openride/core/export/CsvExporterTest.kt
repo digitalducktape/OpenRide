@@ -8,7 +8,7 @@ import org.junit.Test
 
 class CsvExporterTest {
 
-    private fun ride(id: Long, power: Int, calories: Int?) = Ride(
+    private fun ride(id: Long, power: Int, calories: Int?, distanceMiles: Double? = null) = Ride(
         id = id,
         profileId = 1L,
         startEpochMs = 1_700_000_000_000L,
@@ -20,6 +20,7 @@ class CsvExporterTest {
         avgResistance = 50,
         outputKj = power * 1.8,
         calories = calories,
+        distanceMiles = distanceMiles,
     )
 
     // --- exportHistory (PRD P1-2) ------------------------------------------------------------
@@ -29,41 +30,44 @@ class CsvExporterTest {
         val csv = CsvExporter.exportHistory(emptyList())
 
         assertEquals(
-            "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories\n",
+            "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories,distance_mi\n",
             csv,
         )
     }
 
     @Test
     fun `exportHistory emits one row per ride in the given order`() {
-        val rides = listOf(ride(id = 1, power = 150, calories = 200), ride(id = 2, power = 180, calories = 250))
+        val rides = listOf(
+            ride(id = 1, power = 150, calories = 200, distanceMiles = 8.456),
+            ride(id = 2, power = 180, calories = 250, distanceMiles = null),
+        )
 
         val csv = CsvExporter.exportHistory(rides)
         val lines = csv.trimEnd('\n').split("\n")
 
         assertEquals(3, lines.size) // header + 2 rows
-        assertEquals("1800,90,100,150,200,50,270.00,200", lines[1].substringAfter(","))
-        assertEquals("1800,90,100,180,230,50,324.00,250", lines[2].substringAfter(","))
+        assertEquals("1800,90,100,150,200,50,270.00,200,8.46", lines[1].substringAfter(","))
+        assertEquals("1800,90,100,180,230,50,324.00,250,", lines[2].substringAfter(","))
     }
 
     @Test
     fun `exportHistory renders a null calories field as an empty CSV cell`() {
-        val csv = CsvExporter.exportHistory(listOf(ride(id = 1, power = 150, calories = null)))
+        val csv = CsvExporter.exportHistory(listOf(ride(id = 1, power = 150, calories = null, distanceMiles = null)))
         val dataRow = csv.trimEnd('\n').split("\n")[1]
 
-        assertTrue(dataRow.endsWith(","))
+        assertTrue(dataRow.endsWith(",,"))
     }
 
     @Test
-    fun `exportHistory formats output_kj with a decimal point, not a locale comma`() {
-        // A comma-decimal locale bug would split output_kj into two CSV cells, throwing off
-        // the column count below (9 header fields) rather than just looking "wrong" — a much
-        // more reliable check for a CSV than scanning for a stray comma character.
-        val csv = CsvExporter.exportHistory(listOf(ride(id = 1, power = 150, calories = 200)))
+    fun `exportHistory formats output_kj and distance_mi with decimal points, not locale commas`() {
+        // A comma-decimal locale bug would split output_kj or distance_mi into two CSV cells,
+        // throwing off the column count below (10 header fields).
+        val csv = CsvExporter.exportHistory(listOf(ride(id = 1, power = 150, calories = 200, distanceMiles = 9.25)))
         val dataRow = csv.trimEnd('\n').split("\n")[1]
 
-        assertEquals(9, dataRow.split(",").size)
+        assertEquals(10, dataRow.split(",").size)
         assertTrue(dataRow.contains("270.00"))
+        assertTrue(dataRow.endsWith(",9.25"))
     }
 
     // --- exportRideSamples -------------------------------------------------------------------

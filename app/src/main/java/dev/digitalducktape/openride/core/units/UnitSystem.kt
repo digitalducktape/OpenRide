@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The units the rider reads (#103): miles, mph and pounds, or kilometres, km/h and kilograms.
- * Display only: the ride keeps counting in miles and the database keeps kilograms, so history,
- * TCX exports and the games are the same whichever the rider picks.
+ * Display only: the ride counts and stores distance in miles and the database keeps kilograms,
+ * so history, exports and the games are the same whichever the rider picks.
  */
 enum class UnitSystem(
     val distanceUnit: String,
@@ -23,6 +23,12 @@ enum class UnitSystem(
 
     /** A distance ridden in miles, in this system's unit. */
     fun distance(miles: Double): Double = if (this == Metric) miles * KM_PER_MILE else miles
+
+    /** A distance in miles, formatted with its unit for display ("8.4 mi", "13.5 km"). */
+    fun formatDistance(miles: Double): String = "${formatDistanceValue(miles)} $distanceUnit"
+
+    /** A distance in miles as a formatted number without its unit ("8.4", "13.5"), for stat tiles. */
+    fun formatDistanceValue(miles: Double): String = "%.1f".format(distance(miles))
 
     /** A distance in metres (routes), in this system's unit. */
     fun distanceFromMeters(meters: Double): Double = distance(meters / METERS_PER_MILE)
@@ -45,6 +51,10 @@ enum class UnitSystem(
     companion object {
         const val METERS_PER_MILE = 1609.344
         const val KM_PER_MILE = METERS_PER_MILE / 1000.0
+
+        fun milesToMeters(miles: Double): Double = miles * METERS_PER_MILE
+
+        fun kmToMiles(km: Double): Double = km / KM_PER_MILE
 
         private fun tenths(value: Double): String {
             val t = (value * 10).roundToInt()

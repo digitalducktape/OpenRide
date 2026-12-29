@@ -25,9 +25,13 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import dev.digitalducktape.openride.core.telemetry.ClassSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -174,6 +178,38 @@ class ClassesViewModelTest {
 
         val captured = stateDuringSecondFetch as ClassesUiState.Loaded
         assertEquals(1, captured.sections.size)
+        assertTrue(captured.refreshing)
+        assertFalse((viewModel.uiState.value as ClassesUiState.Loaded).refreshing)
+    }
+
+    @Test
+    fun `leaving the tab mid-refresh doesn't leave it refreshing`() = runTest {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var block = false
+        val (viewModel, _) = viewModel(
+            backgroundScope,
+            FeedFetcher { url ->
+                if (block) {
+                    started.countDown()
+                    release.await()
+                }
+                if (url.contains("feeds/videos.xml")) fixtureXml() else pageHtml().byteInputStream()
+            },
+        )
+        viewModel.refresh()
+
+        block = true
+        val refresh = CoroutineScope(Job()).launch { viewModel.refresh() }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue((viewModel.uiState.value as ClassesUiState.Loaded).refreshing)
+        refresh.cancel()
+        release.countDown()
+        refresh.join()
+
+        val loaded = viewModel.uiState.value as ClassesUiState.Loaded
+        assertFalse(loaded.refreshing)
+        assertEquals(1, loaded.sections.size)
     }
 
     @Test
@@ -263,6 +299,8 @@ class ClassesViewModelTest {
 
         assertTrue(started is RideEntryResult.Started)
         assertEquals(RideSessionState.Active, manager.state.value)
+        val saved = requireNotNull(manager.stop())
+        assertEquals(listOf("videoAbc123 Ride", "Chan", 1800), listOf(saved.classTitle, saved.classCreator, saved.classLengthSec))
     }
 
     @Test
@@ -344,7 +382,7 @@ class ClassesViewModelTest {
 
         assertNull(viewModel.gridVideos.value)
 
-        viewModel.setLength(LengthFilter.Over45)
+        viewModel.setLength(LengthFilter.About60)
 
         assertNotNull(viewModel.gridVideos.value)
     }
@@ -493,6 +531,44 @@ class ClassesViewModelTest {
             ),
             recording.events.single().props(),
         )
+    }
+
+    @Test
+    fun `taking a class again from Home or History says so, and never names a channel it doesn't know`() = runTest {
+        val profileId = profileRepository.createProfile(
+            Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null),
+        )
+        activeProfileHolder.setActiveProfile(profileId)
+        val recording = dev.digitalducktape.openride.core.telemetry.RecordingTelemetry()
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope, telemetry = recording)
+        val viewModel = ClassesViewModel(
+            repository(), manager, activeProfileHolder, rideRepository, routeLoaded = { false },
+            classTelemetry = dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry(recording),
+        )
+
+        for ((from, sent) in listOf(ClassSource.HOME to "home", ClassSource.HISTORY to "history")) {
+            recording.clear()
+            viewModel.startRideForVideo(previewVideos.first(), from)
+
+            assertEquals("${sent}_ride_again", recording.events.single { it.name == "ride_start" }.props()["entry"])
+            val classStart = recording.events.single { it.name == "class_start" }.props()
+            assertEquals(sent, classStart["source"])
+            assertFalse(classStart.values.any { it.toString().contains("Hill Club") })
+            manager.discard(DiscardReason.TOO_SHORT)
+        }
+    }
+
+    @Test
+    fun `a length picked on Home drops an old category and sort but keeps completed classes hidden`() = runTest {
+        val manager = RideSessionManager(FakeBikeDataSource(), rideRepository, backgroundScope)
+        val viewModel = ClassesViewModel(repository(), manager, activeProfileHolder, rideRepository, routeLoaded = { false })
+        viewModel.setCategory(CategoryFilter.Scenic)
+        viewModel.setSort(ClassSort.Oldest)
+        viewModel.setHideTaken(true)
+
+        viewModel.showLength(LengthFilter.About30)
+
+        assertEquals(ClassFilters(length = LengthFilter.About30, hideTaken = true), viewModel.filters.value)
     }
 
     @Test

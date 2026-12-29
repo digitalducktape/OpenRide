@@ -2,9 +2,11 @@ package dev.digitalducktape.openride.ui.creator
 
 import androidx.lifecycle.ViewModel
 import dev.digitalducktape.openride.core.content.CreatorContent
+import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.content.YouTubeContentRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
+import dev.digitalducktape.openride.core.ride.ClassInfo
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
@@ -12,10 +14,15 @@ import dev.digitalducktape.openride.core.telemetry.ClassSource
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.core.telemetry.channelFor
+import dev.digitalducktape.openride.ui.classes.UNVERIFIED_CLASS_MESSAGE
+import dev.digitalducktape.openride.ui.classes.refusesUnverified
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -48,6 +55,10 @@ class CreatorViewModel(
 
     private val _uiState = MutableStateFlow<CreatorUiState>(CreatorUiState.Loading)
     val uiState: StateFlow<CreatorUiState> = _uiState.asStateFlow()
+
+    /** One-shot notices for a refused class, as on the Classes tab. */
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     /** Same "already ridden" badges the Classes tab shows, so they don't vanish on this screen. */
     val takenVideos: Flow<Map<String, Long>> =
@@ -127,9 +138,15 @@ class CreatorViewModel(
     }
 
     /** Same contract as [dev.digitalducktape.openride.ui.classes.ClassesViewModel.startRideForVideo]. */
-    fun startRideForVideo(videoId: String): RideEntryResult {
+    fun startRideForVideo(video: Video): RideEntryResult {
         val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
-        val result = rideSessionManager.requestRide(profileId, videoId, entry = RideEntry.CREATOR, route = routeLoaded())
+        if (rideSessionManager.refusesUnverified(video, profileId)) {
+            _messages.tryEmit(UNVERIFIED_CLASS_MESSAGE)
+            return RideEntryResult.Rejected
+        }
+        // A playlist's videos carry the playlist's name, so the creator is the page's.
+        val classInfo = ClassInfo(video.title, source?.displayName ?: video.channelName, video.durationSec)
+        val result = rideSessionManager.requestRide(profileId, video.id, classInfo, RideEntry.CREATOR, routeLoaded())
         if (result is RideEntryResult.Started) reportClassStart()
         return result
     }

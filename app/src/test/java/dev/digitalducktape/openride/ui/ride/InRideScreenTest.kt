@@ -13,13 +13,18 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -126,6 +131,59 @@ class InRideScreenTest {
     }
 
     @Test
+    fun `an interval workout fits beside the music and a route, with Back and Skip clear of End`() {
+        val skips = mutableListOf<Boolean>()
+        val state = InRideUiState(
+            elapsedSec = 1_075,
+            goal = RideGoal.Intervals(IntervalWorkout.FourByFour),
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(95, 47, 179, 19.2),
+            ftp = 200,
+            routePosition = RoutePosition(
+                distanceAlongMeters = 1_609.34,
+                totalDistanceMeters = 4_828.02,
+                elevationMeters = 120.0,
+                gradePercent = 3.5,
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, onSkipInterval = { skips += it },
+                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                )
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        val header = bounds("ELAPSED 17:55")
+        bounds("3:05")
+        bounds("Hard 2 of 4")
+        val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("the music is below the countdown", music.top >= header.bottom)
+        val route = bounds("+3.5% grade  •  2.00 mi to go")
+        for (label in listOf("✓ 90–105", "CADENCE (RPM)", "RESISTANCE (%)", "Zone 3 · Tempo")) {
+            val metric = bounds(label)
+            assertTrue("$label is to the right of music", metric.left >= music.right)
+            assertTrue("$label is above the route", metric.bottom <= route.top)
+            assertTrue("$label is below the countdown", metric.top >= header.bottom)
+        }
+        val blocks = compose.onNode(hasContentDescription("4 rounds, 45 min. Now Hard 2 of 4")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("the workout is below the route", blocks.top >= route.bottom)
+        assertTrue("the workout is above the bar", blocks.bottom <= bounds("CADENCE · RPM").top)
+        val back = bounds("Previous interval")
+        val skip = bounds("Next interval")
+        assertTrue("Back clears the countdown's text", back.left > bounds("Effort 8–9 / 10, then 3 min recovery").right)
+        assertTrue("Back and Skip are above the metrics", back.bottom <= bounds("CADENCE (RPM)").top)
+        val end = bounds("End")
+        assertTrue("Skip is well to the left of End", skip.right < end.left - end.width)
+
+        compose.onNodeWithText("Previous interval").performClick()
+        compose.onNodeWithText("Next interval").performClick()
+        assertEquals(listOf(false, true), skips)
+    }
+
+    @Test
     fun `Just Ride makes auto pause central and allows staying paused`() {
         var staysPaused = 0
         val state = InRideUiState(
@@ -218,12 +276,57 @@ class InRideScreenTest {
             }
         }
 
-        compose.onNodeWithText("BIKE CONNECTION LOST").assertIsDisplayed()
+        compose.onNodeWithText("SENSOR CONNECTION LOST").assertIsDisplayed()
         compose.onNodeWithText("Your recorded ride is intact").assertIsDisplayed()
         compose.onNodeWithText("05:00").assertIsDisplayed()
         compose.onNodeWithText("3.25 mi  ·  50 kJ").assertIsDisplayed()
-        compose.onNodeWithText("Reconnecting to bike…").assertIsDisplayed()
+        compose.onNodeWithText("Reconnecting to the sensors…").assertIsDisplayed()
         compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
         compose.onNodeWithText("+3.5% grade  •  2.00 mi to go").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an interval workout's countdown stays when the sensors drop, since the workout carries on`() {
+        val state = InRideUiState(
+            elapsedSec = 1_075,
+            goal = RideGoal.Intervals(IntervalWorkout.FourByFour),
+            sessionState = RideSessionState.Active,
+            sensorsOffline = true,
+        )
+        compose.setContent { OpenRideTheme { InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}) } }
+
+        compose.onNodeWithText("SENSOR CONNECTION LOST").assertIsDisplayed()
+        compose.onNodeWithText("3:05").assertIsDisplayed()
+        compose.onNodeWithText("Hard 2 of 4").assertIsDisplayed()
+        compose.onNodeWithText("Next interval").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a timed Just Ride shows its race, and the record once its time is up`() {
+        fun race(finished: Boolean) = TimedRace(
+            RaceStandings(
+                order = listOf(Racer.YOU, Racer.THIS_CLASS), kj = mapOf(Racer.THIS_CLASS to 100.0, Racer.YOU to 104.0),
+                finalKj = mapOf(Racer.THIS_CLASS to 100.0), lengthCounts = false,
+            ),
+            timedSec = 1_500, finished = finished,
+        )
+        var race by mutableStateOf(race(finished = false))
+        var hidden = false
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    InRideUiState(elapsedSec = 1_499, sessionState = RideSessionState.Active), onPauseResume = {}, onEndRide = {}, onStayPaused = {},
+                    race = race, onRaceHiddenChange = { hidden = it },
+                )
+            }
+        }
+        compose.onNodeWithText("JUST RIDE PR").assertIsDisplayed()
+        compose.onAllNodesWithText("New personal record!").assertCountEquals(0)
+        compose.onNodeWithText("Hide race").performClick()
+        assertTrue(hidden)
+
+        race = race(finished = true)
+        compose.onNodeWithText("New personal record!").assertIsDisplayed()
+        compose.onNodeWithText("104 kJ · 4 kJ more than your best 25 min Just Ride").assertIsDisplayed()
     }
 }

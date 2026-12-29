@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.ui.history
 
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -21,15 +22,53 @@ class HistoryLabelsTest {
     )
 
     @Test
-    fun `lifetime band shows rides, time and whole kJ`() {
+    fun `lifetime band shows rides, time, distance when known, and whole kJ`() {
         assertEquals(
             listOf(
-                OrStatValue("Total rides", "3"),
-                OrStatValue("Total time", "2:07:52"),
-                OrStatValue("Total output", "1248", "kJ"),
+                OrStatValue("Rides", "3"),
+                OrStatValue("Time", "2:07:52"),
+                OrStatValue("Output", "1248", "kJ"),
             ),
             HistoryLabels.lifetime(stats),
         )
+        val withDistance = stats.copy(totalDistanceMiles = 26.44)
+        assertEquals(
+            listOf(
+                OrStatValue("Rides", "3"),
+                OrStatValue("Time", "2:07:52"),
+                OrStatValue("Distance", "26.4", "mi"),
+                OrStatValue("Output", "1248", "kJ"),
+            ),
+            HistoryLabels.lifetime(withDistance, UnitSystem.Imperial),
+        )
+        assertEquals(
+            OrStatValue("Distance", "42.6", "km"),
+            HistoryLabels.lifetime(withDistance, UnitSystem.Metric)[2],
+        )
+    }
+
+    @Test
+    fun `calendar summary shows viewed month and appends current week on this month`() {
+        val dec = YearMonth.of(2026, 12)
+        val nov = YearMonth.of(2026, 11)
+        val today = LocalDate.of(2026, 12, 23)
+        val rich = stats.copy(
+            thisWeek = PeriodTotals(rides = 2, durationSec = 3600, distanceMiles = 18.4),
+            monthlyTotals = mapOf(
+                dec to PeriodTotals(rides = 12, durationSec = 21600, distanceMiles = 64.2),
+                nov to PeriodTotals(rides = 1, durationSec = 1800, distanceMiles = null),
+            ),
+        )
+        assertEquals(
+            "12 rides · 64.2 mi · Week: 18.4 mi",
+            HistoryLabels.calendarSummary(rich, dec, today, UnitSystem.Imperial),
+        )
+        assertEquals(
+            "12 rides · 103.3 km · Week: 29.6 km",
+            HistoryLabels.calendarSummary(rich, dec, today, UnitSystem.Metric),
+        )
+        assertEquals("1 ride", HistoryLabels.calendarSummary(rich, nov, today, UnitSystem.Imperial))
+        assertNull(HistoryLabels.calendarSummary(rich, YearMonth.of(2026, 10), today, UnitSystem.Imperial))
     }
 
     @Test
@@ -47,7 +86,7 @@ class HistoryLabelsTest {
     @Test
     fun `records with no rides read as zero rather than blank`() {
         val empty = HistoryStats.from(emptyList())
-        assertEquals(listOf("0", "0", "00:00"), HistoryLabels.records(empty).map { it.value })
+        assertEquals(listOf("–", "–", "–"), HistoryLabels.records(empty).map { it.value })
     }
 
     @Test

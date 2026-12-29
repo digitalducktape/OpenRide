@@ -1,5 +1,7 @@
 package dev.digitalducktape.openride.core.telemetry
 
+import dev.digitalducktape.openride.core.ride.RideGoal
+
 /** A telemetry prop value: it is sent as exactly [wire], never anything else. */
 interface Wire {
     val wire: String
@@ -26,7 +28,7 @@ enum class Screen(override val wire: String) : Wire {
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
     HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
     CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
-    ADVANCED_SETTINGS("advanced_settings"),
+    ADVANCED_SETTINGS("advanced_settings"), CLASS_PAGE("class_page"),
 }
 
 enum class ConsentSource(override val wire: String) : Wire { FIRST_RUN("first_run"), SETTINGS("settings") }
@@ -39,8 +41,33 @@ enum class DeletedRideType(override val wire: String) : Wire {
 }
 
 enum class RideEntry(override val wire: String) : Wire {
-    HOME_QUICK_START("home_quick_start"), CLASSES("classes"), CREATOR("creator"), GAMES("games"),
+    HOME_QUICK_START("home_quick_start"), HOME_RIDE_AGAIN("home_ride_again"),
+    HISTORY_RIDE_AGAIN("history_ride_again"), CLASSES("classes"), CREATOR("creator"), GAMES("games"),
 }
+
+/** The goal a ride started with: one of Home's own times, or only the kind of one the rider typed. */
+enum class RideGoalKind(override val wire: String) : Wire {
+    NONE("none"), M20("20m"), M30("30m"), M45("45m"), M60("60m"), OTHER_TIME("other_time"), OUTPUT("output"),
+    INTERVALS("intervals");
+
+    companion object {
+        fun of(goal: RideGoal): RideGoalKind = when (goal) {
+            RideGoal.None -> NONE
+            is RideGoal.Output -> OUTPUT
+            is RideGoal.Intervals -> INTERVALS
+            is RideGoal.Duration -> when (goal.targetSec) {
+                20 * 60 -> M20
+                30 * 60 -> M30
+                45 * 60 -> M45
+                60 * 60 -> M60
+                else -> OTHER_TIME
+            }
+        }
+    }
+}
+
+/** The race against the rider's own past rides: [NONE] to race, or left [SHOWN] or [HIDDEN]. */
+enum class RaceUse(override val wire: String) : Wire { NONE("none"), SHOWN("shown"), HIDDEN("hidden") }
 
 enum class RideOutcome(override val wire: String) : Wire { SAVED("saved"), DISCARDED("discarded") }
 
@@ -61,7 +88,12 @@ enum class ChannelSource(override val wire: String) : Wire { CURATED("curated"),
 
 enum class ClassCategory(override val wire: String) : Wire { SCENIC("scenic"), WORKOUT("workout") }
 
-enum class ClassSource(override val wire: String) : Wire { CLASSES("classes"), CREATOR("creator") }
+enum class ClassSource(override val wire: String) : Wire {
+    HOME("home"), HISTORY("history"), CLASSES("classes"), CREATOR("creator"),
+}
+
+/** Where Games was opened from: its tile (or button) on Home, or its own tab. */
+enum class GamesEntry(override val wire: String) : Wire { HOME("home"), TAB("tab") }
 
 enum class MuteState(override val wire: String) : Wire { NEVER("never"), FROM_START("from_start"), DURING("during") }
 

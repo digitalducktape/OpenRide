@@ -187,7 +187,7 @@ class DirectBikeDataSource internal constructor(
             return BikePlusUsbLink.find(usb) == null && SensorDataLink.isOriginalBikeOnNewTablet(
                 model = Build.MODEL,
                 device = Build.DEVICE,
-                platform = { Settings.Global.getString(context.contentResolver, "peloton_platform") },
+                platform = { SensorDataLink.platform { Settings.Global.getString(context.contentResolver, it) } },
                 readsBikes = { SensorDataLink.readsBikes(context) },
             )
         }

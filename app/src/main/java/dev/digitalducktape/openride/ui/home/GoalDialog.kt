@@ -26,6 +26,8 @@ internal object GoalForm {
         RideGoal.None -> GoalKind.None
         is RideGoal.Duration -> GoalKind.Duration
         is RideGoal.Output -> GoalKind.Output
+        // Set up in its own dialog; saving here replaces it.
+        is RideGoal.Intervals -> GoalKind.None
     }
 
     /** The minutes field's starting text: the current time goal, else blank. */
@@ -91,13 +93,6 @@ fun GoalDialog(
             )
         }
     }
-}
-
-/** Compact label for the current goal, used on the Home screen (PRD P1-3). */
-fun goalSummaryLabel(goal: RideGoal): String = when (goal) {
-    RideGoal.None -> "No goal set"
-    is RideGoal.Duration -> "Goal: ${goal.targetSec / 60} min"
-    is RideGoal.Output -> "Goal: %.0f kJ".format(goal.targetKj)
 }
 
 @ComponentPreview

@@ -63,7 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.digitalducktape.openride.core.ride.ClassPlayback.Companion.MAX_POSITION_AGE_SEC
 import dev.digitalducktape.openride.core.ride.HeartRateZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.common.TimeFormat
@@ -77,6 +80,7 @@ import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 /**
  * Display state for the permanent Heart Rate slot in [RideMetricsDock].
@@ -113,9 +117,6 @@ object VideoHudLabels {
     /** True once the clock crosses 1 hour (`H:MM:SS`) so the pillarbox timer scales to fit. */
     fun isLongElapsed(elapsedSec: Int): Boolean = elapsedSec >= 3_600
 
-    /** The player reports its position every 2 s while it plays; twice that is a video standing still. */
-    private const val MAX_POSITION_AGE_SEC = 4
-
     /**
      * Remaining seconds in the class video, anchored at the player's last reported position so
      * manual timeline scrubs stay accurate between periodic position updates from the player.
@@ -135,15 +136,30 @@ object VideoHudLabels {
         return (durationSec - estimatedPos).coerceAtLeast(0)
     }
 
+    /**
+     * A race card's last line, from the rounded kJ on the cards so that the numbers add up. Words and
+     * not only colour say who is ahead.
+     */
+    fun raceGap(race: RaceStandings, rival: Racer): Pair<String, Color> {
+        val gap = race.kj.getValue(rival).roundToInt() - race.kj.getValue(Racer.YOU).roundToInt()
+        return when {
+            gap > 0 -> "$gap to catch" to OrColors.Warning
+            gap < 0 -> "+${-gap} ahead" to OrColors.Success
+            race.leads(rival) -> "Just ahead" to OrColors.Success
+            else -> "Even" to OrColors.OnBackground
+        }
+    }
+
     fun goalLabel(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "GOAL ${TimeFormat.elapsed(goal.targetSec)}"
         is RideGoal.Output -> "GOAL %.0f KJ".format(goal.targetKj)
+        is RideGoal.Intervals -> "INTERVALS"
         RideGoal.None -> null
     }
 
     /** Ride-state notice shown in [RideMetricsDock] (or the video hidden-HUD footer strip). */
     fun dockNotice(uiState: InRideUiState): VideoDockNotice? = when {
-        !uiState.sensorsAvailable -> VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection")
+        !uiState.sensorsAvailable -> VideoDockNotice("BIKE SENSORS OFFLINE", "Check the tablet cable")
         uiState.autoPaused -> VideoDockNotice("AUTO-PAUSED", "Pedal to resume")
         else -> null
     }
@@ -258,7 +274,7 @@ private val VideoStatusInlineStyle = TextStyle(
 )
 
 private val DockHeight = 96.dp
-private val PillarboxWidth = 128.dp
+internal val VideoPillarboxWidth = 128.dp
 internal val FullscreenRailWidth = 64.dp
 private val RightControlWidth = 104.dp
 
@@ -279,12 +295,13 @@ fun VideoElapsedPanel(
     onToggleCollapsed: (() -> Unit)? = null,
 ) {
     val longElapsed = VideoHudLabels.isLongElapsed(uiState.elapsedSec)
-    val goal = VideoHudLabels.goalLabel(uiState.goal)
+    // An interval workout shows its current part here instead: "HARD 3:07".
+    val goal = IntervalLabels.strip(uiState) ?: VideoHudLabels.goalLabel(uiState.goal)
     val manuallyPaused = uiState.isPaused && !uiState.autoPaused
 
     Column(
         modifier = modifier
-            .width(PillarboxWidth)
+            .width(VideoPillarboxWidth)
             .padding(horizontal = OrSpacing.xs, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

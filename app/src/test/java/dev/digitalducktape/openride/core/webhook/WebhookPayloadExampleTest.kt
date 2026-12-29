@@ -53,6 +53,7 @@ class WebhookPayloadExampleTest {
         videoId = "dQw4w9WgXcQ",
         gamePlan = null,
         uuid = "a3d5f7b9-1c2e-4f60-8a9b-c1d2e3f4a5b6",
+        distanceMiles = 8.5,
     )
     private val eventId = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 
@@ -111,16 +112,17 @@ class WebhookPayloadExampleTest {
     }
 
     @Test
-    fun `missing calories and heart rate are left out, not sent as null`() {
+    fun `missing calories, heart rate, and distance are left out, not sent as null`() {
         sender.send(
             WebhookTarget("https://hooks.example.com/x", secret = null),
             eventId,
             WebhookEnvelope.TYPE_RIDE_SAVED,
-            WebhookPayloads.ride(ride.copy(calories = null), rider, avgHeartRate = null),
+            WebhookPayloads.ride(ride.copy(calories = null, distanceMiles = null), rider, avgHeartRate = null),
         )
         val sentRide = Json.parseToJsonElement(sent.single().body).jsonObject["ride"]!!.jsonObject
         assertFalse(sentRide.containsKey("calories"))
         assertFalse(sentRide.containsKey("avgHeartRate"))
+        assertFalse(sentRide.containsKey("distanceMeters"))
         assertFalse(sent.single().body.contains("null"))
     }
 

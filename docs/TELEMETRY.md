@@ -31,7 +31,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `app_open` | `tablet`: bike, bike_plus, other. `firmware`: RQ.250113.A, QT.250804.A, other. `profiles`: 1, 2, 3+. `flavor`: real, mock | Which tablets and software versions to support |
-| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook, advanced_settings | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
+| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook, class_page, advanced_settings | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
 | `telemetry_enabled` | `source`: first_run, settings | Your answer to the prompt, sent when you say yes |
 | `profile_created` | `has_photo`: true, false | Whether the photo step is worth keeping |
 
@@ -39,8 +39,8 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, classes, creator, games. `route`: true, false | How rides are started |
-| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). `back`: not_used, stayed, paused, end. These last four are Just Ride and classes only. `class_finish`: kept_riding, finished, auto_saved (classes only; left out when the ride ended before the class did, or some other way) | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, whether the floating metrics card is used, and whether Back and the end of a class offer the right choices |
+| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, home_ride_again, history_ride_again, classes, creator, games. `route`: true, false. `goal`: none, 20m, 30m, 45m, 60m, other_time, output, intervals (Just Ride and classes only) | How rides are started, and which goals are worth a button |
+| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). `back`: not_used, stayed, paused, end. These last four are Just Ride and classes only. `class_finish`: kept_riding, finished, auto_saved (classes only; left out when the ride ended before the class did, or some other way). `race`: none, shown, hidden (Just Ride and classes only) | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, whether the floating metrics card is used, and whether Back and the end of a class offer the right choices, and whether riders like racing their best |
 
 ### Floating metrics
 
@@ -53,11 +53,13 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 
 `back` is your last answer when Back asked whether to leave the ride screen. `class_finish` is what happened when a class ended: you kept riding, you finished, or the ride saved itself because you were off the pedals.
 
+`goal` is which kind of goal was set when the ride started. A time that isn't one of Home's buttons is sent only as `other_time`, and an output goal only as `output`, never the number. An interval workout is sent only as `intervals`, never how it was set up or how much of it you did. `race` says whether your past rides were there to race and whether you left the race showing. How the race went, and your records, are never sent.
+
 ### Classes
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `class_start` | `channel`, `channel_source`: curated, custom. `category`: scenic, workout. `source`: classes, creator | Which kinds of classes are used. Sent only when a class starts a new ride |
+| `class_start` | `channel`, `channel_source`: curated, custom. `category`: scenic, workout. `source`: home, history, classes, creator | Which kinds of classes are used. Sent only when a class starts a new ride |
 | `class_end` | `channel`, `channel_source`, `video_length`: bucket, `watched`: bucket, `finished`: true, false. `muted`: never, from_start, during. `captions`: hidden, youtube | Whether classes get finished, and whether hiding captions is the right default |
 | `class_player_error` | `code`: the YouTube player error number, `channel` | Which playback errors happen |
 | `content_source_added` | `channel`, `kind`: channel, playlist | Whether adding sources is used |
@@ -68,6 +70,7 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 
 | Event | Properties | Why |
 | --- | --- | --- |
+| `games_open` | `from`: home, tab | Whether the Games tile on Home helps riders find the games |
 | `games_plan_start` | `mode`: single, circuit, custom_circuit. `difficulty`: easy, standard, hard. `music`: game_music, own_music, off | Which ways of playing are used |
 | `game_finish` | `game`: the game's catalogue id. `difficulty`. `game_difficulty`: game and difficulty together. `outcome`: completed, quit, skipped, no_result. `won`: yes, no, n/a. `stars`: 0, 1, 2, 3. `played`: bucket. `music`: game_music, own_music, off | Which games are fun, and whether the difficulty is right |
 | `games_visit_end` | `played`: bucket. `games`: 0, 1, 2, 3, 4, 5+. `reason`: exit, idle, app_resumed. `music`: game_music, own_music, mixed, off. `music_controls_used`: true, false | How long a visit to Games lasts |
@@ -101,6 +104,7 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 | `backup_restore` | `result`: success, failed, bad_file | Whether restores work |
 | `auto_backup_failed` | none | Whether automatic backups fail |
 | `history_import` | `result`: success, failed, wrong_file, no_rider. `imported`: 0, 1–10, 11–50, 51–200, 200+. `duplicates`: true, false | Whether importing old rides works |
+| `prs_reset` | none | Whether riders start their records over |
 | `ride_deleted` | `type`: just_ride, class, games | Whether people delete rides. Imported rides count as just_ride |
 | `ride_export` | `format`: tcx, csv_ride, csv_history | Which export formats are used |
 | `gpx_import` | `result`: success, failed. `points`: <500, 500–2k, 2k–10k, 10k+ | Whether route loading works |

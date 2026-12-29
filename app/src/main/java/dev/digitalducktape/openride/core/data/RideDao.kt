@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
  * which this project doesn't otherwise need, so the transaction boundary lives one layer
  * up instead.
  */
-/** One row of [RideDao.observeTakenVideos]: a class and when it was last ridden. */
+/** One row of [RideDao.observeTakenVideos]: a class and when it was last taken. */
 data class TakenVideo(val videoId: String, val lastTakenEpochMs: Long)
 
 @Dao
@@ -51,6 +51,10 @@ interface RideDao {
     @Query("DELETE FROM rides WHERE id = :rideId")
     suspend fun deleteRide(rideId: Long)
 
+    /** Starts this profile's personal records over: none of the rides it has count toward them any more. */
+    @Query("UPDATE rides SET countsForPr = 0 WHERE profileId = :profileId")
+    suspend fun resetPrs(profileId: Long)
+
     /** When each of this profile's rides started: what a history import (#83) already has. */
     @Query("SELECT startEpochMs FROM rides WHERE profileId = :profileId")
     suspend fun getStartTimes(profileId: Long): List<Long>
@@ -61,12 +65,23 @@ interface RideDao {
     @Query("SELECT COUNT(*) FROM rides")
     fun observeRideCount(): Flow<Int>
 
-    /** Most recent take of each class this profile has ridden (v2 "taken" badges). */
+    /**
+     * Most recent take of each class this profile has finished (v2 "taken" badges). A class ridden
+     * before [Ride.classFinished] existed keeps its badge.
+     */
     @Query(
         "SELECT videoId, MAX(startEpochMs) AS lastTakenEpochMs FROM rides " +
-            "WHERE profileId = :profileId AND videoId IS NOT NULL GROUP BY videoId",
+            "WHERE profileId = :profileId AND videoId IS NOT NULL " +
+            "AND (classFinished IS NULL OR classFinished = 1) GROUP BY videoId",
     )
     fun observeTakenVideos(profileId: Long): Flow<List<TakenVideo>>
+
+    /** This profile's rides that finished [videoId] before [beforeEpochMs], newest first. */
+    @Query(
+        "SELECT * FROM rides WHERE profileId = :profileId AND videoId = :videoId " +
+            "AND classFinished = 1 AND startEpochMs < :beforeEpochMs ORDER BY startEpochMs DESC",
+    )
+    suspend fun getFinishedTakes(profileId: Long, videoId: String, beforeEpochMs: Long): List<Ride>
 
     // --- Backup & restore (PRD P1-8, T15) ---------------------------------------------------
 

@@ -7,14 +7,19 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
+import dev.digitalducktape.openride.core.ride.ClassRace
 import dev.digitalducktape.openride.core.ride.HR_ZONE_DEBOUNCE_MS
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HrZoneInput
+import dev.digitalducktape.openride.core.ride.IntervalCue
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.classLengthSec
 import dev.digitalducktape.openride.core.ride.debounceHrZone
 import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
 import java.time.Year
@@ -27,10 +32,14 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
 import dev.digitalducktape.openride.core.telemetry.BackUse
 import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -83,7 +92,16 @@ data class InRideUiState(
     val recentSamples: List<RideSample> = emptyList(),
     /** What the rider reads speed and distance in (#103); the numbers above stay mph and miles. */
     val units: UnitSystem = UnitSystem.Imperial,
+    /** How far skips have moved the interval workout from the ride's clock. */
+    val intervalOffsetSec: Int = 0,
 ) {
+    /** The interval workout being ridden, or `null`. */
+    val intervalWorkout: IntervalWorkout? get() = (goal as? RideGoal.Intervals)?.workout
+    val intervalPositionSec: Int get() = elapsedSec + intervalOffsetSec
+
+    /** The workout's current part, or `null` without a workout or once it's complete. */
+    val intervalCue: IntervalCue? get() = intervalWorkout?.cueAt(intervalPositionSec)
+
     val sensorsAvailable: Boolean get() = !sensorsOffline
     val isPaused: Boolean get() = sessionState == RideSessionState.Paused
 
@@ -114,6 +132,8 @@ data class InRideUiState(
                 ?.let { (elapsedSec.toDouble() / it).coerceIn(0.0, 1.0) }
             is RideGoal.Output -> (g.targetKj.takeIf { it > 0.0 })
                 ?.let { (liveOutputKj / it).coerceIn(0.0, 1.0) }
+            is RideGoal.Intervals -> (g.workout.totalSec.takeIf { it > 0 })
+                ?.let { (intervalPositionSec.toDouble() / it).coerceIn(0.0, 1.0) }
         }
 }
 
@@ -155,6 +175,27 @@ class InRideViewModel(
         sessionState = rideSessionManager.state.value,
     )
 
+    /** The time this Just Ride races over; `null` for a class or without one. */
+    val timedGoalSec: Int? get() = rideSessionManager.timedGoal?.targetSec
+
+    /** Whether this Just Ride's record has had its celebration, on this screen or an earlier visit to it. */
+    var recordCelebrated: Boolean by rideSessionManager::recordCelebrated
+
+    /** This class or timed Just Ride, [lengthSec] long, against the rider's own best; `null` with nothing to beat or set again. */
+    fun race(lengthSec: Int): Flow<RaceStandings?> = flow {
+        val race = ClassRace(
+            rideSessionManager.raceRivals(lengthSec, LengthFilter.of(lengthSec)::matches),
+            lengthCounts = rideSessionManager.timedGoal.let { it == null || it.classLengthSec != null },
+            oldBests = rideSessionManager.bestsBeforeReset(LengthFilter.of(lengthSec)::matches),
+        )
+        // Nobody gains while the ride is paused, and no tick comes to say so.
+        emitAll(
+            rideSessionManager.liveAggregates.map(race::tick).combine(rideSessionManager.isRideActive) { standings, active ->
+                if (active) standings else standings?.copy(gaining = false)
+            },
+        )
+    }
+
     /** Whether the rider has turned the pedals in the last few recorded seconds. */
     fun pedaledRecently(): Boolean =
         rideSessionManager.recentSamples.value.takeLast(PEDALED_RECENTLY_SEC).any { it.cadence > 0 }
@@ -180,6 +221,8 @@ class InRideViewModel(
 
     fun resume() = feed.resume()
 
+    fun skipInterval(forward: Boolean) = feed.skipInterval(forward)
+
     /**
      * Stops the ride and persists it. Deliberately does *not* call
      * [RideSessionManager.reset] — that happens when the summary screen this navigates to is
@@ -191,6 +234,14 @@ class InRideViewModel(
     fun reportBack(use: BackUse) = rideSessionManager.reportBack(use)
 
     fun reportClassFinish(choice: ClassFinishChoice) = rideSessionManager.reportClassFinish(choice)
+
+    fun reportRace(hidden: Boolean) = rideSessionManager.reportRace(hidden)
+
+    /** Throws the ride away. `false` if it is still there, because a save had already begun. */
+    fun discardRide(): Boolean {
+        rideSessionManager.discard(DiscardReason.TOO_SHORT)
+        return rideSessionManager.state.value == RideSessionState.Idle
+    }
 
     companion object {
         private const val PEDALED_RECENTLY_SEC = 10
@@ -290,11 +341,11 @@ class LiveRideFeed(
 
     val uiState: Flow<InRideUiState> = combine(
         coreFlow,
-        rideSessionManager.goal,
+        combine(rideSessionManager.goal, rideSessionManager.intervalOffsetSec, ::Pair),
         profileTargetsFlow,
         secondaryFlow,
         units,
-    ) { core, goal, targets, secondary, units ->
+    ) { core, (goal, intervalOffsetSec), targets, secondary, units ->
         InRideUiState(
             elapsedSec = core.elapsedSec,
             sessionState = core.sessionState,
@@ -313,6 +364,7 @@ class LiveRideFeed(
             distanceMiles = secondary.distanceMiles,
             recentSamples = secondary.recentSamples,
             units = units,
+            intervalOffsetSec = intervalOffsetSec,
         )
     }.map { state ->
         // Map the ride's distance onto the active route for the grade/progress overlay (T21).
@@ -322,6 +374,8 @@ class LiveRideFeed(
     fun pause() = rideSessionManager.pause()
 
     fun resume() = rideSessionManager.resume()
+
+    fun skipInterval(forward: Boolean) = rideSessionManager.skipInterval(forward)
 
     /** Stops the ride and persists it (see [InRideViewModel.endRide]). */
     suspend fun endRide(classFinished: Boolean = false): Ride? = rideSessionManager.stop(classFinished)

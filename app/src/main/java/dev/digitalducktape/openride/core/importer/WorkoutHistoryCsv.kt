@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.core.importer
 
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.core.units.UnitSystem
 import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -23,6 +24,7 @@ data class ImportedWorkout(
     val avgResistance: Int,
     val outputKj: Double,
     val calories: Int?,
+    val distanceMiles: Double? = null,
 ) {
     /**
      * As a [Ride] for [profileId]. The maximums are 0, which the ride detail reads as "not
@@ -39,6 +41,7 @@ data class ImportedWorkout(
         avgResistance = avgResistance,
         outputKj = outputKj,
         calories = calories,
+        distanceMiles = distanceMiles,
     )
 }
 
@@ -74,6 +77,8 @@ object WorkoutHistoryCsv {
     private const val COL_RESISTANCE = "avg. resistance"
     private const val COL_CADENCE = "avg. cadence (rpm)"
     private const val COL_CALORIES = "calories burned"
+    private const val COL_DISTANCE_MI = "distance (mi)"
+    private const val COL_DISTANCE_KM = "distance (km)"
 
     /** Without these a file isn't this export at all. */
     private val REQUIRED = listOf(COL_TIMESTAMP, COL_LENGTH, COL_DISCIPLINE)
@@ -129,6 +134,8 @@ object WorkoutHistoryCsv {
                 unreadable++
                 continue
             }
+            val distanceMiles = number(cell(COL_DISTANCE_MI))
+                ?: number(cell(COL_DISTANCE_KM))?.let(UnitSystem::kmToMiles)
             rides += ImportedWorkout(
                 startEpochMs = start,
                 durationSec = durationSec,
@@ -137,6 +144,7 @@ object WorkoutHistoryCsv {
                 avgResistance = number(cell(COL_RESISTANCE))?.roundToInt() ?: 0,
                 outputKj = outputKj ?: 0.0,
                 calories = number(cell(COL_CALORIES))?.roundToInt(),
+                distanceMiles = distanceMiles,
             )
         }
         return WorkoutHistory(rides = rides, otherWorkouts = other, unreadableRows = unreadable)

@@ -209,6 +209,20 @@ internal class SensorDataLink(private val context: Context) : BikeBoardLink, Ser
             return if (name.isEmpty()) readsBikes() else name.equals("v1", ignoreCase = true)
         }
 
+        /**
+         * What Peloton's settings call this machine. Newer Affernets also write a second, more exact
+         * setting; it only speaks when the first is blank, so it can't turn a known machine into
+         * another. Android may withhold either one from [read], which then counts as blank.
+         */
+        fun platform(read: (key: String) -> String?): String? {
+            fun setting(key: String) = try {
+                read(key)?.takeIf(String::isNotBlank)
+            } catch (_: SecurityException) {
+                null
+            }
+            return setting("peloton_platform") ?: setting("peloton_platform_variant")
+        }
+
         /** Whether the stock service on this tablet says it reads a bike's board. */
         fun readsBikes(context: Context): Boolean =
             context.packageManager.resolveService(intent().setComponent(null).setPackage(SERVICE_PACKAGE), 0) != null

@@ -111,6 +111,15 @@ class AfferFreeBikeDataSourceTest {
     }
 
     @Test
+    fun `accepts a Bike+ with the newer FlatIron board`() {
+        val sample = bikeSample(machine = "flatiron", receivedMs = 10_000L, rpm = 82, resistance = 41, watts = 158.6)
+        val decoded = AfferFreeBikeDataSource.decodeAfferFreeSample(sample, nowElapsedRealtimeMs = 10_100L)
+        assertEquals(82, decoded?.cadenceRpm)
+        assertEquals(41, decoded?.resistancePercent)
+        assertEquals(159, decoded?.powerWatts)
+    }
+
+    @Test
     fun `accepts workout metrics up to 2500ms old, as AfferFree 0_3_3 does`() {
         val sample = bikeSample(
             machine = AfferFreeBikeDataSource.MACHINE_BIKE,

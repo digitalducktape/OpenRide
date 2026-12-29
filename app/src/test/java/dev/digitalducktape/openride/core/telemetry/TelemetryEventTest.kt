@@ -1,5 +1,8 @@
 package dev.digitalducktape.openride.core.telemetry
 
+import dev.digitalducktape.openride.core.ride.CLASS_GOAL_MINUTES
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
+import dev.digitalducktape.openride.core.ride.RideGoal
 import kotlin.reflect.KClass
 import kotlin.reflect.full.primaryConstructor
 import org.junit.Assert.assertEquals
@@ -24,6 +27,7 @@ class TelemetryEventTest {
         ClassEnd(channel, ChannelSource.CUSTOM, DurationBucket.M30_45, DurationBucket.M5_15, false, MuteState.DURING),
         ClassPlayerError(YouTubeErrorCode(150), channel),
         ContentSourceAdded(ChannelName.PLAYLIST, SourceKind.PLAYLIST),
+        GamesOpen(GamesEntry.HOME),
         GamesPlanStart(PlanMode.CIRCUIT, GameDifficulty.STANDARD, GameMusic.GAME_MUSIC),
         GameFinish(GameId("balloon_pump"), GameDifficulty.HARD, GameOutcome.COMPLETED, Won.NA, Stars.THREE, GamePlayedBucket.M1_3, GameMusic.OFF),
         GamesVisitEnd(DurationBucket.LT_5M, GamesPlayedBucket.FIVE_PLUS, VisitEndReason.IDLE, VisitMusic.MIXED, false),
@@ -42,6 +46,7 @@ class TelemetryEventTest {
         BackupRestore(RestoreResult.BAD_FILE),
         AutoBackupFailed,
         HistoryImport(ImportResult.SUCCESS, ImportedBucket.N1_10, duplicates = true),
+        PrsReset,
         RideDeleted(DeletedRideType.GAMES),
         RideExport(ExportFormat.CSV_HISTORY),
         GpxImport(SuccessResult.FAILED, GpxPointsBucket.K2_10K),
@@ -105,9 +110,21 @@ class TelemetryEventTest {
             HrState.NONE, HrDropsBucket.ZERO, SensorState.OK, RideMusic.NONE, musicControlsUsed = false,
         )
         assertTrue("back" !in e.props() && "class_finish" !in e.props())
-        val answered = e.copy(back = BackUse.STAYED, classFinish = ClassFinishChoice.KEPT_RIDING).props()
+        val answered = e.copy(back = BackUse.STAYED, classFinish = ClassFinishChoice.KEPT_RIDING, race = RaceUse.HIDDEN).props()
+        assertEquals("hidden", answered["race"])
         assertEquals("stayed", answered["back"])
         assertEquals("kept_riding", answered["class_finish"])
+    }
+
+    @Test
+    fun aGoalIsSentAsItsKindAndNeverItsNumber() {
+        fun sent(goal: RideGoal) =
+            RideStart(RideType.JUST_RIDE, RideEntry.HOME_QUICK_START, route = false, goal = RideGoalKind.of(goal)).props()["goal"]
+        assertEquals(listOf("20m", "30m", "45m", "60m"), CLASS_GOAL_MINUTES.map { sent(RideGoal.Duration(it * 60)) })
+        assertEquals("none", sent(RideGoal.None))
+        assertEquals("other_time", sent(RideGoal.Duration(37 * 60)))
+        assertEquals("output", sent(RideGoal.Output(312.0)))
+        assertEquals("intervals", sent(RideGoal.Intervals(IntervalWorkout.FourByFour)))
     }
 
     @Test

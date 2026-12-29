@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.ui.history
 
+import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatValue
 import java.time.LocalDate
@@ -7,20 +8,57 @@ import java.time.YearMonth
 
 /**
  * The History tab's display strings, worked out from [HistoryStats] (pure, plain-JUnit
- * testable): the lifetime band and the personal-records band, three numbers each.
+ * testable): the lifetime band, the personal-records band, and the calendar's month/week line.
  */
 object HistoryLabels {
-    fun lifetime(stats: HistoryStats): List<OrStatValue> = listOf(
-        OrStatValue("Total rides", "${stats.totalRides}"),
-        OrStatValue("Total time", TimeFormat.elapsed(stats.totalDurationSec.toInt())),
-        OrStatValue("Total output", "%.0f".format(stats.totalOutputKj), "kJ"),
+    fun lifetime(stats: HistoryStats, units: UnitSystem = UnitSystem.Imperial): List<OrStatValue> = listOfNotNull(
+        OrStatValue("Rides", "${stats.totalRides}"),
+        OrStatValue("Time", TimeFormat.elapsed(stats.totalDurationSec.toInt())),
+        stats.totalDistanceMiles?.let { OrStatValue("Distance", units.formatDistanceValue(it), units.distanceUnit) },
+        OrStatValue("Output", "%.0f".format(stats.totalOutputKj), "kJ"),
     )
 
     fun records(stats: HistoryStats): List<OrStatValue> = listOf(
-        OrStatValue("Best ride", "%.0f".format(stats.bestOutputKj ?: 0.0), "kJ"),
-        OrStatValue("Best avg", "${stats.bestAvgPower ?: 0}", "watts"),
-        OrStatValue("Longest", TimeFormat.elapsed(stats.longestRideSec ?: 0)),
+        OrStatValue("Best ride", stats.bestOutputKj?.let { "%.0f".format(it) } ?: NONE, "kJ"),
+        OrStatValue("Best avg", stats.bestAvgPower?.toString() ?: NONE, "watts"),
+        OrStatValue("Longest", stats.longestRideSec?.let(TimeFormat::elapsed) ?: NONE),
     )
+
+    /** "30 min" to its best in kJ, for each length the rider has finished a class of; may be empty. */
+    fun classRecords(stats: HistoryStats): List<OrStatValue> = stats.bestClassKj.map { (length, kj) ->
+        OrStatValue(length.shortLabel, "%.0f".format(kj))
+    }
+
+    /**
+     * Compact single-line summary for the calendar's viewed [month] ("12 rides · 64.2 mi"),
+     * appending the current week's total when [month] is the current month and the rider rode
+     * this week ("12 rides · 64.2 mi · Week: 18.4 mi"). `null` when nothing applies.
+     */
+    fun calendarSummary(
+        stats: HistoryStats,
+        month: YearMonth,
+        today: LocalDate,
+        units: UnitSystem = UnitSystem.Imperial,
+    ): String? {
+        val monthTotals = stats.monthlyTotals[month]
+        val monthPart = monthTotals?.takeIf { it.rides > 0 }?.let { totals ->
+            listOfNotNull(
+                if (totals.rides == 1) "1 ride" else "${totals.rides} rides",
+                totals.distanceMiles?.let(units::formatDistance),
+            ).joinToString(" · ")
+        }
+        val weekPart = stats.thisWeek
+            .takeIf { month == YearMonth.from(today) && it.rides > 0 }
+            ?.let { week ->
+                val metric = week.distanceMiles?.let(units::formatDistance)
+                    ?: if (week.rides == 1) "1 ride" else "${week.rides} rides"
+                "Week: $metric"
+            }
+        return listOfNotNull(monthPart, weekPart).joinToString(" · ").ifEmpty { null }
+    }
+
+    /** A record nobody holds, after a reset. */
+    private const val NONE = "–"
 
     const val EMPTY_MESSAGE = "No rides yet. Finish a ride to see it here"
 }

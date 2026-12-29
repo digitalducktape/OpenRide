@@ -136,9 +136,13 @@ just enough to stay at 4.5 : 1 both ways; lime (`DefaultAccent`) before a rider 
 
 **Screens.**
 - *Rider select*: wordmark top-left, avatars centred in a row (they already work well), an
-  `OrSecondaryButton` "Add rider".
-- *Home*: two columns. Left, the Just Ride tile: a full-width **Start ride** and the goal. Right,
-  the Games BETA tile. The tiles take the height left after any notice.
+  `OrSecondaryButton` "Add rider". Every fresh launch starts here, even with one rider.
+- *Home*: this week so far, then two columns. Left, the last class to ride again, with the result
+  to beat. Right, the Just Ride tile: a full-width **Start ride** and the time goals, with a
+  Games (BETA) tile under it. Along the bottom, classes by length. The tiles take the height
+  left after any notice.
+- *Class page*: a picked class before it starts, with its length and the rider's results on it.
+  Nothing records until **Start class**.
 - *Profile → Settings*: grouped `OrSettingsRow` lists in two columns on one page (Your profile, Ride
   preferences, Classes, Music), with what a rider sets once on a second page, **Advanced**.
 - *History, Classes, Creator, Sources, Summary, Updates, HR*: same structure, re-skinned with the

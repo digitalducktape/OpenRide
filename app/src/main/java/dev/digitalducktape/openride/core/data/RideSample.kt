@@ -12,6 +12,9 @@ import androidx.room.ForeignKey
  * @param heartRateBpm optional live heart rate at this second (PRD P1-4, T17), from a paired
  *   BLE strap. Added in schema version 2 ([dev.digitalducktape.openride.core.data.MIGRATION_1_2]);
  *   `null` both for samples recorded before T17 and for any ride where no strap was paired.
+ * @param classSec how far into the class's video this second was. Added in schema version 12
+ *   ([MIGRATION_11_12]); `null` without a class, and whenever its video wasn't moving.
+ *   A Just Ride with a time to ride counts its own seconds here until that is up.
  */
 @Entity(
     tableName = "ride_samples",
@@ -32,4 +35,5 @@ data class RideSample(
     val resistance: Int,
     val power: Int,
     val heartRateBpm: Int? = null,
+    val classSec: Int? = null,
 )
