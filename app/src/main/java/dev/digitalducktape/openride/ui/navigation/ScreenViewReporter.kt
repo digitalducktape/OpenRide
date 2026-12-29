@@ -17,6 +17,7 @@ fun screenOf(route: String?): Screen? = when (route) {
     Destinations.ProfileSelect -> Screen.PROFILE_SELECT
     Destinations.ProfileCreate -> Screen.PROFILE_CREATE
     Destinations.ProfileEdit -> Screen.PROFILE_EDIT
+    Destinations.FtpHistory -> Screen.FTP_HISTORY
     Destinations.HrPairing -> Screen.HR_PAIRING
     Destinations.AppUpdate -> Screen.APP_UPDATE
     Destinations.About -> Screen.ABOUT

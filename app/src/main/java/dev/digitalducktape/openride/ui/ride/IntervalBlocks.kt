@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.GuidedWorkout
 import dev.digitalducktape.openride.core.ride.IntervalKind
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -27,11 +28,12 @@ internal object BlockProfile {
     private fun levels(kind: IntervalKind): List<Float> = when (kind) {
         IntervalKind.WarmUp -> listOf(0.24f, 0.34f, 0.44f)
         IntervalKind.Hard -> listOf(1f)
+        IntervalKind.Scored -> listOf(0.88f)
         IntervalKind.Recovery -> listOf(0.30f)
         IntervalKind.Cooldown -> listOf(0.34f, 0.24f)
     }
 
-    fun blocks(workout: IntervalWorkout): List<Block> = workout.segments.flatMapIndexed { i, segment ->
+    fun blocks(workout: GuidedWorkout): List<Block> = workout.segments.flatMapIndexed { i, segment ->
         val levels = levels(segment.kind)
         val step = segment.durationSec.toFloat() / levels.size
         levels.mapIndexed { n, height -> Block(i, segment.startSec + n * step, segment.startSec + (n + 1) * step, height) }
@@ -44,7 +46,7 @@ internal object BlockProfile {
  */
 @Composable
 internal fun IntervalBlocks(
-    workout: IntervalWorkout,
+    workout: GuidedWorkout,
     positionSec: Int?,
     modifier: Modifier = Modifier,
     ground: Color = OrColors.Background,
@@ -52,8 +54,12 @@ internal fun IntervalBlocks(
 ) {
     val measurer = rememberTextMeasurer()
     val cue = positionSec?.let(workout::cueAt)
-    val description = "${workout.rounds} rounds, ${IntervalLabels.length(workout.totalSec)}" +
-        (cue?.let { ". Now ${IntervalLabels.name(it.segment, workout)}" } ?: "")
+    val prefix = if (workout is IntervalWorkout) {
+        "${workout.rounds} rounds, ${IntervalLabels.length(workout.totalSec)}"
+    } else {
+        workout.summaryLabel
+    }
+    val description = prefix + (cue?.let { ". Now ${IntervalLabels.name(it.segment, workout)}" } ?: "")
     Spacer(
         modifier.semantics { contentDescription = description }.drawWithCache {
             val total = workout.totalSec.coerceAtLeast(1)

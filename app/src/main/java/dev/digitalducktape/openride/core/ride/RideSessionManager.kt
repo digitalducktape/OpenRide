@@ -29,13 +29,20 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** Lifecycle of a Just Ride or guided workout once its target/timer is reached. */
+enum class GoalCompletion { Running, Prompting, KeptRiding }
 
 /** A no-op heart-rate source: no strap paired, so every sample records a `null` bpm. */
 private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow()
@@ -95,6 +102,10 @@ class RideSessionManager(
     private val maxHeartRateBpm: suspend (profileId: Long, rideStartEpochMs: Long) -> Int? = { _, _ -> null },
     private val onLifecycleEvent: RideLifecycleSink = RideLifecycleSink { _, _ -> },
     private val onClassEnded: (elapsedSec: Long, finished: Boolean) -> Unit = { _, _ -> },
+    /** Monotonic elapsed-realtime clock for pause budgets so NTP/wall-clock jumps can't corrupt them. */
+    private val elapsedRealtimeProvider: () -> Long = {
+        runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() }
+    },
     private val epochMillisProvider: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow<RideSessionState>(RideSessionState.Idle)
@@ -127,11 +138,22 @@ class RideSessionManager(
 
     private val _intervalOffsetSec = MutableStateFlow(0)
     /**
-     * How far skips have moved an interval workout ([RideGoal.Intervals]) from the ride's clock:
-     * the position in the workout is [elapsedSec] plus this. The ride's own time never changes.
+     * How far skips have moved a guided workout ([RideGoal.Intervals] or [RideGoal.FtpTest]) from
+     * the ride's clock: the position in the workout is [elapsedSec] plus this. The ride's own time
+     * never changes.
      */
     val intervalOffsetSec: StateFlow<Int> = _intervalOffsetSec.asStateFlow()
 
+    private val _ftpTestLive = MutableStateFlow<FtpTestLiveState?>(null)
+    /** Live pacing state during a guided [FtpTestWorkout]; `null` for any other ride. */
+    val ftpTestLive: StateFlow<FtpTestLiveState?> = _ftpTestLive.asStateFlow()
+
+    private val _guidedCueEvents = MutableSharedFlow<IntervalBeep>(extraBufferCapacity = 16)
+    /**
+     * Unified buffered stream of guided-workout cues (countdown, go, ease-off, checkpoints,
+     * skips, and pacing nudges) consumed by both [IntervalBeeper] and in-ride visual flashes.
+     */
+    val guidedCueEvents: SharedFlow<IntervalBeep> = _guidedCueEvents.asSharedFlow()
     /**
      * `true` only while [RideSessionState.Active], i.e. recording. Deliberately `false` while
      * [RideSessionState.Paused]; [keepAwake] is the one that covers a short break too.
@@ -164,12 +186,22 @@ class RideSessionManager(
     private val _autoPaused = MutableStateFlow(false)
     val autoPaused: StateFlow<Boolean> = _autoPaused.asStateFlow()
 
+    private val _goalCompletion = MutableStateFlow(GoalCompletion.Running)
+    val goalCompletion: StateFlow<GoalCompletion> = _goalCompletion.asStateFlow()
+    private val _goalAutoSaveRemainingSec = MutableStateFlow<Int?>(null)
+    val goalAutoSaveRemainingSec: StateFlow<Int?> = _goalAutoSaveRemainingSec.asStateFlow()
+    private var goalCompletionJob: Job? = null
+
     private val _activeSession = MutableStateFlow<ActiveSessionInfo?>(null)
     val activeSession: StateFlow<ActiveSessionInfo?> = _activeSession.asStateFlow()
 
     /**
      * Requests a non-game workout. Returning to the existing workout preserves its recording
-     * and pause state. A different workout needs an explicit decision before it may start.
+     * and pause state. A different workout (including starting an FTP test while a regular Just
+     * Ride is active) returns [RideEntryResult.Conflict] so the rider decides explicitly.
+     *
+     * When [goal] is supplied, it is applied atomically only if a new ride actually starts —
+     * never leaking a stale goal when a conflict or rejection occurs.
      */
     fun requestRide(
         profileId: Long,
@@ -177,15 +209,29 @@ class RideSessionManager(
         classInfo: ClassInfo? = null,
         entry: RideEntry,
         route: Boolean,
-    ): RideEntryResult {
-        if (start(profileId, videoId, classInfo = classInfo, entry = entry, route = route)) {
-            return RideEntryResult.Started(checkNotNull(activeSession.value))
+        goal: RideGoal? = null,
+    ): RideEntryResult = synchronized(sessionLock) {
+        if (_state.value == RideSessionState.Idle) {
+            val previousGoal = _goal.value
+            if (goal != null) _goal.value = goal
+            if (start(profileId, videoId, classInfo = classInfo, entry = entry, route = route)) {
+                return@synchronized RideEntryResult.Started(checkNotNull(activeSession.value))
+            }
+            if (goal != null) _goal.value = previousGoal
+            return@synchronized RideEntryResult.Rejected
         }
-        return when (val current = state.value) {
+        return@synchronized when (val current = _state.value) {
             is RideSessionState.Finished -> RideEntryResult.Finished(current.ride.id)
             RideSessionState.Active, RideSessionState.Paused -> {
-                val session = activeSession.value ?: return RideEntryResult.Rejected
-                if (session.profileId == profileId && session.videoId == videoId && !session.isGameRide) {
+                val session = activeSession.value ?: return@synchronized RideEntryResult.Rejected
+                val requestingFtpTest = goal is RideGoal.FtpTest
+                val activeIsFtpTest = _goal.value is RideGoal.FtpTest
+                if (
+                    session.profileId == profileId &&
+                    session.videoId == videoId &&
+                    !session.isGameRide &&
+                    (!requestingFtpTest || activeIsFtpTest)
+                ) {
                     RideEntryResult.Existing(session)
                 } else {
                     RideEntryResult.Conflict(session)
@@ -194,6 +240,19 @@ class RideSessionManager(
             RideSessionState.Idle -> RideEntryResult.Rejected
         }
     }
+
+    /** Atomically requests a guided 20-minute FTP test ride for [profileId]. */
+    fun requestFtpTest(
+        profileId: Long,
+        test: FtpTestWorkout,
+        entry: RideEntry,
+        route: Boolean,
+    ): RideEntryResult = requestRide(
+        profileId = profileId,
+        entry = entry,
+        route = route,
+        goal = RideGoal.FtpTest(test),
+    )
 
     private var profileId: Long = 0
     private var videoId: String? = null
@@ -226,6 +285,20 @@ class RideSessionManager(
     private var lastClassPositionSec: Double? = null
     private var classPositionAgeSec = 0
 
+    // Scored-block tracking for an active FtpTestWorkout (guarded by sessionLock).
+    private val guidedSegmentBounds = mutableMapOf<Int, IntRange>()
+    private var scoredStartSampleSec: Int? = null
+    private var scoredEndSampleSec: Int? = null
+    private var scoredSamplesCount: Int = 0
+    private var scoredConnectedSec: Int = 0
+    private var scoredPowerSum: Long = 0L
+    private var cumulativeScoredManualPauseMs: Long = 0L
+    private var scoredManualPauseStartedMs: Long? = null
+    private var tooHotStreakSec: Int = 0
+    private var tooHotClearStreakSec: Int = 0
+    private var tooHotActive: Boolean = false
+    private var tooHotNudgeFired: Boolean = false
+
     /**
      * Starts a new ride for [profileId]. No-op if not currently [RideSessionState.Idle].
      * [videoId] is the class the ride plays in the in-app player (v2), recorded on the
@@ -251,8 +324,8 @@ class RideSessionManager(
         this.videoId = videoId
         this.classInfo = classInfo
         this.gamePlan = gamePlan
-        // A game sets its own efforts: an interval workout left over from Home must not beep over it.
-        if (gamePlan != null && _goal.value is RideGoal.Intervals) _goal.value = RideGoal.None
+        // A game sets its own efforts: a guided workout left over from Home must not beep over it.
+        if (gamePlan != null && _goal.value.guidedWorkout != null) _goal.value = RideGoal.None
         rideStartEpochMs = epochMillisProvider()
         val candidateRideId = (rideStartEpochMs / 1000L).toInt().takeIf { it != 0 } ?: 1
         currentLifecycleRideId = if (candidateRideId == currentLifecycleRideId) {
@@ -271,10 +344,12 @@ class RideSessionManager(
         lastClassPositionSec = null
         _elapsedSec.value = 0
         _intervalOffsetSec.value = 0
+        resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
         recordCelebrated = false
+        cancelGoalCompletionLocked()
         resetFreewheelTracking()
         classPlayback.clear()
 
@@ -282,6 +357,9 @@ class RideSessionManager(
         _state.value = RideSessionState.Active
         _isRideActive.value = true
         setKeepAwake(true)
+        (_goal.value as? RideGoal.FtpTest)?.workout?.let { test ->
+            updateFtpTestLive(test, connected = false, latestWatts = 0, sampleTick = false)
+        }
         startTicker()
         rideType = when {
             videoId != null -> RideType.CLASS
@@ -345,15 +423,153 @@ class RideSessionManager(
         _goal.value = goal
     }
 
-    /** Moves the interval workout to its next segment, or back one. No-op without a workout or a ride under way. */
+    /** Clears FTP test and guided-segment tracking for a fresh ride or after discard/reset. */
+    private fun resetFtpTestTracking() {
+        guidedSegmentBounds.clear()
+        scoredStartSampleSec = null
+        scoredEndSampleSec = null
+        scoredSamplesCount = 0
+        scoredConnectedSec = 0
+        scoredPowerSum = 0L
+        cumulativeScoredManualPauseMs = 0L
+        scoredManualPauseStartedMs = null
+        tooHotStreakSec = 0
+        tooHotClearStreakSec = 0
+        tooHotActive = false
+        tooHotNudgeFired = false
+        _ftpTestLive.value = null
+    }
+
+    /** True when the current ride position sits inside a scored FTP test segment. */
+    private fun isInScoredSegment(): Boolean {
+        val workout = (_goal.value as? RideGoal.FtpTest)?.workout ?: return false
+        val pos = _elapsedSec.value + _intervalOffsetSec.value
+        return workout.cueAt(pos)?.segment?.scored == true
+    }
+
+    private fun closeOpenScoredManualPause() {
+        val started = scoredManualPauseStartedMs ?: return
+        cumulativeScoredManualPauseMs += (elapsedRealtimeProvider() - started).coerceAtLeast(0L)
+        scoredManualPauseStartedMs = null
+    }
+
+    /**
+     * Updates live FTP test pacing state and returns `true` when freewheel auto-pause should be
+     * suppressed (inside the scored block or within the final 3 seconds before it begins).
+     */
+    private fun updateFtpTestLive(
+        test: FtpTestWorkout,
+        connected: Boolean,
+        latestWatts: Int,
+        sampleTick: Boolean,
+    ): Boolean {
+        if (sampleTick) {
+            val sampleTSec = _elapsedSec.value - 1
+            val sampleCue = test.cueAt(sampleTSec + _intervalOffsetSec.value)
+            if (sampleCue?.segment?.scored == true) {
+                if (scoredStartSampleSec == null) scoredStartSampleSec = sampleTSec
+                scoredSamplesCount++
+                if (connected) scoredConnectedSec++
+                scoredPowerSum += latestWatts
+                scoredEndSampleSec = sampleTSec + 1
+
+                val targetWatts = test.targetScoredAvgWatts
+                if (targetWatts != null && scoredSamplesCount <= FtpTestWorkout.TOO_HOT_WINDOW_SEC) {
+                    if (!connected) {
+                        // Freeze streaks during brief sensor dropouts instead of clearing an active warning.
+                    } else if (!tooHotActive) {
+                        if (latestWatts > targetWatts * FtpTestWorkout.TOO_HOT_RATIO) {
+                            tooHotStreakSec++
+                            if (tooHotStreakSec >= FtpTestWorkout.TOO_HOT_TRIGGER_SEC) {
+                                tooHotActive = true
+                                tooHotClearStreakSec = 0
+                                if (!tooHotNudgeFired) {
+                                    tooHotNudgeFired = true
+                                    _guidedCueEvents.tryEmit(IntervalBeep.TooHotNudge)
+                                }
+                            }
+                        } else {
+                            tooHotStreakSec = 0
+                        }
+                    } else {
+                        if (latestWatts < targetWatts * FtpTestWorkout.TOO_HOT_CLEAR_RATIO) {
+                            tooHotClearStreakSec++
+                            if (tooHotClearStreakSec >= FtpTestWorkout.TOO_HOT_CLEAR_SEC) {
+                                tooHotActive = false
+                                tooHotStreakSec = 0
+                                tooHotClearStreakSec = 0
+                            }
+                        } else {
+                            tooHotClearStreakSec = 0
+                        }
+                    }
+                } else {
+                    tooHotActive = false
+                    tooHotStreakSec = 0
+                    tooHotClearStreakSec = 0
+                }
+            }
+        }
+
+        val nowPos = _elapsedSec.value + _intervalOffsetSec.value
+        val nowCue = test.cueAt(nowPos)
+        val inScoredNow = nowCue?.segment?.scored == true
+        val scoredAvg = if (scoredSamplesCount > 0) (scoredPowerSum.toDouble() / scoredSamplesCount).roundToInt() else 0
+        // Only average samples belonging to the scored block so warm-up/settle watts never bleed in.
+        val live3sCount = if (inScoredNow) scoredSamplesCount.coerceAtMost(3) else sampleBuffer.size.coerceAtMost(3)
+        val recent = if (live3sCount > 0) sampleBuffer.takeLast(live3sCount) else emptyList()
+        val live3s = if (recent.isEmpty()) 0 else (recent.sumOf { it.power }.toDouble() / recent.size).roundToInt()
+        val projected = if (scoredSamplesCount >= FtpTestWorkout.PROJECTED_FTP_UNLOCK_SEC && scoredAvg > 0) {
+            FtpTestScorer.derivedFtp(scoredAvg)
+        } else {
+            null
+        }
+        val scoredDuration = test.scoredSegment?.durationSec ?: test.scoredSec
+        val elapsedInScored = if (inScoredNow) {
+            (nowPos - checkNotNull(nowCue).segment.startSec).coerceIn(0, scoredDuration)
+        } else {
+            scoredSamplesCount.coerceIn(0, scoredDuration)
+        }
+
+        _ftpTestLive.value = FtpTestLiveState(
+            inScoredBlock = inScoredNow,
+            scoredElapsedSec = elapsedInScored,
+            scoredDurationSec = scoredDuration,
+            scoredAvgWatts = scoredAvg,
+            live3sWatts = live3s,
+            targetWatts = test.targetScoredAvgWatts,
+            currentProfileFtp = test.targetFtpWatts,
+            projectedFtpWatts = projected,
+            pacingPrompt = FtpTestWorkout.pacingPrompt(elapsedInScored, scoredDuration),
+            manualPauseExceeded = cumulativeScoredManualPauseMs > FtpTestWorkout.MAX_MANUAL_PAUSE_MS,
+            tooHotWarningActive = tooHotActive,
+            phase = FtpTestWorkout.phaseAt(elapsedInScored, scoredDuration),
+        )
+        val enteringScoredSoon = nowCue?.next?.scored == true && nowCue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
+        return inScoredNow || enteringScoredSoon
+    }
+
+    /** Moves the guided workout to its next segment, or back one. No-op without a workout, during a non-skippable block, or while idle. */
     fun skipInterval(forward: Boolean) = synchronized(sessionLock) {
-        val workout = (_goal.value as? RideGoal.Intervals)?.workout ?: return
+        val workout = _goal.value.guidedWorkout ?: return
         val current = _state.value
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
         val elapsed = _elapsedSec.value
         val position = elapsed + _intervalOffsetSec.value
         val target = if (forward) workout.skipForward(position) else workout.skipBack(position)
+        if (target == position) return
         _intervalOffsetSec.value = target - elapsed
+        if (!isGameRide) {
+            workout.beepAt(target)?.let { _guidedCueEvents.tryEmit(it) }
+        }
+        if (workout is FtpTestWorkout) {
+            updateFtpTestLive(workout, connected = false, latestWatts = 0, sampleTick = false)
+        }
+        if (isGoalReachedLocked()) {
+            triggerGoalPromptLocked(delayPromptMs = 0L)
+        } else if (_goalCompletion.value != GoalCompletion.Running) {
+            cancelGoalCompletionLocked()
+        }
     }
 
     /**
@@ -379,6 +595,9 @@ class RideSessionManager(
         _autoPaused.value = false
         _state.value = RideSessionState.Paused
         _isRideActive.value = false
+        if (isInScoredSegment() && scoredManualPauseStartedMs == null) {
+            scoredManualPauseStartedMs = elapsedRealtimeProvider()
+        }
         startPauseGrace()
         emitLifecycle(RideLifecycleSignal.PAUSED)
     }
@@ -396,13 +615,103 @@ class RideSessionManager(
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
         _autoPaused.value = false
+        closeOpenScoredManualPause()
         resetFreewheelTracking()
         _state.value = RideSessionState.Active
         _isRideActive.value = true
         setKeepAwake(true)
         startTicker()
+        (_goal.value as? RideGoal.FtpTest)?.workout?.let { test ->
+            updateFtpTestLive(test, connected = false, latestWatts = 0, sampleTick = false)
+        }
         if (!wasAutoPaused) {
             emitLifecycle(RideLifecycleSignal.ACTIVE)
+        }
+    }
+
+    /** Dismisses the goal-complete prompt so the rider can keep spinning until they tap End.
+     *  If freewheel auto-pause had already engaged while prompting, resumes active riding cleanly. */
+    fun keepRidingAfterGoal() = synchronized(sessionLock) {
+        if (_goalCompletion.value != GoalCompletion.Prompting) return
+        goalCompletionJob?.cancel()
+        goalCompletionJob = null
+        _goalAutoSaveRemainingSec.value = null
+        _goalCompletion.value = GoalCompletion.KeptRiding
+        if (_state.value == RideSessionState.Paused && _autoPaused.value) {
+            resume()
+        }
+    }
+
+    private fun cancelGoalCompletionLocked(exceptJob: Job? = null) {
+        if (goalCompletionJob != null && goalCompletionJob != exceptJob) {
+            goalCompletionJob?.cancel()
+        }
+        goalCompletionJob = null
+        _goalAutoSaveRemainingSec.value = null
+        _goalCompletion.value = GoalCompletion.Running
+    }
+
+    private fun isGoalReachedLocked(): Boolean {
+        if (videoId != null || gamePlan != null) return false
+        return when (val g = _goal.value) {
+            RideGoal.None -> false
+            is RideGoal.Duration -> g.targetSec > 0 && _elapsedSec.value >= g.targetSec
+            is RideGoal.Output -> g.targetKj > 0.0 && _liveAggregates.value.outputKj >= g.targetKj
+            is RideGoal.Intervals -> g.workout.totalSec > 0 && (_elapsedSec.value + _intervalOffsetSec.value) >= g.workout.totalSec
+            is RideGoal.FtpTest -> g.workout.totalSec > 0 && (_elapsedSec.value + _intervalOffsetSec.value) >= g.workout.totalSec
+        }
+    }
+
+    private fun triggerGoalPromptLocked(delayPromptMs: Long = 0L) {
+        if (_goalCompletion.value != GoalCompletion.Running) return
+        if (goalCompletionJob?.isActive == true) return
+        if (delayPromptMs <= 0L) {
+            _goalCompletion.value = GoalCompletion.Prompting
+        }
+        goalCompletionJob = scope.launch {
+            if (delayPromptMs > 0L) {
+                delay(delayPromptMs)
+                val ready = synchronized(sessionLock) {
+                    val activeOrPaused = _state.value == RideSessionState.Active || _state.value == RideSessionState.Paused
+                    if (activeOrPaused && _goalCompletion.value == GoalCompletion.Running && isGoalReachedLocked()) {
+                        _goalCompletion.value = GoalCompletion.Prompting
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!ready) return@launch
+            }
+            var idleSec = 0
+            while (idleSec < GOAL_IDLE_SAVE_SEC) {
+                delay(TICK_INTERVAL_MS)
+                val stillPrompting = synchronized(sessionLock) {
+                    _goalCompletion.value == GoalCompletion.Prompting &&
+                        (_state.value == RideSessionState.Active || _state.value == RideSessionState.Paused)
+                }
+                if (!stillPrompting) return@launch
+                val connected = bikeDataSource.connectionState.value == ConnectionState.Connected
+                val pedaling = connected && bikeDataSource.metrics.value.cadenceRpm > 0
+                val pausedByRider = synchronized(sessionLock) {
+                    _state.value == RideSessionState.Paused && !_autoPaused.value
+                }
+                // Never count disconnected sensor seconds toward auto-save while BikeConnectionLostStage hides the prompt.
+                idleSec = if (!connected || pedaling || pausedByRider) 0 else idleSec + 1
+                _goalAutoSaveRemainingSec.value = if (idleSec > 0) (GOAL_IDLE_SAVE_SEC - idleSec).coerceAtLeast(0) else null
+            }
+            val callerJob = currentCoroutineContext()[Job]
+            val shouldStop = synchronized(sessionLock) {
+                if (_goalCompletion.value == GoalCompletion.Prompting &&
+                    (_state.value == RideSessionState.Active || _state.value == RideSessionState.Paused)
+                ) {
+                    if (goalCompletionJob == callerJob) goalCompletionJob = null
+                    _goalAutoSaveRemainingSec.value = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldStop) stop()
         }
     }
 
@@ -412,6 +721,7 @@ class RideSessionManager(
      * owned by [scope]; the first caller's [classFinished] is the one reported. Returns the persisted [Ride], or `null` if no ride is running or saving.
      */
     suspend fun stop(classFinished: Boolean = false): Ride? {
+        val callerJob = currentCoroutineContext()[Job]
         val save = synchronized(sessionLock) {
             saveInFlight?.takeUnless { it.isCompleted }?.let { return@synchronized it }
             val current = _state.value
@@ -424,6 +734,7 @@ class RideSessionManager(
             tickerJob = null
             resumeWatcherJob?.cancel()
             resumeWatcherJob = null
+            cancelGoalCompletionLocked(exceptJob = callerJob)
             _autoPaused.value = false
             _isRideActive.value = false
             setKeepAwake(false)
@@ -434,8 +745,26 @@ class RideSessionManager(
     }
 
     private suspend fun saveRide(classFinished: Boolean): Ride {
-        val (savedSamples, savedDistanceMiles) = synchronized(sessionLock) {
-            sampleBuffer.toList() to _distanceMiles.value
+        var savedDistanceMiles = 0.0
+        val (savedSamples, ftpOutcome, workoutJson) = synchronized(sessionLock) {
+            closeOpenScoredManualPause()
+            savedDistanceMiles = _distanceMiles.value
+            val samplesCopy = sampleBuffer.toList()
+            val guided = _goal.value.guidedWorkout
+            val outcome = (guided as? FtpTestWorkout)?.let { test ->
+                FtpTestScorer.score(
+                    samples = samplesCopy,
+                    scoredStartSampleSec = scoredStartSampleSec,
+                    scoredEndSampleSec = scoredEndSampleSec,
+                    expectedDurationSec = test.scoredSec,
+                    connectedScoredSec = scoredConnectedSec,
+                    cumulativeManualPauseMs = cumulativeScoredManualPauseMs,
+                )
+            }
+            val recordedJson = guided?.takeIf { !isGameRide }?.let { workout ->
+                RecordedWorkout.capture(workout, samplesCopy, guidedSegmentBounds.toMap()).encode()
+            }
+            Triple(samplesCopy, outcome, recordedJson)
         }
         val aggregates = _liveAggregates.value
         val outputKj = aggregates.outputKj
@@ -478,6 +807,9 @@ class RideSessionManager(
             goalSec = (goal.value as? RideGoal.Duration)?.targetSec,
             goalKj = (goal.value as? RideGoal.Output)?.targetKj,
             distanceMiles = savedDistanceMiles,
+            ftpTestScoredAvgWatts = ftpOutcome?.scoredAvgWatts,
+            ftpTestStatus = ftpOutcome?.status,
+            workoutJson = workoutJson,
         )
 
         val rideId = rideRepository.saveRide(ride, savedSamples)
@@ -517,12 +849,14 @@ class RideSessionManager(
         tickerJob = null
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
+        cancelGoalCompletionLocked()
         _autoPaused.value = false
         _isRideActive.value = false
         setKeepAwake(false)
         resetFreewheelTracking()
         _elapsedSec.value = 0
         _intervalOffsetSec.value = 0
+        resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         _recentSamples.value = emptyList()
@@ -586,10 +920,12 @@ class RideSessionManager(
         saveInFlight = null
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
+        cancelGoalCompletionLocked()
         _autoPaused.value = false
         resetFreewheelTracking()
         _elapsedSec.value = 0
         _intervalOffsetSec.value = 0
+        resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         _recentSamples.value = emptyList()
@@ -649,10 +985,34 @@ class RideSessionManager(
                         classOutputKj = classEffort.joules / 1000.0,
                     )
 
+                    val guidedWorkout = _goal.value.guidedWorkout
+                    if (guidedWorkout != null && !isGameRide) {
+                        val sampleTSec = newElapsed - 1
+                        guidedWorkout.cueAt(sampleTSec + _intervalOffsetSec.value)?.let { segCue ->
+                            val existing = guidedSegmentBounds[segCue.index]
+                            guidedSegmentBounds[segCue.index] = if (existing == null) {
+                                sampleTSec..sampleTSec
+                            } else {
+                                minOf(existing.first, sampleTSec)..maxOf(existing.last, sampleTSec)
+                            }
+                        }
+                        guidedWorkout.beepAt(newElapsed + _intervalOffsetSec.value)?.let { _guidedCueEvents.tryEmit(it) }
+                    }
+                    val ftpTest = guidedWorkout as? FtpTestWorkout
+                    val suppressAutoPause = if (ftpTest != null) {
+                        updateFtpTestLive(ftpTest, connected = connected, latestWatts = metrics.powerWatts, sampleTick = true)
+                    } else {
+                        false
+                    }
+                    if (_goalCompletion.value == GoalCompletion.Running && isGoalReachedLocked()) {
+                        triggerGoalPromptLocked(delayPromptMs = if (guidedWorkout != null) GUIDED_DONE_SETTLE_MS else 0L)
+                    }
+
                     // Freewheel detection (PRD #20/T20): once the rider has actually pedaled this
                     // stretch, a run of zero-cadence seconds past the threshold auto-pauses.
-                    if (!autoPauseAllowed) {
-                        // Setting up a game: sitting still is expected, and doesn't count later.
+                    // Suppressed inside a scored FTP test block (and its 3s lead-in) so coasting counts honestly.
+                    if (!autoPauseAllowed || suppressAutoPause) {
+                        // Setting up a game or inside the scored FTP test block: never auto-pause.
                     } else if (metrics.cadenceRpm > 0) {
                         hasPedaledThisStretch = true
                         zeroCadenceStreak = 0
@@ -811,6 +1171,10 @@ class RideSessionManager(
     companion object {
         private const val TAG = "RideSessionManager"
         private const val TICK_INTERVAL_MS = 1000L
+        /** Idle seconds with zero cadence while prompting after a goal finishes before auto-saving. */
+        const val GOAL_IDLE_SAVE_SEC = 60
+        /** Let the final "DONE!" zoom-fade finish before swapping in the Workout complete prompt. */
+        const val GUIDED_DONE_SETTLE_MS = 1_200L
         /** How long a pause keeps the screen and sensors on ([keepAwake]). */
         const val PAUSE_AWAKE_GRACE_MS = 2 * 60_000L
         /** Rolling window length (seconds at 1 Hz) exposed via [recentSamples] for live charts. */

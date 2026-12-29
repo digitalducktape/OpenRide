@@ -60,5 +60,39 @@ enum class PowerZone(val number: Int, val label: String, val maxFraction: Double
         fun isPeggedInZ7(powerWatts: Int?, ftpWatts: Int?): Boolean =
             powerWatts != null && ftpWatts != null && ftpWatts > 0 &&
                 powerWatts.toDouble() >= ftpWatts.toDouble() * Z7_GAUGE_CEILING_FRACTION
+
+        /**
+         * Non-overlapping whole-watt ranges for Z1..Z7 matching [forPower]'s exact `< maxFraction`
+         * boundaries, for display on the FTP & zones screen. Empty when [ftpWatts] < 10 (below
+         * which Coggan's 15%-wide zones collapse to < 1 W).
+         */
+        fun rangesFor(ftpWatts: Int): List<PowerZoneRange> {
+            if (ftpWatts < 10) return emptyList()
+            var nextMin = 0
+            return entries.map { zone ->
+                val maxW = zone.maxFraction?.let { frac ->
+                    var upper = (ftpWatts * frac).toInt()
+                    while (upper >= nextMin && upper.toDouble() / ftpWatts >= frac) upper--
+                    while ((upper + 1).toDouble() / ftpWatts < frac) upper++
+                    upper.coerceAtLeast(nextMin)
+                }
+                val range = PowerZoneRange(zone = zone, minWatts = nextMin, maxWatts = maxW)
+                if (maxW != null) nextMin = maxW + 1
+                range
+            }
+        }
+    }
+}
+
+/** Whole-watt range for one Coggan [PowerZone]. [maxWatts] is null for open-ended Z7. */
+data class PowerZoneRange(
+    val zone: PowerZone,
+    val minWatts: Int,
+    val maxWatts: Int?,
+) {
+    fun formatRange(): String = when {
+        zone == PowerZone.ACTIVE_RECOVERY && maxWatts != null -> "≤$maxWatts"
+        maxWatts != null -> "$minWatts–$maxWatts"
+        else -> "$minWatts+"
     }
 }

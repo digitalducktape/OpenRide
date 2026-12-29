@@ -189,9 +189,9 @@ object FloatingMetricsLabels {
         else -> null
     }
 
-    /** An interval workout's countdown and part ("3:07" to "Hard 2 of 4"), or null without a workout or once it's done. */
+    /** A guided workout's countdown and part ("3:07" to "Hard 2 of 4"), or null without a workout or once it's done. */
     fun interval(ride: InRideUiState): Pair<String, String>? {
-        val workout = ride.intervalWorkout ?: return null
+        val workout = ride.guidedWorkout ?: return null
         val cue = ride.intervalCue ?: return null
         return IntervalLabels.countdown(cue.remainingSec) to IntervalLabels.name(cue.segment, workout)
     }

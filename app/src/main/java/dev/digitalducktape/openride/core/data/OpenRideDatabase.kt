@@ -2,21 +2,24 @@ package dev.digitalducktape.openride.core.data
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 import dev.digitalducktape.openride.core.content.ContentSource
 import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
-    entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class],
-    version = 15,
+    entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class, FtpHistoryEntry::class],
+    version = 16,
     exportSchema = true,
 )
+@TypeConverters(FtpTypeConverters::class)
 abstract class OpenRideDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun rideDao(): RideDao
     abstract fun contentSourceDao(): ContentSourceDao
     abstract fun gameResultDao(): GameResultDao
+    abstract fun ftpHistoryDao(): FtpHistoryDao
 
     companion object {
         const val DATABASE_NAME = "openride.db"
@@ -258,4 +261,36 @@ private fun migration14To15SpeedMph(powerWatts: Double): Double {
     } else {
         -1.635 + 2.325 * s - 0.064 * s * s + 0.001 * s * s * s
     }.coerceAtLeast(0.0)
+}
+
+/**
+ * Adds guided FTP test results and recorded workout snapshots on [Ride] plus the append-only
+ * `ftp_history` table so riders can track FTP changes over time. Seeds one `BASELINE` row for each
+ * existing profile that already has a positive FTP set.
+ */
+val MIGRATION_15_16 = object : androidx.room.migration.Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN ftpTestScoredAvgWatts INTEGER")
+        db.execSQL("ALTER TABLE rides ADD COLUMN ftpTestStatus TEXT")
+        db.execSQL("ALTER TABLE rides ADD COLUMN workoutJson TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `ftp_history` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`profileId` INTEGER NOT NULL, " +
+                "`recordedAtMs` INTEGER NOT NULL, " +
+                "`ftpWatts` INTEGER NOT NULL, " +
+                "`source` TEXT NOT NULL, " +
+                "`rideId` INTEGER, " +
+                "`scoredAvgWatts` INTEGER, " +
+                "FOREIGN KEY(`profileId`) REFERENCES `profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`rideId`) REFERENCES `rides`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_ftp_history_profileId` ON `ftp_history` (`profileId`)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_ftp_history_rideId` ON `ftp_history` (`rideId`)")
+        db.execSQL(
+            "INSERT INTO `ftp_history` (`profileId`, `recordedAtMs`, `ftpWatts`, `source`, `rideId`, `scoredAvgWatts`) " +
+                "SELECT `id`, CAST(strftime('%s', 'now') AS INTEGER) * 1000, `ftp`, 'BASELINE', NULL, NULL " +
+                "FROM `profiles` WHERE `ftp` IS NOT NULL AND `ftp` > 0",
+        )
+    }
 }

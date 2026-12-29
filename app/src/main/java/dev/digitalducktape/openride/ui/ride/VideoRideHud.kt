@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,9 +44,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -154,6 +168,7 @@ object VideoHudLabels {
         is RideGoal.Duration -> "GOAL ${TimeFormat.elapsed(goal.targetSec)}"
         is RideGoal.Output -> "GOAL %.0f KJ".format(goal.targetKj)
         is RideGoal.Intervals -> "INTERVALS"
+        is RideGoal.FtpTest -> "FTP TEST"
         RideGoal.None -> null
     }
 
@@ -295,7 +310,7 @@ fun VideoElapsedPanel(
     onToggleCollapsed: (() -> Unit)? = null,
 ) {
     val longElapsed = VideoHudLabels.isLongElapsed(uiState.elapsedSec)
-    // An interval workout shows its current part here instead: "HARD 3:07".
+    // A guided workout shows its current part here instead: "HARD 3:07".
     val goal = IntervalLabels.strip(uiState) ?: VideoHudLabels.goalLabel(uiState.goal)
     val manuallyPaused = uiState.isPaused && !uiState.autoPaused
 
@@ -652,10 +667,14 @@ fun VideoRideControls(
     }
 }
 
+private const val HOLD_TRIGGER_MS = 1_200
+
 /**
  * Shared top-right Pause/Resume + End stack for [InRideScreen] (Just Ride), matching
  * [VideoRideControls]'s 104 dp right-edge muscle memory (Pause on top, subtle outlined End
- * 16 dp below) without pulling in video-only Mute / Hide HUD / Music controls or a black rail.
+ * 16 dp below). When [requireHoldToTrigger] is true (inside a scored 20-min FTP test block),
+ * Pause and End require a 1.2 s continuous press with a live fill bar so a towel wipe cannot
+ * accidentally pause or interrupt the test.
  */
 @Composable
 internal fun RidePauseEndControls(
@@ -663,46 +682,68 @@ internal fun RidePauseEndControls(
     onPauseResume: () -> Unit,
     onEndRide: () -> Unit,
     modifier: Modifier = Modifier,
+    requireHoldToTrigger: Boolean = false,
 ) {
     val containerColor = if (isPaused) OrColors.Accent else OrColors.SurfaceRaised
     val contentColor = if (isPaused) OrColors.OnAccent else OrColors.OnBackground
+    val holdPause = requireHoldToTrigger && !isPaused
     Column(
         modifier = modifier.width(IntrinsicSize.Max),
         verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
         horizontalAlignment = Alignment.End,
     ) {
-        Surface(
-            onClick = onPauseResume,
+        HoldableControlButton(
+            requireHold = holdPause,
+            onTrigger = onPauseResume,
             shape = OrShapes.Small,
             color = containerColor,
+            fillColor = OrColors.Warning,
             border = if (isPaused) null else BorderStroke(1.dp, OrColors.Outline),
+            contentDescriptionText = if (holdPause) "Hold to pause" else if (isPaused) "Resume" else "Pause",
             modifier = Modifier
                 .widthIn(min = RightControlWidth)
                 .fillMaxWidth()
                 .height(OrSize.Button),
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(horizontal = OrSpacing.sm + OrSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs + 2.dp, Alignment.CenterHorizontally),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = if (isPaused) OrIcons.Play else OrIcons.Pause,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = if (isPaused) "Resume" else "Pause",
-                    style = VideoFlankValueStyle,
-                    color = contentColor,
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs + 2.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) OrIcons.Play else OrIcons.Pause,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = if (isPaused) "Resume" else "Pause",
+                        style = VideoFlankValueStyle,
+                        color = contentColor,
+                        maxLines = 1,
+                    )
+                }
+                if (holdPause) {
+                    Text(
+                        text = "HOLD",
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = OrColors.OnBackground.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
         RideEndButton(
             onClick = onEndRide,
+            requireHold = requireHoldToTrigger,
             modifier = Modifier
                 .widthIn(min = RightControlWidth)
                 .fillMaxWidth(),
@@ -719,19 +760,24 @@ internal fun RidePauseEndControls(
 internal fun RideEndButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    requireHold: Boolean = false,
 ) {
-    Surface(
-        onClick = onClick,
+    HoldableControlButton(
+        requireHold = requireHold,
+        onTrigger = onClick,
         shape = OrShapes.Small,
         color = Color.Transparent,
+        fillColor = Color(0xFFFF4D6A),
         border = BorderStroke(1.dp, OrColors.Outline),
+        contentDescriptionText = if (requireHold) "Hold to end" else "End",
         modifier = modifier
             .widthIn(min = RightControlWidth)
             .height(OrSize.Button),
     ) {
-        Box(
+        Column(
             modifier = Modifier.padding(horizontal = OrSpacing.sm),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 text = "End",
@@ -739,7 +785,96 @@ internal fun RideEndButton(
                 color = OrColors.OnBackground,
                 maxLines = 1,
             )
+            if (requireHold) {
+                Text(
+                    text = "HOLD",
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = OrColors.OnBackground.copy(alpha = 0.78f),
+                    maxLines = 1,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun HoldableControlButton(
+    requireHold: Boolean,
+    onTrigger: () -> Unit,
+    shape: Shape,
+    color: Color,
+    fillColor: Color,
+    border: BorderStroke?,
+    contentDescriptionText: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (!requireHold) {
+        Surface(
+            onClick = onTrigger,
+            shape = shape,
+            color = color,
+            border = border,
+            modifier = modifier,
+        ) {
+            Box(contentAlignment = Alignment.Center) { content() }
+        }
+        return
+    }
+
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    val latestOnTrigger by rememberUpdatedState(onTrigger)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(shape)
+            .background(color)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .drawBehind {
+                val p = progress.value
+                if (p > 0f) {
+                    val fillW = size.width * p
+                    drawRect(color = fillColor.copy(alpha = 0.28f), size = Size(fillW, size.height))
+                    drawRect(
+                        color = fillColor,
+                        topLeft = Offset(0f, size.height - 3.dp.toPx()),
+                        size = Size(fillW, 3.dp.toPx()),
+                    )
+                }
+            }
+            .semantics(mergeDescendants = true) {
+                contentDescription = contentDescriptionText
+                onClick(label = contentDescriptionText) {
+                    latestOnTrigger()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val holdJob = scope.launch {
+                        progress.snapTo(0f)
+                        progress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = HOLD_TRIGGER_MS, easing = LinearEasing),
+                        )
+                        latestOnTrigger()
+                        progress.snapTo(0f)
+                    }
+                    waitForUpOrCancellation()
+                    if (holdJob.isActive) {
+                        holdJob.cancel()
+                        scope.launch { progress.snapTo(0f) }
+                    }
+                }
+            },
+    ) {
+        content()
     }
 }
 

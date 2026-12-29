@@ -6,11 +6,12 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
-import dev.digitalducktape.openride.core.ride.RideEntryResult
-import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.GuidedAudioPrefs
 import dev.digitalducktape.openride.core.ride.InMemoryIntervalSettings
 import dev.digitalducktape.openride.core.ride.IntervalSettings
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
+import dev.digitalducktape.openride.core.ride.RideEntryResult
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.RideEntry
@@ -78,6 +79,20 @@ class HomeViewModel(
 
     fun setGoal(goal: RideGoal) = rideSessionManager.setGoal(goal)
 
+    /** The interval workout to open the setup dialog with: the last one used. */
+    val lastIntervals: IntervalWorkout get() = intervalSettings.workout
+
+    /** Guided-workout audio cue preference (sound / muted). */
+    val audioPrefs: StateFlow<GuidedAudioPrefs> get() = intervalSettings.audioPrefs
+
+    fun setAudioMuted(muted: Boolean) = intervalSettings.setMuted(muted)
+
+    /** Makes [workout] the next ride's goal and remembers it. */
+    fun useIntervals(workout: IntervalWorkout) {
+        intervalSettings.workout = workout
+        setGoal(RideGoal.Intervals(workout))
+    }
+
     /** Requests Just Ride for the selected rider, or reports the current session. */
     fun startQuickRide(entry: RideEntry = RideEntry.HOME_QUICK_START): RideEntryResult {
         val profileId = activeProfileHolder.activeProfileId.value ?: return RideEntryResult.Rejected
@@ -101,14 +116,5 @@ class HomeViewModel(
                 } else startQuickRide()
             else -> startQuickRide()
         }
-    }
-
-    /** The interval workout to open the setup dialog with: the last one used. */
-    val lastIntervals: IntervalWorkout get() = intervalSettings.workout
-
-    /** Makes [workout] the next ride's goal and remembers it. */
-    fun useIntervals(workout: IntervalWorkout) {
-        intervalSettings.workout = workout
-        setGoal(RideGoal.Intervals(workout))
     }
 }

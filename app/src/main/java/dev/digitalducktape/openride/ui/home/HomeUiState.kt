@@ -47,18 +47,27 @@ data class HomeUiState(
     /** The greeting's name; "Rider" until a profile is loaded. */
     val riderName: String get() = profile?.name ?: "Rider"
 
-    /** Whether the goal is one the time buttons don't offer, so the last button carries it. */
-    val hasOtherGoal: Boolean get() = goal != RideGoal.None && goal !is RideGoal.Intervals && GOAL_MINUTES.none { goal == minutesGoal(it) }
+    /** Whether the goal is a guided workout (intervals or FTP test), carried by the Intervals chip. */
+    val hasGuidedGoal: Boolean get() = goal is RideGoal.Intervals || goal is RideGoal.FtpTest
+
+    /** Whether the goal is one the time buttons don't offer, so the Other button carries it. */
+    val hasOtherGoal: Boolean
+        get() = goal != RideGoal.None && !hasGuidedGoal && GOAL_MINUTES.none { goal == minutesGoal(it) }
 
     /** The last goal button: "Other", or the goal it set ("25 min", "300 kJ"). */
     val otherGoalLabel: String get() = when {
         !hasOtherGoal -> "Other"
         goal is RideGoal.Output -> "%.0f kJ".format(goal.targetKj)
-        else -> "${(goal as RideGoal.Duration).targetSec / 60} min"
+        goal is RideGoal.Duration -> "${goal.targetSec / 60} min"
+        else -> "Other"
     }
 
-    /** The intervals button: its name, or the workout it set ("4 × 4 min"). */
-    val intervalsLabel: String get() = (goal as? RideGoal.Intervals)?.let { IntervalLabels.short(it.workout) } ?: "Intervals"
+    /** The intervals button: its name, or the workout it set ("4 × 4 min", "FTP test"). */
+    val intervalsLabel: String get() = when (goal) {
+        is RideGoal.Intervals -> IntervalLabels.short(goal.workout)
+        is RideGoal.FtpTest -> goal.workout.chipLabel
+        else -> "Intervals"
+    }
 
     companion object {
         /** The time goals that are one tap away. */
