@@ -9,6 +9,10 @@ const PLAN := {"kind": "circuit", "segments": [
 ]}
 
 
+func after_test() -> void:
+	Engine.time_scale = 1.0
+
+
 func _summary(results: Array, bests := {}) -> Dictionary:
 	return {"results": results, "totals": {"score": 130, "stars": 1, "elapsed_sec": 51}, "bests": bests}
 
@@ -168,6 +172,7 @@ func test_a_game_without_a_look_gets_the_house_look_and_no_stars_says_so() -> vo
 ## The tallest one-game summary: no stars (the note shows), every stat tile the game declares and
 ## a best with its detail line. Done must stay on screen (it was clipped on the bike).
 func test_every_game_stat_tiles_keep_done_on_screen_with_no_stars_and_a_best() -> void:
+	Engine.time_scale = 4.0  # an entrance to sit through per game
 	var seen := 0
 	for id in GameRegistry.ids():
 		var info := GameRegistry.info(id)
