@@ -26,6 +26,7 @@ enum class Screen(override val wire: String) : Wire {
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
     HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
     CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
+    ADVANCED_SETTINGS("advanced_settings"),
 }
 
 enum class ConsentSource(override val wire: String) : Wire { FIRST_RUN("first_run"), SETTINGS("settings") }
@@ -121,6 +122,25 @@ enum class OverlayView(override val wire: String) : Wire {
 
 /** Where a saved ride was ended: in OpenRide, or from the floating card over another app. */
 enum class EndedFrom(override val wire: String) : Wire { APP("app"), OVERLAY("overlay") }
+
+/** The rider's last answer to "Leave ride screen?" (Back) during a ride, or [NOT_USED]. */
+enum class BackUse(override val wire: String) : Wire {
+    NOT_USED("not_used"), STAYED("stayed"), PAUSED("paused"), END("end"),
+}
+
+/**
+ * What followed a class that played to its end: the rider chose [KEPT_RIDING] or [FINISHED], or
+ * the ride was [AUTO_SAVED] because they were already off the pedals.
+ */
+enum class ClassFinishChoice(override val wire: String) : Wire {
+    KEPT_RIDING("kept_riding"), FINISHED("finished"), AUTO_SAVED("auto_saved"),
+}
+
+/** How a class started: captions hidden (the default), or left to YouTube. */
+enum class CaptionsState(override val wire: String) : Wire { HIDDEN("hidden"), YOUTUBE("youtube") }
+
+/** The answer to music setup's "Show your music in OpenRide": the controls, or just the app. */
+enum class MusicSetupChoice(override val wire: String) : Wire { CONTROLS("controls"), APP_ONLY("app_only") }
 
 enum class CalibrationResult(override val wire: String) : Wire { SUCCESS("success"), CANCELLED("cancelled"), FAILED("failed") }
 

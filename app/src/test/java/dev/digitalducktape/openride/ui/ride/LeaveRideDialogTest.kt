@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.telemetry.BackUse
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -87,6 +88,7 @@ class LeaveRideDialogTest {
         var transient = true
         var pauses = 0
         var minimized = 0
+        val answers = mutableListOf<BackUse>()
         compose.setContent {
             CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
                 OpenRideTheme {
@@ -96,6 +98,7 @@ class LeaveRideDialogTest {
                         onPause = { pauses++ },
                         onMinimize = { minimized++ },
                         onEnd = {},
+                        onAnswer = { answers += it },
                     )
                 }
             }
@@ -107,5 +110,11 @@ class LeaveRideDialogTest {
         compose.onNodeWithText("Pause ride").performClick()
         compose.runOnIdle { assertEquals(1, pauses); assertEquals(1, minimized) }
         compose.onNodeWithText("Leave ride screen?").assertDoesNotExist()
+
+        for (choice in listOf("Stay in ride", "End ride")) {
+            compose.runOnIdle { owner.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText(choice).performClick()
+        }
+        compose.runOnIdle { assertEquals(listOf(BackUse.PAUSED, BackUse.STAYED, BackUse.END), answers) }
     }
 }

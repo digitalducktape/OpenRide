@@ -21,6 +21,10 @@ data class RideSummary(
     val overlay: OverlayUse? = null,
     val overlayView: OverlayView? = null,
     val endedFrom: EndedFrom? = null,
+    /** The rider's answer to Back's question; null for games rides, which have no such screen. */
+    val back: BackUse? = null,
+    /** What followed a class that played to its end; null otherwise. */
+    val classFinish: ClassFinishChoice? = null,
 ) {
     companion object {
         val EMPTY = RideSummary(HrState.NONE, HrDropsBucket.ZERO, SensorState.NEVER, null, false)
@@ -63,6 +67,8 @@ class RideTelemetryTracker(
     @Volatile private var sensorDropped = false
     @Volatile private var ownMusicPlayed = false
     @Volatile private var controlsUsed = false
+    @Volatile private var back = BackUse.NOT_USED
+    @Volatile private var classFinish: ClassFinishChoice? = null
 
     // The floating card (#100). Written from the overlay service on main, read by end() on main.
     private val overlayLock = Any()
@@ -83,6 +89,8 @@ class RideTelemetryTracker(
             sensorDropped = false
             ownMusicPlayed = false
             controlsUsed = false
+            back = BackUse.NOT_USED
+            classFinish = null
             synchronized(overlayLock) {
                 overlayUsed = false
                 endedFromOverlay = false
@@ -105,6 +113,16 @@ class RideTelemetryTracker(
     /** The rider used the mini player's buttons during this ride. */
     fun markMusicControl() {
         controlsUsed = true
+    }
+
+    /** The rider answered Back's "Leave ride screen?"; the last answer is the one sent. */
+    fun markBack(use: BackUse) {
+        back = use
+    }
+
+    /** What followed the class's end; the first answer is the one sent. */
+    fun markClassFinish(choice: ClassFinishChoice) {
+        if (classFinish == null) classFinish = choice
     }
 
     /** The floating card is now on screen in [view], or gone ([view] null). Repeats are harmless. */
@@ -160,6 +178,8 @@ class RideTelemetryTracker(
                 RideType.GAMES -> null
             },
             musicControlsUsed = controlsUsed,
+            back = back.takeIf { type != RideType.GAMES },
+            classFinish = classFinish.takeIf { type == RideType.CLASS },
         ).withOverlay()
     }.getOrDefault(RideSummary.EMPTY)
 

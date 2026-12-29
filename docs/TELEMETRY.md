@@ -31,7 +31,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `app_open` | `tablet`: bike, bike_plus, other. `firmware`: RQ.250113.A, QT.250804.A, other. `profiles`: 1, 2, 3+. `flavor`: real, mock | Which tablets and software versions to support |
-| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
+| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook, advanced_settings | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
 | `telemetry_enabled` | `source`: first_run, settings | Your answer to the prompt, sent when you say yes |
 | `profile_created` | `has_photo`: true, false | Whether the photo step is worth keeping |
 
@@ -40,7 +40,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, classes, creator, games. `route`: true, false | How rides are started |
-| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). The last three are Just Ride and classes only | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, and whether the floating metrics card is used |
+| `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). `back`: not_used, stayed, paused, end. These last four are Just Ride and classes only. `class_finish`: kept_riding, finished, auto_saved (classes only; left out when the ride ended before the class did, or some other way) | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, whether the floating metrics card is used, and whether Back and the end of a class offer the right choices |
 
 ### Floating metrics
 
@@ -51,12 +51,14 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 
 On `ride_end`, `overlay` says what the floating card did during the ride. `off`: it is turned off in Settings → Advanced. `no_permission`: Android's permission isn't granted. `not_shown`: OpenRide stayed in front the whole ride. `shown`: it floated over another app. `used`: you also tapped it. `overlay_view` is the view it was on screen in longest, and `ended_from` says whether you ended the ride in OpenRide or from the card. Nothing on the card's screen, or the app it was over, is sent.
 
+`back` is your last answer when Back asked whether to leave the ride screen. `class_finish` is what happened when a class ended: you kept riding, you finished, or the ride saved itself because you were off the pedals.
+
 ### Classes
 
 | Event | Properties | Why |
 | --- | --- | --- |
 | `class_start` | `channel`, `channel_source`: curated, custom. `category`: scenic, workout. `source`: classes, creator | Which kinds of classes are used. Sent only when a class starts a new ride |
-| `class_end` | `channel`, `channel_source`, `video_length`: bucket, `watched`: bucket, `finished`: true, false. `muted`: never, from_start, during | Whether classes get finished |
+| `class_end` | `channel`, `channel_source`, `video_length`: bucket, `watched`: bucket, `finished`: true, false. `muted`: never, from_start, during. `captions`: hidden, youtube | Whether classes get finished, and whether hiding captions is the right default |
 | `class_player_error` | `code`: the YouTube player error number, `channel` | Which playback errors happen |
 | `content_source_added` | `channel`, `kind`: channel, playlist | Whether adding sources is used |
 
@@ -78,6 +80,7 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 | --- | --- | --- |
 | `music_player_open` | `surface`: top_bar, just_ride, video_ride, games | Where the music player is used. `games` is the first in-game music control in an app run |
 | `music_app_chosen` | `app`: spotify, apple_music, pandora, siriusxm, plexamp, other | Which music apps to support |
+| `music_setup` | `choice`: controls, app_only | Whether riders want the music controls when setup offers them. Closing the question sends nothing |
 | `notification_access` | `result`: granted, denied | Whether the music player can be set up |
 
 ### Sensors and camera

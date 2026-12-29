@@ -50,6 +50,8 @@ import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
 import dev.digitalducktape.openride.core.telemetry.NotificationAccessReporter
 import dev.digitalducktape.openride.core.telemetry.OverlaySetting
+import dev.digitalducktape.openride.core.telemetry.Screen
+import dev.digitalducktape.openride.core.telemetry.ScreenView
 import dev.digitalducktape.openride.core.telemetry.OverlayPermissionReporter
 import dev.digitalducktape.openride.core.telemetry.OnOff
 import dev.digitalducktape.openride.core.telemetry.trackSafely
@@ -340,6 +342,7 @@ fun MainScaffold(
                         appContainer.telemetry.trackSafely { OverlaySetting(if (on) OnOff.ON else OnOff.OFF) }
                     },
                     onOverlayPermissionOpened = overlayPermission::onSettingsOpened,
+                    onAdvancedOpened = { appContainer.telemetry.trackSafely { ScreenView(Screen.ADVANCED_SETTINGS) } },
                     onOverlayPermissionChecked = overlayPermission::onResume,
                     onEditProfile = { outerNavController.navigate(Destinations.ProfileEdit) },
                     onRestoreComplete = {
