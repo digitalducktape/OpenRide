@@ -344,7 +344,9 @@ sensor binding and ride session.
 comes forward again (the rider never reached the app) is kept, and its `hub_state` resent.
 
 - The app's only way in is `launchGames(context)` (`ui/games/GamesLauncherScreen.kt`), from
-  the Games tab and the Home card. It carries no request: the rider picks in the hub.
+  the Games tab and the Home card. It carries no request: the rider picks in the hub. Both go
+  through `requestGames` first: with a class or Just Ride still going, even paused, a visit couldn't
+  record, so the rider is asked to save that ride or return to it.
 - `EXTRA_AUTOSTART` (dev, adb and headless checks) starts a `start_plan` request (its
   snake_case JSON) as soon as the hub is up. Nothing else outside `games/` builds a
   `SessionRequest`.
@@ -2466,7 +2468,8 @@ circuit order:
 **The Games tab (beta) is a launcher.** The tab stays in the bottom bar, but it only opens the
 hub: `GamesLauncherScreen` shows the title, the BETA badge, one line and a big **Enter Games**
 button, and "Saving your last games ride…" while `GameVisitManager.saving` is true. The Home
-card's button reads "Enter Games" too; both call `launchGames(context)`. Everything the old tab
+card's button reads "Enter Games" too; both call `launchGames(context)`, once any other ride is
+settled (`requestGames`). Everything the old tab
 held (circuits, a Just Ride card per game, difficulty, bests, the FTP nudge, the settings and
 the camera permission) lives in the hub. `GamesViewModel`, `GamesScreen` and their test are gone;
 what they computed moved to `HubStateBuilder` (the minute steps), `GameVisitManager.updateSetting`

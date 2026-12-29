@@ -43,6 +43,7 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.ui.navigation.chooseClass
 import dev.digitalducktape.openride.ui.navigation.rememberRideEntryHandler
+import dev.digitalducktape.openride.ui.navigation.requestGames
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.classes.ClassesRoute
 import dev.digitalducktape.openride.core.music.MusicApps
@@ -161,6 +162,8 @@ fun MainScaffold(
     val requestRide = rememberRideEntryHandler(manager, outerNavController)
     val chooseClass = { choice: ClassChoice -> manager.chooseClass(choice, onOpenClassPage, requestRide) }
     var showRiderWarning by remember { mutableStateOf(false) }
+
+    fun openGames() = requestRide { manager.requestGames { launchGames(context) } }
 
     fun returnToRide() = requestRide {
         when (val state = manager.state.value) {
@@ -325,7 +328,7 @@ fun MainScaffold(
                         classesViewModel.showLength(length)
                         navigateToTab(MainTabs.Classes)
                     },
-                    onOpenGames = { launchGames(context) },
+                    onOpenGames = ::openGames,
                 )
             }
             composable(MainTabs.Classes) {
@@ -340,7 +343,7 @@ fun MainScaffold(
             composable(MainTabs.Games) {
                 // A launcher: the Games hub inside Godot holds the picker, circuits and settings.
                 val saving by appContainer.gameVisitManager.saving.collectAsState()
-                GamesLauncherScreen(saving = saving, onEnter = { launchGames(context) })
+                GamesLauncherScreen(saving = saving, onEnter = ::openGames)
             }
             composable(MainTabs.History) {
                 HistoryRoute(
