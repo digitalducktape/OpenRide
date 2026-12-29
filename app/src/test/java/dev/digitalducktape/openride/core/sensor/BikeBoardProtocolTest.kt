@@ -146,4 +146,22 @@ class BikeBoardProtocolTest {
             assertEquals("$it", false, regular(it, "v1", readsBikes = true, device = "topaz"))
         }
     }
+
+    @Test
+    fun `the tablet's second platform setting counts only when the first is blank or withheld`() {
+        fun platform(first: () -> String?, second: () -> String?) = SensorDataLink.platform { key ->
+            if (key == "peloton_platform") first() else second().also { assertEquals("peloton_platform_variant", key) }
+        }
+        fun withheld(): String? = throw SecurityException("not for this app")
+
+        assertEquals("v1", platform({ "v1" }, { null }))
+        assertEquals("v1", platform({ null }, { "v1" }))
+        assertEquals("v1", platform({ " " }, { "v1" }))
+        assertEquals("v1", platform(::withheld) { "v1" })
+        // The other setting can't turn a known bike into something else, or a Bike+ into a Bike.
+        assertEquals("v1", platform({ "v1" }, { "titan" }))
+        assertEquals("titan", platform({ "titan" }, { "v1" }))
+        // Neither can be read: the same as nothing set, never a crash.
+        assertEquals(null, platform(::withheld, ::withheld))
+    }
 }
