@@ -159,7 +159,7 @@ internal fun InRideContent(
     if (record != null && show != null) Fireworks(record, show, centerY = 0.2f, modifier = Modifier.fillMaxSize())
 
     Column(Modifier.fillMaxSize()) {
-        // An interval workout's climb along the bottom already shows how far along it is.
+        // An interval workout's blocks along the bottom already shows how far along it is.
         if (uiState.intervalCue == null) uiState.goalProgress?.let { GoalHairline(it) }
 
         // Independent layout regions keep music, metrics and route progress from drawing over
@@ -255,10 +255,10 @@ internal fun InRideContent(
         uiState.intervalWorkout?.takeIf { uiState.intervalCue != null }?.let {
             // Edge to edge and down to the bar, lower when a route needs the room. The auto-paused stage
             // is the tallest thing above it, and has to fit whole.
-            IntervalClimb(
+            IntervalBlocks(
                 it,
                 uiState.intervalPositionSec,
-                Modifier.fillMaxWidth().height(if (uiState.routePosition == null) 144.dp else 88.dp),
+                Modifier.fillMaxWidth().height(if (uiState.routePosition == null) 128.dp else 88.dp),
                 lengths = true,
             )
         }

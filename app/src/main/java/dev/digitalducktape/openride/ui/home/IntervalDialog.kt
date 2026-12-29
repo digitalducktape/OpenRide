@@ -31,7 +31,7 @@ import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrChip
 import dev.digitalducktape.openride.ui.designsystem.component.OrFormDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
-import dev.digitalducktape.openride.ui.ride.IntervalClimb
+import dev.digitalducktape.openride.ui.ride.IntervalBlocks
 import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.intervalColor
 
@@ -87,7 +87,7 @@ fun IntervalDialog(
         }
         val w = workout
         // The workout takes shape as it's set up, the way the ride will show it.
-        IntervalClimb(w, positionSec = null, Modifier.fillMaxWidth().padding(bottom = OrSpacing.md).height(96.dp), ground = OrColors.Surface)
+        IntervalBlocks(w, positionSec = null, Modifier.fillMaxWidth().padding(bottom = OrSpacing.md).height(96.dp), ground = OrColors.Surface)
         Stepper("Warm-up", intervalColor(IntervalKind.WarmUp), IntervalLabels.length(w.warmUpSec)) { workout = w.copy(warmUpSec = IntervalForm.easy(w.warmUpSec, it)) }
         Stepper("Rounds", null, "${w.rounds}") { workout = w.copy(rounds = IntervalForm.rounds(w.rounds, it)) }
         Stepper("Hard", intervalColor(IntervalKind.Hard), IntervalLabels.length(w.hardSec)) { workout = w.copy(hardSec = IntervalForm.effort(w.hardSec, it)) }
@@ -96,7 +96,7 @@ fun IntervalDialog(
     }
 }
 
-/** [color] is the part's own in the climb above, so each row says which slope it changes. */
+/** [color] is the part's own in the blocks above, so each row says which of them it changes. */
 @Composable
 private fun Stepper(label: String, color: Color?, value: String, onStep: (up: Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
