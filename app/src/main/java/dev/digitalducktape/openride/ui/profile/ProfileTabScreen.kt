@@ -108,6 +108,8 @@ fun ProfileTabScreen(
     onOverlayPermissionOpened: () -> Unit = {},
     /** Back in front: whether the overlay is permitted now. */
     onOverlayPermissionChecked: (granted: Boolean) -> Unit = {},
+    /** The Advanced page opened. It isn't a nav destination, so it reports itself (usage metrics). */
+    onAdvancedOpened: () -> Unit = {},
 ) {
     val activeRoute by routeHolder.activeRoute.collectAsState()
     val consent by viewModel.consent.collectAsState()
@@ -265,7 +267,10 @@ fun ProfileTabScreen(
             onMusicControlsChanged = { on -> if (on) explainingMusicAccess = true else onManageMusicControls() },
             onAndroidSettings = { launchSettings(context, Settings.ACTION_SETTINGS) },
             onShowAbout = onShowAbout,
-            onAdvanced = { page = SettingsPage.Advanced },
+            onAdvanced = {
+                page = SettingsPage.Advanced
+                onAdvancedOpened()
+            },
             modifier = modifier.fillMaxSize().verticalScroll(mainScroll),
         )
         SettingsPage.Advanced -> AdvancedSettingsScreen(

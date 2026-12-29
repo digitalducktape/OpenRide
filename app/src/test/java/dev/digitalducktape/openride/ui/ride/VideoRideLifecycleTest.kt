@@ -27,10 +27,16 @@ import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
+import dev.digitalducktape.openride.core.telemetry.RideEnd
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
 import dev.digitalducktape.openride.ui.classes.YouTubeEmbed
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -56,6 +62,7 @@ class VideoRideLifecycleTest {
     private val rideTime = TestScope()
     private val bike = FakeBikeDataSource()
     private lateinit var manager: RideSessionManager
+    private val telemetry = RecordingTelemetry()
     private var screenOpen by mutableStateOf(true)
     private var raceHidden by mutableStateOf(false)
     private var summaryFor: Long? = null
@@ -63,7 +70,14 @@ class VideoRideLifecycleTest {
 
     @Before
     fun openClass() {
-        manager = RideSessionManager(bike, RideRepository(database.db, database.db.rideDao()), rideTime.backgroundScope)
+        val tracker = RideTelemetryTracker(
+            MutableStateFlow<ConnectionState>(ConnectionState.Unavailable), MutableStateFlow(false), MutableStateFlow(false),
+            MutableStateFlow<Boolean?>(null), { false }, rideTime.backgroundScope,
+        )
+        manager = RideSessionManager(
+            bike, RideRepository(database.db, database.db.rideDao()), rideTime.backgroundScope,
+            telemetry = telemetry, rideTracker = tracker,
+        )
         val profiles = ProfileRepository(database.db.profileDao())
         profileId = runBlocking {
             profiles.createProfile(Profile(name = "Ed", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = null, ftp = null))
@@ -160,6 +174,10 @@ class VideoRideLifecycleTest {
         pedal()
         assertTrue(manager.elapsedSec.value > before)
         assertNull(summaryFor)
+
+        compose.onNodeWithText("Finish & save").performClick()
+        awaitSummary()
+        assertEquals(ClassFinishChoice.KEPT_RIDING, classFinish())
     }
 
     @Test
@@ -181,6 +199,7 @@ class VideoRideLifecycleTest {
         say { onVideoEnded() }
         compose.onNodeWithText("Finish & save").performClick()
         awaitSummary()
+        assertEquals(ClassFinishChoice.FINISHED, classFinish())
     }
 
     @Test
@@ -194,6 +213,7 @@ class VideoRideLifecycleTest {
 
         compose.mainClock.advanceTimeBy(32_000)
         awaitSummary()
+        assertEquals(ClassFinishChoice.AUTO_SAVED, classFinish())
     }
 
     @Test
@@ -201,6 +221,7 @@ class VideoRideLifecycleTest {
         rideTime.advanceTimeBy(3_000)
         say { onVideoEnded() }
         awaitSummary()
+        assertEquals(ClassFinishChoice.AUTO_SAVED, classFinish())
     }
 
     @Test
@@ -235,6 +256,8 @@ class VideoRideLifecycleTest {
     }
 
     // --- Helpers -------------------------------------------------------------------------------
+
+    private fun classFinish() = telemetry.events.filterIsInstance<RideEnd>().single().classFinish
 
     private fun startClass() {
         manager.start(profileId, videoId = VIDEO, entry = RideEntry.CLASSES, route = false)

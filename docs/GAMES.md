@@ -1370,6 +1370,14 @@ The script calls `Session._local.start(plan)`.
 
 ## Tests
 
+**On GitHub** (`.github/workflows/ci.yml`), the suites and the `sim_*` playthroughs run as two jobs
+side by side. A pull request that changes nothing in `games/`, `.github/` or
+`gradle/libs.versions.toml` skips both; every push to main runs them.
+
+A suite that steps a scene by hand (`game._on_frame(DT)` in a loop) should await one
+`process_frame` in `after_test`. Without real frames the queued scene updates pile up, and the
+first test that awaits a frame waits seconds for them.
+
 **GdUnit4 suites** (`games/tests/unit/`) cover `Effort` (the curve, the grinding guard at 59
 vs. 60 rpm, `effort: false`, `effort_avg`, the freezes), stars, the `Game` base class, the
 registry and every game's declarations, the demo's rules, `AudioDirector`, and

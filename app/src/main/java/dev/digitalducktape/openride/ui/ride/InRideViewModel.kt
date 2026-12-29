@@ -28,6 +28,8 @@ import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import dev.digitalducktape.openride.core.telemetry.BackUse
+import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.ui.classes.LengthFilter
@@ -218,6 +220,10 @@ class InRideViewModel(
         rideSessionManager.discard(DiscardReason.TOO_SHORT)
         return rideSessionManager.state.value == RideSessionState.Idle
     }
+
+    fun reportBack(use: BackUse) = rideSessionManager.reportBack(use)
+
+    fun reportClassFinish(choice: ClassFinishChoice) = rideSessionManager.reportClassFinish(choice)
 
     companion object {
         private const val PEDALED_RECENTLY_SEC = 10

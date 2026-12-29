@@ -24,6 +24,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	game.free()
+	# _ride() steps the game without drawing. The scene updates it queues pile up from test to test,
+	# and the first test to await a frame then waits seconds for them. Clear them here instead.
+	await get_tree().process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(BESTS))
 	PullBests.path = PullBests.DEFAULT_PATH
 

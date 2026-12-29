@@ -55,6 +55,21 @@ class ClassRideTelemetryTest {
     }
 
     @Test
+    fun `captions report how the class opened, afresh for each class`() {
+        start()
+        classes.captionsHidden(true)
+        classes.captionsHidden(false) // the setting changed before the rider came back to the class
+        classes.end(60, true)
+        start()
+        classes.captionsHidden(false)
+        classes.end(60, true)
+        assertEquals(
+            listOf("hidden", "youtube"),
+            recording.events.filterIsInstance<ClassEnd>().map { it.props()["captions"] },
+        )
+    }
+
+    @Test
     fun `muted after the start is during`() {
         start()
         classes.muteState(false)
