@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.home
 
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideGoal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,5 +31,14 @@ class HomeUiStateTest {
         assertTrue(HomeUiState(goal = RideGoal.Duration(25 * 60)).hasOtherGoal)
         assertEquals("25 min", HomeUiState(goal = RideGoal.Duration(25 * 60)).otherGoalLabel)
         assertEquals("300 kJ", HomeUiState(goal = RideGoal.Output(targetKj = 300.0)).otherGoalLabel)
+    }
+
+    @Test
+    fun `an interval workout is named on its own button`() {
+        assertEquals("Intervals", HomeUiState().intervalsLabel)
+        val state = HomeUiState(goal = RideGoal.Intervals(IntervalWorkout.FourByFour))
+        assertEquals("4 × 4 min", state.intervalsLabel)
+        assertFalse(state.hasOtherGoal)
+        assertEquals("Other", state.otherGoalLabel)
     }
 }

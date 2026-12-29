@@ -39,7 +39,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, home_ride_again, history_ride_again, classes, creator, games. `route`: true, false. `goal`: none, 20m, 30m, 45m, 60m, other_time, output (Just Ride and classes only) | How rides are started, and which goals are worth a button |
+| `ride_start` | `type`: just_ride, class, games. `entry`: home_quick_start, home_ride_again, history_ride_again, classes, creator, games. `route`: true, false. `goal`: none, 20m, 30m, 45m, 60m, other_time, output, intervals (Just Ride and classes only) | How rides are started, and which goals are worth a button |
 | `ride_end` | `type`: just_ride, class, games. `duration`: bucket. `outcome`: saved, discarded. `discard_reason`: none, too_short, no_pedalling, not_recording. `hr`: none, connected, dropped, never_connected. `hr_drops`: 0, 1, 2–5, 6+. `sensor`: ok, dropped, never. `music`: own_music, none (Just Ride and classes only; games report music on `games_visit_end`). `music_controls_used`: true, false. `overlay`: off, no_permission, not_shown, shown, used. `overlay_view`: bubble, row, full, none. `ended_from`: app, overlay (saved rides only). `back`: not_used, stayed, paused, end. These last four are Just Ride and classes only. `class_finish`: kept_riding, finished, auto_saved (classes only; left out when the ride ended before the class did, or some other way). `race`: none, shown, hidden (Just Ride and classes only) | Whether rides are saved, whether the heart-rate strap and bike sensors hold up, whether the floating metrics card is used, and whether Back and the end of a class offer the right choices, and whether riders like racing their best |
 
 ### Floating metrics
@@ -53,7 +53,7 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 
 `back` is your last answer when Back asked whether to leave the ride screen. `class_finish` is what happened when a class ended: you kept riding, you finished, or the ride saved itself because you were off the pedals.
 
-`goal` is which kind of goal was set when the ride started. A time that isn't one of Home's buttons is sent only as `other_time`, and an output goal only as `output`, never the number. `race` says whether your past rides were there to race and whether you left the race showing. How the race went, and your records, are never sent.
+`goal` is which kind of goal was set when the ride started. A time that isn't one of Home's buttons is sent only as `other_time`, and an output goal only as `output`, never the number. An interval workout is sent only as `intervals`, never how it was set up or how much of it you did. `race` says whether your past rides were there to race and whether you left the race showing. How the race went, and your records, are never sent.
 
 ### Classes
 

@@ -19,9 +19,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.Racer
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -125,6 +127,54 @@ class InRideScreenTest {
             assertTrue("$label is to the right of music", metric.left >= music.right)
             assertTrue("$label is above the route", metric.bottom <= route.top)
         }
+    }
+
+    @Test
+    fun `an interval workout fits beside the music and a route, with Back and Skip clear of End`() {
+        val skips = mutableListOf<Boolean>()
+        val state = InRideUiState(
+            elapsedSec = 1_075,
+            goal = RideGoal.Intervals(IntervalWorkout.FourByFour),
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(95, 47, 179, 19.2),
+            ftp = 200,
+            routePosition = RoutePosition(
+                distanceAlongMeters = 1_609.34,
+                totalDistanceMeters = 4_828.02,
+                elevationMeters = 120.0,
+                gradePercent = 3.5,
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, onSkipInterval = { skips += it },
+                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                )
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        val header = bounds("ELAPSED 17:55")
+        bounds("3:05")
+        bounds("Hard 2 of 4")
+        val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("the music is below the countdown", music.top >= header.bottom)
+        val route = bounds("+3.5% grade  •  2.00 mi to go")
+        for (label in listOf("✓ 90–105", "CADENCE (RPM)", "RESISTANCE (%)", "Zone 3 · Tempo")) {
+            val metric = bounds(label)
+            assertTrue("$label is to the right of music", metric.left >= music.right)
+            assertTrue("$label is above the route", metric.bottom <= route.top)
+            assertTrue("$label is below the countdown", metric.top >= header.bottom)
+        }
+        val back = bounds("Back")
+        assertTrue("Back is below the route", back.top >= route.bottom)
+        assertTrue("Back is above the bar", back.bottom <= bounds("CADENCE · RPM").top)
+        assertTrue("Skip is well below End", bounds("Skip").top > bounds("End").bottom + 200)
+
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Skip").performClick()
+        assertEquals(listOf(false, true), skips)
     }
 
     @Test

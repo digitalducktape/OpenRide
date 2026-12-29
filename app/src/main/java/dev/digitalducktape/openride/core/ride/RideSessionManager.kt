@@ -251,6 +251,8 @@ class RideSessionManager(
         this.videoId = videoId
         this.classInfo = classInfo
         this.gamePlan = gamePlan
+        // A game sets its own efforts: an interval workout left over from Home must not beep over it.
+        if (gamePlan != null && _goal.value is RideGoal.Intervals) _goal.value = RideGoal.None
         rideStartEpochMs = epochMillisProvider()
         val candidateRideId = (rideStartEpochMs / 1000L).toInt().takeIf { it != 0 } ?: 1
         currentLifecycleRideId = if (candidateRideId == currentLifecycleRideId) {
@@ -344,7 +346,7 @@ class RideSessionManager(
     }
 
     /** Moves the interval workout to its next segment, or back one. No-op without a workout or a ride under way. */
-    fun skipInterval(forward: Boolean) {
+    fun skipInterval(forward: Boolean) = synchronized(sessionLock) {
         val workout = (_goal.value as? RideGoal.Intervals)?.workout ?: return
         val current = _state.value
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return

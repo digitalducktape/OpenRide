@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.core.telemetry
 
 import dev.digitalducktape.openride.core.ride.CLASS_GOAL_MINUTES
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideGoal
 import kotlin.reflect.KClass
 import kotlin.reflect.full.primaryConstructor
@@ -123,6 +124,7 @@ class TelemetryEventTest {
         assertEquals("none", sent(RideGoal.None))
         assertEquals("other_time", sent(RideGoal.Duration(37 * 60)))
         assertEquals("output", sent(RideGoal.Output(312.0)))
+        assertEquals("intervals", sent(RideGoal.Intervals(IntervalWorkout.FourByFour)))
     }
 
     @Test

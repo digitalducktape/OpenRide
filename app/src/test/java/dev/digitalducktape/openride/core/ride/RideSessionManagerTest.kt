@@ -981,6 +981,20 @@ class RideSessionManagerTest {
         assertEquals(listOf(7 to short, 8 to short, 9 to short, 10 to long, 17 to short, 18 to short, 19 to short, 20 to long), heard)
     }
 
+    @Test
+    fun `an interval workout set on Home stays out of a game`() = runTest {
+        val rides = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        val heard = mutableListOf<IntervalBeep>()
+        IntervalBeeper(rides) { heard += it }.start(backgroundScope + UnconfinedTestDispatcher(testScheduler))
+        rides.setGoal(RideGoal.Intervals(IntervalWorkout(0, rounds = 1, hardSec = 10, recoverySec = 10, cooldownSec = 0)))
+        rides.start(profileId, gamePlan = "visit", entry = RideEntry.GAMES, route = false)
+        assertEquals(RideGoal.None, rides.goal.value)
+        advanceTimeBy(25_000)
+        runCurrent()
+        assertEquals(25, rides.elapsedSec.value)
+        assertEquals(emptyList<IntervalBeep>(), heard)
+    }
+
     // --- Telemetry (#85) ------------------------------------------------------------------
 
     private val telemetry = RecordingTelemetry()

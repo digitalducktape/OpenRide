@@ -12,7 +12,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
@@ -101,6 +103,24 @@ class FloatingMetricsCardTest {
         compose.onNodeWithText("186").assertIsDisplayed()
         compose.onNodeWithText("88").assertIsDisplayed()
         compose.onNodeWithText("42").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an interval countdown takes the clock's place until the workout is done`() {
+        show(ride.copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour))) // 12:34 in: 2:34 into Hard 1
+        compose.onNodeWithText("1:26").assertIsDisplayed()
+        compose.onNodeWithText("Hard 1 of 4").assertIsDisplayed()
+        compose.onNodeWithText("12:34").assertDoesNotExist()
+
+        mode = FloatingMode.Expanded
+        details = true
+        compose.onNodeWithText("Aim for 90–105 rpm").assertIsDisplayed()
+        compose.onNodeWithText("12:34").assertIsDisplayed() // the ride's own time, under More stats
+
+        mode = FloatingMode.Compact
+        shown = ride.copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 2_710)
+        compose.onNodeWithText("45:10").assertIsDisplayed()
+        compose.onNodeWithText("Workout done").assertIsDisplayed()
     }
 
     @Test
