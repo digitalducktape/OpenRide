@@ -1,14 +1,15 @@
 package dev.digitalducktape.openride.ui.ride
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -27,6 +28,7 @@ import dev.digitalducktape.openride.ui.common.CROWN_BASE
 import dev.digitalducktape.openride.ui.common.Crown
 import dev.digitalducktape.openride.ui.common.CrownGold
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -131,9 +133,59 @@ private val Bursts = listOf(
     Burst(POP_SEC + 0.2f, 0.2f, -0.05f, 135.dp, sparks = 32),
     Burst(POP_SEC + 0.45f, 0.8f, -0.05f, 135.dp, sparks = 32),
 )
+internal val FIREWORKS_END_SEC = maxOf(POP_SEC + 0.7f, Bursts.maxOf { it.startSec } + SPARK_SEC)
 
-/** A [HappyCrown] and [Fireworks] that belong together. @property sec the show's clock, to be read only while drawing. */
-class Celebration(val sec: () -> Float, val flight: CrownFlight = CrownFlight())
+/** ~30 fps frame floor: stays below two 60 Hz vsyncs (~33.3 ms) and 2×16 ms test ticks so it never aliases to 20 fps. */
+private const val FRAME_MIN_NS = 28_000_000L
+
+/**
+ * Advances a clock from 0 to [durationSec] at ~30 fps on Compose's frame clock, invoking [onFrame] only on emitted
+ * frames (plus the exact terminal [durationSec] frame) so Canvas/graphicsLayer redraws are skipped on odd vsyncs.
+ * Respects [MotionDurationScale]: snaps straight to [durationSec] when animations are turned off.
+ */
+internal suspend fun animateAt30Fps(durationSec: Float, onFrame: (Float) -> Unit) {
+    if (durationSec <= 0f) {
+        onFrame(durationSec)
+        return
+    }
+    var elapsedSec = 0f
+    var lastFrameNs = Long.MIN_VALUE
+    var lastEmitNs = Long.MIN_VALUE
+    while (true) {
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale <= 0f) {
+            onFrame(durationSec)
+            return
+        }
+        val frameNs = withFrameNanos { it }
+        if (lastFrameNs == Long.MIN_VALUE) {
+            lastFrameNs = frameNs
+            lastEmitNs = frameNs
+            onFrame(0f)
+            continue
+        }
+        val dtNs = (frameNs - lastFrameNs).coerceAtLeast(0L)
+        lastFrameNs = frameNs
+        elapsedSec += (dtNs / 1_000_000_000f) / scale
+        if (elapsedSec >= durationSec) {
+            onFrame(durationSec)
+            return
+        }
+        if (frameNs - lastEmitNs >= FRAME_MIN_NS) {
+            lastEmitNs = frameNs
+            onFrame(elapsedSec)
+        }
+    }
+}
+
+/** A [HappyCrown] and [Fireworks] that belong together. Clocks are read only while drawing. */
+class Celebration(
+    val sec: () -> Float,
+    val flight: CrownFlight = CrownFlight(),
+    val crownSec: () -> Float = sec,
+    val fireworksSec: () -> Float = crownSec,
+    val planeSec: () -> Float = sec,
+)
 
 /**
  * A show that runs once if [play], and otherwise stands at the end. With Android's animations turned
@@ -141,9 +193,20 @@ class Celebration(val sec: () -> Float, val flight: CrownFlight = CrownFlight())
  */
 @Composable
 fun rememberCelebration(play: Boolean, record: NewRecord?): Celebration {
-    val clock = remember { Animatable(if (play && record != null) 0f else SHOW_SEC) }
-    LaunchedEffect(clock) { clock.animateTo(SHOW_SEC, tween((SHOW_SEC * 1_000).toInt(), easing = LinearEasing)) }
-    return remember { Celebration(clock::value) }
+    val active = play && record != null
+    val clock = remember { mutableFloatStateOf(if (active) 0f else SHOW_SEC) }
+    val fireworksClock = remember { mutableFloatStateOf(if (active) 0f else FIREWORKS_END_SEC) }
+    LaunchedEffect(clock) {
+        if (active) {
+            animateAt30Fps(SHOW_SEC) { t ->
+                clock.floatValue = t
+                if (t >= POP_SEC && fireworksClock.floatValue < FIREWORKS_END_SEC) {
+                    fireworksClock.floatValue = minOf(t, FIREWORKS_END_SEC)
+                }
+            }
+        }
+    }
+    return remember { Celebration(clock::floatValue, fireworksSec = fireworksClock::floatValue) }
 }
 
 /**
@@ -249,19 +312,24 @@ private fun easeOut(part: Float): Float = 1 - (1 - part) * (1 - part) * (1 - par
  * @param leaves whether it fades away as it calms down, rather than settle in its place.
  */
 @Composable
-fun HappyCrown(show: Celebration, modifier: Modifier = Modifier, leaves: Boolean = false) = Crown(
-    modifier.size(96.dp, 72.dp).graphicsLayer {
-        val pose = crownPose(show.sec(), show.flight)
-        scaleX = pose.scaleX
-        scaleY = pose.scaleY
-        rotationZ = pose.tilt
-        translationX = pose.away.x * FlyIn.toPx() + pose.side * size.width
-        translationY = pose.away.y * FlyIn.toPx() - pose.hop * size.height
-        transformOrigin = TransformOrigin(0.5f, pose.pivot)
-        if (leaves) alpha = ((SHOW_SEC - show.sec()) / LEAVE_SEC).coerceIn(0f, 1f)
-    },
-    flop = { crownPose(show.sec(), show.flight).flop },
-)
+fun HappyCrown(show: Celebration, modifier: Modifier = Modifier, leaves: Boolean = false) {
+    // Only invalidate the Canvas when the crown's shear actually changes (stays 0 during pop/twirl and rest).
+    val flop = remember(show) { derivedStateOf { crownPose(show.crownSec(), show.flight).flop } }
+    Crown(
+        modifier.size(96.dp, 72.dp).graphicsLayer {
+            val now = show.crownSec()
+            val pose = crownPose(now, show.flight)
+            scaleX = pose.scaleX
+            scaleY = pose.scaleY
+            rotationZ = pose.tilt
+            translationX = pose.away.x * FlyIn.toPx() + pose.side * size.width
+            translationY = pose.away.y * FlyIn.toPx() - pose.hop * size.height
+            transformOrigin = TransformOrigin(0.5f, pose.pivot)
+            if (leaves) alpha = ((SHOW_SEC - now) / LEAVE_SEC).coerceIn(0f, 1f)
+        },
+        flop = { flop.value },
+    )
+}
 
 /**
  * The shock wave of the crown's pop and three silent fireworks for a [NewRecord], in gold and in the
@@ -272,14 +340,18 @@ fun HappyCrown(show: Celebration, modifier: Modifier = Modifier, leaves: Boolean
  */
 @Composable
 fun Fireworks(record: NewRecord, show: Celebration, centerY: Float, modifier: Modifier = Modifier) {
-    val beaten = listOfNotNull(OrColors.Info.takeIf { record.overClass != null }, OrColors.Warning.takeIf { record.overLength != null })
-    val colors = listOf(listOf(CrownGold, OrColors.DefaultAccent), listOf(CrownGold, beaten.first()), listOf(CrownGold, beaten.last()))
+    val colors = remember(record) {
+        val beaten = listOfNotNull(OrColors.Info.takeIf { record.overClass != null }, OrColors.Warning.takeIf { record.overLength != null })
+        listOf(listOf(CrownGold, OrColors.DefaultAccent), listOf(CrownGold, beaten.first()), listOf(CrownGold, beaten.last()))
+    }
+    val waves = remember { WaveBrushes() }
     Canvas(modifier.clipToBounds()) {
-        val now = show.sec()
-        if (now >= SHOW_SEC) return@Canvas
+        val now = show.fireworksSec()
+        if (now < POP_SEC || now >= FIREWORKS_END_SEC) return@Canvas
         val center = Offset(size.width / 2, size.height * centerY)
-        shockWave(CrownGold, now - POP_SEC, 0.7f, center, reach = 600.dp, width = 14.dp, show.flight)
-        shockWave(OrColors.DefaultAccent, now - POP_SEC - 0.08f, 0.6f, center, reach = 400.dp, width = 9.dp, show.flight)
+        waves.ensureCenter(center)
+        shockWave(waves.gold, now - POP_SEC, 0.7f, center, reach = 600.dp, width = 14.dp, show.flight)
+        shockWave(waves.accent, now - POP_SEC - 0.08f, 0.6f, center, reach = 400.dp, width = 9.dp, show.flight)
         Bursts.forEachIndexed { i, burst ->
             val age = (now - burst.startSec) / SPARK_SEC
             if (age in 0f..1f) drawBurst(burst, age, Offset(size.width * burst.x, size.height * (centerY + burst.y)), colors[i])
@@ -287,14 +359,35 @@ fun Fireworks(record: NewRecord, show: Celebration, centerY: Float, modifier: Mo
     }
 }
 
+private val GoldWaveColors = listOf(CrownGold.copy(alpha = 0.12f), CrownGold, CrownGold.copy(alpha = 0.12f), CrownGold, CrownGold.copy(alpha = 0.12f))
+private val AccentWaveColors = listOf(
+    OrColors.DefaultAccent.copy(alpha = 0.12f),
+    OrColors.DefaultAccent,
+    OrColors.DefaultAccent.copy(alpha = 0.12f),
+    OrColors.DefaultAccent,
+    OrColors.DefaultAccent.copy(alpha = 0.12f),
+)
+
+private class WaveBrushes {
+    private var lastCenter = Offset.Unspecified
+    lateinit var gold: Brush
+    lateinit var accent: Brush
+
+    fun ensureCenter(center: Offset) {
+        if (center == lastCenter) return
+        lastCenter = center
+        gold = Brush.sweepGradient(GoldWaveColors, center)
+        accent = Brush.sweepGradient(AccentWaveColors, center)
+    }
+}
+
 /** A ring that races out from the pop, thinning and fading as it goes. Two bright arms turn with the crown, flung out by its twirl. */
-private fun DrawScope.shockWave(color: Color, since: Float, lasts: Float, center: Offset, reach: Dp, width: Dp, flight: CrownFlight) {
+private fun DrawScope.shockWave(brush: Brush, since: Float, lasts: Float, center: Offset, reach: Dp, width: Dp, flight: CrownFlight) {
     val part = since / lasts
     if (part !in 0f..1f) return
-    val dim = color.copy(alpha = 0.12f)
     rotate(flight.twirl(part), center) {
         drawCircle(
-            Brush.sweepGradient(listOf(dim, color, dim, color, dim), center),
+            brush,
             lerp(50.dp.toPx(), reach.toPx(), easeOut(part)),
             center,
             alpha = 1 - part,
@@ -309,10 +402,11 @@ private fun DrawScope.drawBurst(burst: Burst, age: Float, center: Offset, colors
     val out = easeOut(age)
     val sink = Offset(0f, 34.dp.toPx() * age * age)
     val length = lerp(28.dp.toPx(), 3.dp.toPx(), age)
+    val strokeWidth = 3.5.dp.toPx()
     val alpha = ((1 - age) * 2).coerceAtMost(1f)
     burst.sparks.forEachIndexed { i, (direction, far) ->
         val tip = center + direction * (reach * far * out) + sink
         val tail = tip - direction * length.coerceAtMost(reach * far * out)
-        drawLine(colors[i % colors.size], tail, tip, 3.5.dp.toPx(), StrokeCap.Round, alpha = alpha)
+        drawLine(colors[i % colors.size], tail, tip, strokeWidth, StrokeCap.Round, alpha = alpha)
     }
 }

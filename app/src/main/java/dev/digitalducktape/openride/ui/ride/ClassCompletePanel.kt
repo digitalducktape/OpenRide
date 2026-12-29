@@ -45,8 +45,8 @@ internal fun ClassCompletePanel(
 ) {
     val choosing = stage == ClassStage.COMPLETE
     Box(modifier.background(OrColors.Background)) {
-        val show = rememberCelebration(celebrate, record)
-        if (choosing && record != null) Fireworks(record, show, centerY = 0.3f, modifier = Modifier.fillMaxSize())
+        val show = if (choosing && record != null) rememberCelebration(celebrate, record) else null
+        if (show != null && record != null) Fireworks(record, show, centerY = 0.3f, modifier = Modifier.fillMaxSize())
         Column(
             modifier = Modifier.fillMaxSize().padding(OrSpacing.xl),
             verticalArrangement = Arrangement.Center,
@@ -55,7 +55,7 @@ internal fun ClassCompletePanel(
             val stillRecording = "your ride is still recording. It saves by itself if you stop pedaling for a minute."
             when {
                 !choosing -> Message("Cooldown", "The class is over and your ride goes on. Finish whenever you're ready.")
-                record != null -> RecordMessage(record, lengthLabel, show)
+                show != null && record != null -> RecordMessage(record, lengthLabel, show)
                 else -> Message("Class complete", "${VideoHudLabels.elapsed(elapsedSec)} so far, and $stillRecording")
             }
             Spacer(Modifier.height(OrSpacing.lg))
