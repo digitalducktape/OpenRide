@@ -22,7 +22,7 @@ object CsvExporter {
      * newest-first history list as-is.
      */
     fun exportHistory(rides: List<Ride>): String {
-        val header = "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories"
+        val header = "date,duration_sec,avg_cadence,max_cadence,avg_power,max_power,avg_resistance,output_kj,calories,distance_mi"
         val rows = rides.joinToString(separator = "\n") { ride ->
             listOf(
                 dateFormatter.format(Instant.ofEpochMilli(ride.startEpochMs)),
@@ -34,6 +34,7 @@ object CsvExporter {
                 ride.avgResistance.toString(),
                 String.format(Locale.US, "%.2f", ride.outputKj),
                 ride.calories?.toString().orEmpty(),
+                ride.distanceMiles?.let { String.format(Locale.US, "%.2f", it) }.orEmpty(),
             ).joinToString(separator = ",")
         }
         return if (rows.isEmpty()) "$header\n" else "$header\n$rows\n"

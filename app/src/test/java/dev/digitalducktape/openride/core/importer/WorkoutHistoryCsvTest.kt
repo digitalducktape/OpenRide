@@ -44,6 +44,7 @@ class WorkoutHistoryCsvTest {
                     avgResistance = 40,
                     outputKj = 122.0,
                     calories = 165,
+                    distanceMiles = 5.29,
                 ),
             ),
             history.rides,
@@ -74,6 +75,23 @@ class WorkoutHistoryCsvTest {
         assertEquals(250.0, ride.outputKj, 0.0)
         assertEquals(0, ride.avgPower)
         assertNull(ride.calories)
+        assertNull(ride.distanceMiles)
+    }
+
+    @Test
+    fun `parses metric Distance (km) into miles and leaves blank or dash distance null`() {
+        val csv = """
+            Workout Timestamp,Length (minutes),Fitness Discipline,Total Output,Distance (km)
+            2026-10-01 07:30 (-07),30,Cycling,250,16.09344
+            2026-10-02 07:30 (-07),20,Cycling,150,--
+            2026-10-03 07:30 (-07),20,Cycling,150,
+        """.trimIndent()
+
+        val rides = WorkoutHistoryCsv.parse(csv, utc).rides
+
+        assertEquals(10.0, rides[0].distanceMiles!!, 1e-6)
+        assertNull(rides[1].distanceMiles)
+        assertNull(rides[2].distanceMiles)
     }
 
     @Test

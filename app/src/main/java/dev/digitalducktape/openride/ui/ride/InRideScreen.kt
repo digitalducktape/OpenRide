@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -29,19 +30,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.NewRecord
 import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.units.UnitSystem
+import dev.digitalducktape.openride.ui.classes.LengthFilter
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
+import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
@@ -62,6 +66,8 @@ fun InRideScreen(
     onRideEnded: (rideId: Long) -> Unit,
     modifier: Modifier = Modifier,
     onMinimize: () -> Unit = {},
+    raceHidden: Boolean = false,
+    onRaceHiddenChange: (Boolean) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val scope = rememberCoroutineScope()
@@ -81,29 +87,50 @@ fun InRideScreen(
     )
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 
+    val timedSec = viewModel.timedGoalSec
+    val standings by produceState<RaceStandings?>(null, timedSec) {
+        if (timedSec != null) viewModel.race(timedSec).collect { value = it }
+    }
+    val race = standings?.let { TimedRace(it, timedSec ?: 0, finished = uiState.elapsedSec >= (timedSec ?: 0), hidden = raceHidden) }
+    // Once a ride, however often the rider comes back to this screen.
+    val celebrate = remember { !viewModel.recordCelebrated }
+    LaunchedEffect(race?.record != null) { if (race?.record != null) viewModel.recordCelebrated = true }
+
     InRideContent(
         uiState = uiState,
         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
         onEndRide = { showEndConfirmation = true },
         onStayPaused = { viewModel.pause() },
         modifier = modifier,
+        race = race,
+        onRaceHiddenChange = onRaceHiddenChange,
+        celebrate = celebrate,
     )
 
     if (showEndConfirmation) {
-        OrConfirmDialog(
-            title = "End ride?",
-            text = "This will stop and save your ride.",
-            confirmText = "End ride",
-            // The rider's colour, not red (rider's ask, 2026-10-21).
-            destructive = false,
-            onConfirm = {
+        EndRideDialog(
+            elapsedSec = uiState.elapsedSec,
+            onSave = {
                 showEndConfirmation = false
                 // The summary follows from ShowSummaryWhenFinished, as for a ride ended from the floating card.
                 scope.launch { viewModel.endRide() }
             },
+            onDiscard = {
+                showEndConfirmation = false
+                if (viewModel.discardRide()) onMinimize()
+            },
             onDismiss = { showEndConfirmation = false },
         )
     }
+}
+
+/** A Just Ride of [timedSec] against the rider's own best; [finished] once that time is up, though the ride may go on. */
+internal data class TimedRace(val standings: RaceStandings, val timedSec: Int, val finished: Boolean, val hidden: Boolean = false) {
+    val record: NewRecord? get() = standings.record.takeIf { finished }
+
+    /** Like a class of the same length ("30 min"), or a time of the rider's own ("25 min"). */
+    val lengthLabel: String
+        get() = if (standings.lengthCounts) LengthFilter.of(timedSec).shortLabel else "${timedSec / 60} min"
 }
 
 /** Stateless body of [InRideScreen], extracted for direct Compose testing and previews. */
@@ -114,12 +141,20 @@ internal fun InRideContent(
     onEndRide: () -> Unit,
     onStayPaused: () -> Unit,
     modifier: Modifier = Modifier,
+    race: TimedRace? = null,
+    onRaceHiddenChange: (Boolean) -> Unit = {},
+    celebrate: Boolean = false,
     musicPanel: @Composable () -> Unit = { NowPlayingPanel() },
-) {
+) = Box(modifier.fillMaxSize().background(OrColors.Background)) {
     val showDashboard = uiState.sensorsAvailable && !uiState.isPaused
     val manualPause = uiState.isPaused && !uiState.autoPaused
 
-    Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
+    // The sparks fly behind the numbers, which the rider still needs.
+    val record = race?.record
+    val show = if (record != null) rememberCelebration(celebrate, record) else null
+    if (record != null && show != null) Fireworks(record, show, centerY = 0.2f, modifier = Modifier.fillMaxSize())
+
+    Column(Modifier.fillMaxSize()) {
         uiState.goalProgress?.let { GoalHairline(it) }
 
         // Independent layout regions keep music, metrics and route progress from drawing over
@@ -172,6 +207,17 @@ internal fun InRideContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
         ) {
+            race?.takeIf { it.standings.racing }?.let {
+                ClassRaceStrip(
+                    race = it.standings,
+                    lengthLabel = it.lengthLabel,
+                    finished = it.finished,
+                    hidden = it.hidden,
+                    onHiddenChange = onRaceHiddenChange,
+                    modifier = Modifier.fillMaxHeight(),
+                    justRide = true,
+                )
+            }
             musicPanel()
             Box(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -196,6 +242,19 @@ internal fun InRideContent(
 
         // The class's bar. The stage above already says when the ride is paused or offline.
         RideMetricsDock(uiState = uiState, showNotices = false)
+    }
+
+    if (record != null && show != null) {
+        // Between the plane and the numbers.
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 100.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            HappyCrown(show)
+            OrLabel(record.headline, style = OrType.ScreenTitle, color = OrColors.OnBackground, modifier = Modifier.padding(top = OrSpacing.xs))
+            OrLabel(
+                "%.0f kJ · %s".format(record.kj, record.detail(race.lengthLabel, justRide = true)),
+                style = OrType.Body,
+                color = OrColors.OnBackground,
+            )
+        }
     }
 }
 

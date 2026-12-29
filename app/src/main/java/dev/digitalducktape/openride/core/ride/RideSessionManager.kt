@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -114,8 +115,8 @@ class RideSessionManager(
     private val _distanceMiles = MutableStateFlow(0.0)
     /**
      * Distance ridden so far, from the bike's speed, one tick at a time while Active (never while
-     * Paused). Display only: no ride column stores it. Kept here, not per screen, so a view that
-     * appears mid-ride (the floating overlay, #100) shows the whole ride's distance.
+     * Paused), persisted on [Ride.distanceMiles] when saved (#141). Kept here, not per screen, so a
+     * view that appears mid-ride (the floating overlay, #100) shows the whole ride's distance.
      */
     val distanceMiles: StateFlow<Double> = _distanceMiles.asStateFlow()
 
@@ -165,10 +166,11 @@ class RideSessionManager(
     fun requestRide(
         profileId: Long,
         videoId: String? = null,
+        classInfo: ClassInfo? = null,
         entry: RideEntry,
         route: Boolean,
     ): RideEntryResult {
-        if (start(profileId, videoId, entry = entry, route = route)) {
+        if (start(profileId, videoId, classInfo = classInfo, entry = entry, route = route)) {
             return RideEntryResult.Started(checkNotNull(activeSession.value))
         }
         return when (val current = state.value) {
@@ -187,6 +189,7 @@ class RideSessionManager(
 
     private var profileId: Long = 0
     private var videoId: String? = null
+    private var classInfo: ClassInfo? = null
     private var gamePlan: String? = null
     private var rideType: RideType = RideType.JUST_RIDE
 
@@ -211,10 +214,15 @@ class RideSessionManager(
     private var maxCadenceSeen: Int = 0
     private var maxPowerSeen: Int = 0
 
+    private var classEffort = ClassEffort()
+    private var lastClassPositionSec: Double? = null
+    private var classPositionAgeSec = 0
+
     /**
      * Starts a new ride for [profileId]. No-op if not currently [RideSessionState.Idle].
      * [videoId] is the class the ride plays in the in-app player (v2), recorded on the
      * persisted ride for the Classes tab's "taken" badges; `null` for a Quick Start.
+     * [classInfo] is what that class is called, saved with it.
      * [gamePlan] is the mini-games session plan the ride records (#35), saved as
      * [Ride.gamePlan]; `null` for any other ride. [entry] and [route] (a GPX route is loaded) only
      * feed `ride_start` telemetry.
@@ -225,6 +233,7 @@ class RideSessionManager(
         profileId: Long,
         videoId: String? = null,
         gamePlan: String? = null,
+        classInfo: ClassInfo? = null,
         entry: RideEntry,
         route: Boolean,
     ): Boolean = synchronized(sessionLock) {
@@ -232,6 +241,7 @@ class RideSessionManager(
 
         this.profileId = profileId
         this.videoId = videoId
+        this.classInfo = classInfo
         this.gamePlan = gamePlan
         rideStartEpochMs = epochMillisProvider()
         val candidateRideId = (rideStartEpochMs / 1000L).toInt().takeIf { it != 0 } ?: 1
@@ -247,10 +257,13 @@ class RideSessionManager(
         sumResistance = 0
         maxCadenceSeen = 0
         maxPowerSeen = 0
+        classEffort = ClassEffort()
+        lastClassPositionSec = null
         _elapsedSec.value = 0
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
+        recordCelebrated = false
         resetFreewheelTracking()
         classPlayback.clear()
 
@@ -271,6 +284,9 @@ class RideSessionManager(
         emitLifecycle(RideLifecycleSignal.ACTIVE)
         return true
     }
+
+    /** Whether the rider has seen the celebration of this ride's record, if it's a timed Just Ride with one. */
+    var recordCelebrated: Boolean = false
 
     /**
      * Whether the freewheel auto-pause may fire. A game plan turns it off while the rider is
@@ -396,7 +412,9 @@ class RideSessionManager(
     }
 
     private suspend fun saveRide(classFinished: Boolean): Ride {
-        val savedSamples = synchronized(sessionLock) { sampleBuffer.toList() }
+        val (savedSamples, savedDistanceMiles) = synchronized(sessionLock) {
+            sampleBuffer.toList() to _distanceMiles.value
+        }
         val aggregates = _liveAggregates.value
         val outputKj = aggregates.outputKj
         // Common indoor-cycling approximation: kcal ~= kJ x 0.96 (roughly accounting for
@@ -410,6 +428,11 @@ class RideSessionManager(
         } catch (e: Exception) {
             null
         }
+
+        val playback = videoId?.let(classPlayback::bookmark)
+        // The player knows the length best; the catalog's stands in until it has reported one.
+        val timed = timedGoal
+        val classLengthSec = if (timed != null) timed.classLengthSec else playback?.durationSec?.roundToInt() ?: classInfo?.lengthSec
 
         val ride = Ride(
             profileId = profileId,
@@ -425,6 +448,14 @@ class RideSessionManager(
             videoId = videoId,
             gamePlan = gamePlan,
             maxHeartRateBpm = rideMaxHr,
+            classTitle = classInfo?.title,
+            classCreator = classInfo?.creator,
+            classLengthSec = classLengthSec,
+            classFinished = if (timed != null) _elapsedSec.value >= timed.targetSec else playback?.let { classFinished || it.finished },
+            classOutputKj = aggregates.classSec?.let { aggregates.classOutputKj },
+            goalSec = (goal.value as? RideGoal.Duration)?.targetSec,
+            goalKj = (goal.value as? RideGoal.Output)?.targetKj,
+            distanceMiles = savedDistanceMiles,
         )
 
         val rideId = rideRepository.saveRide(ride, savedSamples)
@@ -553,6 +584,7 @@ class RideSessionManager(
 
                     val newElapsed = _elapsedSec.value + 1
                     _elapsedSec.value = newElapsed
+                    val classSec = classSecond()
                     sampleBuffer.add(
                         RideSample(
                             rideId = 0L, // resolved to the real generated id by RideRepository.saveRide
@@ -561,6 +593,7 @@ class RideSessionManager(
                             resistance = metrics.resistancePercent,
                             power = metrics.powerWatts,
                             heartRateBpm = heartRateBpm.value,
+                            classSec = classSec,
                         ),
                     )
                     val windowStart = (sampleBuffer.size - RECENT_SAMPLE_WINDOW_SEC).coerceAtLeast(0)
@@ -570,6 +603,7 @@ class RideSessionManager(
                     sumCadence += metrics.cadenceRpm
                     sumPower += metrics.powerWatts
                     sumResistance += metrics.resistancePercent
+                    classEffort.add(classSec, metrics.powerWatts)
                     maxCadenceSeen = max(maxCadenceSeen, metrics.cadenceRpm)
                     maxPowerSeen = max(maxPowerSeen, metrics.powerWatts)
 
@@ -581,6 +615,8 @@ class RideSessionManager(
                         avgResistance = (sumResistance / n).toInt(),
                         // Each 1 Hz power sample represents one second of energy.
                         outputKj = sumPower / 1000.0,
+                        classSec = classEffort.second,
+                        classOutputKj = classEffort.joules / 1000.0,
                     )
 
                     // Freewheel detection (PRD #20/T20): once the rider has actually pedaled this
@@ -600,6 +636,73 @@ class RideSessionManager(
                     }
                 }
             }
+        }
+    }
+
+    /** The time a Just Ride is raced over; `null` for any other ride, and for one without a time. */
+    val timedGoal: RideGoal.Duration?
+        get() = (_goal.value as? RideGoal.Duration)?.takeIf { videoId == null && gamePlan == null }
+
+    /**
+     * Which second of the class the rider is in, or `null` while its video isn't moving. A timed Just
+     * Ride is a class without a video: it runs with the clock, and is over when its time is up.
+     */
+    private fun classSecond(): Int? {
+        timedGoal?.let { goal -> return (_elapsedSec.value - 1).takeIf { it < goal.targetSec } }
+        val playback = videoId?.let(classPlayback::bookmark) ?: return null
+        // A live stream reports no length, and no place that a later take could come back to.
+        val lengthSec = playback.durationSec?.toInt()?.takeIf { playback.stage == ClassStage.PLAYING } ?: return null
+        classPositionAgeSec = if (playback.positionSec == lastClassPositionSec) classPositionAgeSec + 1 else 0
+        lastClassPositionSec = playback.positionSec
+        if (classPositionAgeSec > ClassPlayback.MAX_POSITION_AGE_SEC) return null
+        return (playback.positionSec.toInt() + classPositionAgeSec).coerceAtMost(lengthSec)
+    }
+
+    /**
+     * The rider's own past rides that this class, [lengthSec] long, can race: the best finished take of
+     * it, and the best finished class of [sameLength]. One ride that is both races once, as the take.
+     * A timed Just Ride races the same way ([course]).
+     */
+    suspend fun raceRivals(lengthSec: Int, sameLength: (Int) -> Boolean): Map<Racer, ClassPace> {
+        val session = activeSession.value ?: return emptyMap()
+        val timed = timedGoal
+        val course: Any = videoId ?: timed?.targetSec ?: return emptyMap()
+        return try {
+            val finished = rideRepository.observeHistory(session.profileId).first()
+                .filter { it.countsForPr && it.classFinished == true && (it.classOutputKj ?: 0.0) > 0 }
+                .sortedByDescending { it.classOutputKj }
+            val take = finished.filter { it.course == course }
+                .firstNotNullOfOrNull { ride -> ClassPace.of(rideRepository.getSamples(ride.id))?.let { ride.id to it } }
+            val lengthBest = finished.firstOrNull { it.classLengthSec?.let(sameLength) == true }.takeIf { timed == null || timed.classLengthSec != null }
+            buildMap {
+                if (lengthBest != null && lengthBest.id != take?.first) {
+                    put(Racer.LENGTH_BEST, ClassPace.even(lengthBest.classOutputKj!!, lengthSec))
+                }
+                if (take != null) put(Racer.THIS_CLASS, take.second)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap() // Only costs the ride its race.
+        }
+    }
+
+    /** What [raceRivals] would have had to beat before the rider reset their PRs, in kJ; empty if they never did. */
+    suspend fun bestsBeforeReset(sameLength: (Int) -> Boolean): Map<Racer, Double> {
+        val session = activeSession.value ?: return emptyMap()
+        val timed = timedGoal
+        val course: Any = videoId ?: timed?.targetSec ?: return emptyMap()
+        return try {
+            val old = rideRepository.observeHistory(session.profileId).first()
+                .filter { !it.countsForPr && it.classFinished == true && (it.classOutputKj ?: 0.0) > 0 }
+            buildMap {
+                old.filter { it.course == course }.maxOfOrNull { it.classOutputKj!! }?.let { put(Racer.THIS_CLASS, it) }
+                old.filter { it.classLengthSec?.let(sameLength) == true }.maxOfOrNull { it.classOutputKj!! }?.let { put(Racer.LENGTH_BEST, it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap() // Only costs the ride its celebration.
         }
     }
 

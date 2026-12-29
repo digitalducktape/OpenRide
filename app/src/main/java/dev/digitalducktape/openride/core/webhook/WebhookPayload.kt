@@ -2,9 +2,11 @@ package dev.digitalducktape.openride.core.webhook
 
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.Ride
+import dev.digitalducktape.openride.core.units.UnitSystem
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -43,7 +45,7 @@ data class WebhookSource(
     val installId: String,
 )
 
-/** One saved ride's summary. [calories] and [avgHeartRate] are left out when there's no value. */
+/** One saved ride's summary. Optional fields ([calories], [avgHeartRate], [distanceMeters]) are left out when absent. */
 @Serializable
 data class WebhookRide(
     /** [Ride.uuid], stable across reinstalls and backup restores. */
@@ -63,6 +65,7 @@ data class WebhookRide(
     val outputKj: Double,
     val calories: Int? = null,
     val avgHeartRate: Int? = null,
+    val distanceMeters: Double? = null,
 )
 
 object WebhookPayloads {
@@ -86,6 +89,7 @@ object WebhookPayloads {
         outputKj = ride.outputKj,
         calories = ride.calories,
         avgHeartRate = avgHeartRate,
+        distanceMeters = ride.distanceMiles?.let { (UnitSystem.milesToMeters(it) * 100.0).roundToLong() / 100.0 },
     )
 
     fun encode(envelope: WebhookEnvelope): String = json.encodeToString(WebhookEnvelope.serializer(), envelope)

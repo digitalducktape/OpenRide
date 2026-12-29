@@ -25,8 +25,9 @@ import java.util.Locale
  * base schema's own `<HeartRateBpm>` element and is omitted entirely for samples/rides with
  * none, rather than emitting a fabricated zero.
  *
- * Distance/speed have no dedicated field on [Ride]/[RideSample] (only cadence/resistance/
- * power are persisted) — they're reconstructed here the same way the live ride screen derives
+ * Per-second speed and cumulative distance have no dedicated field on [RideSample] (only
+ * cadence/resistance/power are persisted) — they're reconstructed here the same way the live
+ * ride screen and [dev.digitalducktape.openride.core.ride.distanceMilesFromSamples] derive
  * them, via [pelotonSpeedMphFromPower], accumulated one second at a time.
  */
 object TcxExporter {

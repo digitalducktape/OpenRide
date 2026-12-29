@@ -7,6 +7,7 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileDao
 import dev.digitalducktape.openride.core.data.RideDao
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
+import dev.digitalducktape.openride.core.ride.distanceMilesFromSamples
 import java.util.Base64
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -96,6 +97,21 @@ class BackupRepository(
         val restoredProfiles = snapshot.profiles.map { backup ->
             backup.toEntity().copy(avatarPhotoPath = restorePhoto(backup))
         }
+        val restoredSamples = snapshot.samples.map { it.toEntity() }
+        val samplesByRideId = if (snapshot.rides.any { it.distanceMiles == null }) {
+            restoredSamples.groupBy { it.rideId }
+        } else {
+            emptyMap()
+        }
+        val restoredRides = snapshot.rides.map { backup ->
+            val entity = backup.toEntity()
+            if (entity.distanceMiles != null) {
+                entity
+            } else {
+                val rideSamples = samplesByRideId[entity.id].orEmpty()
+                if (rideSamples.isNotEmpty()) entity.copy(distanceMiles = distanceMilesFromSamples(rideSamples)) else entity
+            }
+        }
         database.withTransaction {
             gameResultDao?.deleteAll()
             rideDao.deleteAllSamples()
@@ -103,8 +119,8 @@ class BackupRepository(
             profileDao.deleteAll()
 
             profileDao.insertAll(restoredProfiles)
-            rideDao.insertRides(snapshot.rides.map { it.toEntity() })
-            rideDao.insertSamples(snapshot.samples.map { it.toEntity() })
+            rideDao.insertRides(restoredRides)
+            rideDao.insertSamples(restoredSamples)
             gameResultDao?.insertAll(snapshot.gameResults.map { it.toEntity() })
         }
         onProfilesReplaced(restoredProfiles.map { it.uuid }.toSet())

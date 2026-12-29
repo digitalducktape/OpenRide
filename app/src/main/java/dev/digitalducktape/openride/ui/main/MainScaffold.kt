@@ -41,6 +41,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.ride.RideEntryResult
+import dev.digitalducktape.openride.ui.navigation.chooseClass
 import dev.digitalducktape.openride.ui.navigation.rememberRideEntryHandler
 import dev.digitalducktape.openride.ui.navigation.requestGames
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
@@ -62,11 +63,13 @@ import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.component.OrNavBar
 import dev.digitalducktape.openride.ui.designsystem.component.OrNavBarItem
 import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
+import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.classes.ClassesViewModel
 import dev.digitalducktape.openride.ui.games.GamesLauncherScreen
 import dev.digitalducktape.openride.ui.games.launchGames
 import dev.digitalducktape.openride.ui.history.HistoryRoute
 import dev.digitalducktape.openride.ui.history.HistoryViewModel
+import dev.digitalducktape.openride.ui.history.Redo
 import dev.digitalducktape.openride.ui.home.HomeRoute
 import dev.digitalducktape.openride.ui.home.HomeViewModel
 import dev.digitalducktape.openride.ui.navigation.Destinations
@@ -87,6 +90,7 @@ import dev.digitalducktape.openride.ui.profile.ProfileTabViewModel
 fun MainScaffold(
     appContainer: AppContainer,
     outerNavController: NavHostController,
+    onOpenClassPage: (ClassChoice) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val innerNavController = rememberNavController()
@@ -115,7 +119,9 @@ fun MainScaffold(
                 appContainer.activeProfileHolder,
                 appContainer.profileRepository,
                 appContainer.rideSessionManager,
+                appContainer.rideRepository,
                 routeLoaded = { appContainer.routeHolder.activeRoute.value != null },
+                units = appContainer.unitsSettings.system,
             )
         },
     )
@@ -132,7 +138,14 @@ fun MainScaffold(
         },
     )
     val historyViewModel: HistoryViewModel = viewModel(
-        factory = viewModelFactory { HistoryViewModel(appContainer.activeProfileHolder, appContainer.rideRepository, appContainer.telemetry) },
+        factory = viewModelFactory {
+            HistoryViewModel(
+                appContainer.activeProfileHolder,
+                appContainer.rideRepository,
+                appContainer.telemetry,
+                units = appContainer.unitsSettings.system,
+            )
+        },
     )
     val profileViewModel: ProfileTabViewModel = viewModel(
         factory = viewModelFactory {
@@ -157,6 +170,7 @@ fun MainScaffold(
     val elapsed by manager.elapsedSec.collectAsState()
     val autoPaused by manager.autoPaused.collectAsState()
     val requestRide = rememberRideEntryHandler(manager, outerNavController)
+    val chooseClass = { choice: ClassChoice -> manager.chooseClass(choice, onOpenClassPage, requestRide) }
     var showRiderWarning by remember { mutableStateOf(false) }
 
     fun openGames() = requestRide { manager.requestGames { launchGames(context) } }
@@ -168,6 +182,20 @@ fun MainScaffold(
                 manager.activeSession.value?.let { RideEntryResult.Existing(it) } ?: RideEntryResult.Rejected
             RideSessionState.Idle -> RideEntryResult.Rejected
         }
+    }
+
+    var confirmResetPrs by remember { mutableStateOf(false) }
+    if (confirmResetPrs) {
+        OrConfirmDialog(
+            title = "Reset PRs for ${activeProfile?.name ?: "this rider"}?",
+            text = "Are you sure? This is permanent. Every PR and crown goes, and you start fresh. Your rides and totals stay.",
+            confirmText = "Reset PRs",
+            onDismiss = { confirmResetPrs = false },
+            onConfirm = {
+                confirmResetPrs = false
+                historyViewModel.resetPrs()
+            },
+        )
     }
 
     if (showRiderWarning) {
@@ -226,7 +254,7 @@ fun MainScaffold(
                         text = "Random ride",
                         enabled = classGrid?.isNotEmpty() ?: classRows.any { it.videos.isNotEmpty() },
                         onClick = {
-                            classesViewModel.randomVideo()?.let { video -> requestRide { classesViewModel.startRideForVideo(video) } }
+                            classesViewModel.randomVideo()?.let { video -> chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video) }) }
                         },
                     )
                     TopLevelDestination.History -> if (history?.rows?.isNotEmpty() == true) {
@@ -302,13 +330,21 @@ fun MainScaffold(
                 HomeRoute(
                     viewModel = homeViewModel,
                     onRideRequest = requestRide,
+                    onRideAgain = { video -> requestRide { classesViewModel.startRideForVideo(video, fromHome = true) } },
+                    onOpenClass = { video ->
+                        chooseClass(ClassChoice(video) { classesViewModel.startRideForVideo(video, fromHome = true) })
+                    },
+                    onBrowseClasses = { length ->
+                        classesViewModel.showLength(length)
+                        navigateToTab(MainTabs.Classes)
+                    },
                     onOpenGames = ::openGames,
                 )
             }
             composable(MainTabs.Classes) {
                 ClassesRoute(
                     viewModel = classesViewModel,
-                    onRideRequest = requestRide,
+                    onClassChosen = chooseClass,
                     onOpenCreator = { sourceId ->
                         outerNavController.navigate(Destinations.creator(sourceId))
                     },
@@ -325,6 +361,13 @@ fun MainScaffold(
                     onRideSelected = { rideId ->
                         outerNavController.navigate(Destinations.rideSummary(rideId))
                     },
+                    onRideAgain = { redo ->
+                        when (redo) {
+                            is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video) })
+                            is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
+                        }
+                    },
+                    onResetPrs = { confirmResetPrs = true },
                 )
             }
             composable(MainTabs.Profile) {
@@ -358,6 +401,7 @@ fun MainScaffold(
                         // "switch rider": pairing is a full-screen flow, not a fifth tab.
                         outerNavController.navigate(Destinations.HrPairing)
                     },
+                    onResetPrs = { confirmResetPrs = true }.takeIf { history?.stats?.hasPrs == true },
                     onShowAbout = { outerNavController.navigate(Destinations.About) },
                     onShowTelemetryInfo = { outerNavController.navigate(Destinations.TelemetryInfo) },
                     onManageContentSources = {

@@ -49,6 +49,9 @@ object Destinations {
 
     fun videoRide(videoId: String) = "$VideoRideBase/$videoId"
 
+    /** A class before it starts: its length and the rider's own results on it. From anywhere classes are listed. */
+    const val ClassPage = "class_page"
+
     /** A creator's own page: their recent classes plus the playlists they've curated. */
     private const val CreatorBase = "creator"
     const val SourceIdArg = "sourceId"

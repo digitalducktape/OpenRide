@@ -28,6 +28,8 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.music.NowPlaying
 import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.RaceStandings
+import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -62,7 +64,16 @@ class VideoRideHudSnapshots {
         val graphMetric: EffortGraphMetric = EffortGraphMetric.OUTPUT,
         val remainingSec: Int? = null,
         val stage: ClassStage = ClassStage.PLAYING,
+        val race: RaceStandings? = null,
+        val raceHidden: Boolean = false,
+        val lengthLabel: String = "30 min",
+        val celebrate: Boolean = false,
     )
+
+    private fun race(lengthBest: Double?, thisClass: Double, you: Double = 160.0, gaining: Boolean = false, raceEnd: Double = 1.7): RaceStandings {
+        val kj = listOfNotNull(lengthBest?.let { Racer.LENGTH_BEST to it }, Racer.THIS_CLASS to thisClass, Racer.YOU to you).toMap()
+        return RaceStandings(kj.keys.sortedByDescending { kj.getValue(it) }, kj, (kj - Racer.YOU).mapValues { it.value * raceEnd }, gaining)
+    }
 
     private fun sampleIntervalWave(extreme: Boolean = false): List<RideSample> =
         List(150) { t ->
@@ -195,6 +206,14 @@ class VideoRideHudSnapshots {
             Shot("video-hud-hr-zones-lost", withZones(null)),
             Shot("video-hud-class-complete", liveHr, stage = ClassStage.COMPLETE),
             Shot("video-hud-cooldown", liveHr, stage = ClassStage.COOLDOWN),
+            Shot("video-hud-race-chasing", liveHr, remainingSec = 914, race = race(163.0, 156.0, gaining = true)),
+            Shot("video-hud-race-last-kj", liveHr, remainingSec = 914, race = race(160.7, 152.0, gaining = true)),
+            Shot("video-hud-race-leading", liveHr, remainingSec = 914, race = race(158.0, 152.0, gaining = true)),
+            Shot("video-hud-race-far-behind", liveHr.copy(elapsedSec = 5_025, goal = RideGoal.Output(250.0)), remainingSec = 4_100, race = race(1272.5, 1261.0, you = 1160.0, raceEnd = 1.5), lengthLabel = "10–15 min"),
+            Shot("video-hud-race-one-rival", liveHr, remainingSec = 914, race = race(null, 156.0)),
+            Shot("video-hud-race-hidden", liveHr, remainingSec = 914, race = race(163.0, 156.0), raceHidden = true),
+            Shot("video-hud-race-result", liveHr, stage = ClassStage.COMPLETE, race = race(156.0, 150.0, raceEnd = 1.0)),
+            Shot("video-hud-record-class", liveHr, stage = ClassStage.COMPLETE, race = race(170.0, 150.0, raceEnd = 1.0)),
         )
 
         var shot by mutableStateOf(cases.first())
@@ -214,6 +233,9 @@ class VideoRideHudSnapshots {
                                 elapsedSec = shot.state.elapsedSec,
                                 onKeepRiding = {},
                                 onFinish = {},
+                                record = shot.race?.record,
+                                lengthLabel = shot.lengthLabel,
+                                celebrate = shot.celebrate,
                                 modifier = Modifier.padding(horizontal = 128.dp).fillMaxSize(),
                             )
                         } else Box( // Simulated 16:9 YouTube class video area centered inside the black viewport.
@@ -238,11 +260,12 @@ class VideoRideHudSnapshots {
                             )
                         }
                         if (shot.hudVisible) {
-                            VideoElapsedPanel(
-                                uiState = shot.state,
-                                modifier = Modifier.align(Alignment.TopStart),
-                                remainingSec = shot.remainingSec,
-                            )
+                            Column(Modifier.align(Alignment.TopStart).fillMaxHeight()) {
+                                VideoElapsedPanel(uiState = shot.state, remainingSec = shot.remainingSec)
+                                shot.race?.let {
+                                    ClassRaceStrip(it, shot.lengthLabel, shot.stage != ClassStage.PLAYING, shot.raceHidden, onHiddenChange = {}, modifier = Modifier.weight(1f))
+                                }
+                            }
                             Column(
                                 modifier = Modifier.align(Alignment.TopEnd),
                                 horizontalAlignment = Alignment.End,
@@ -309,6 +332,16 @@ class VideoRideHudSnapshots {
             shot = c
             compose.waitForIdle()
             save(File(dir, "${c.name}.png"))
+        }
+
+        // The record's celebration, a tenth of a second apart.
+        shot = cases.first()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        shot = cases.first { it.name == "video-hud-race-result" }.copy(celebrate = true)
+        repeat(98) {
+            compose.mainClock.advanceTimeBy(100)
+            save(File(dir, "record-$it.png"))
         }
     }
 

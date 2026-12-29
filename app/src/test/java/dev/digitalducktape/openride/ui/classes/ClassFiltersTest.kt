@@ -55,20 +55,34 @@ class ClassFiltersTest {
 
     @Test
     fun `length buckets are inclusive at their lower bound and exclusive at their upper`() {
-        assertTrue(ClassFiltering.matchesLength(video("a", 19 * 60, 0L), LengthFilter.Under20))
-        assertFalse(ClassFiltering.matchesLength(video("b", 20 * 60, 0L), LengthFilter.Under20))
-        assertTrue(ClassFiltering.matchesLength(video("c", 20 * 60, 0L), LengthFilter.From20To30))
-        assertFalse(ClassFiltering.matchesLength(video("d", 30 * 60, 0L), LengthFilter.From20To30))
-        assertTrue(ClassFiltering.matchesLength(video("e", 30 * 60, 0L), LengthFilter.From30To45))
-        assertTrue(ClassFiltering.matchesLength(video("f", 45 * 60, 0L), LengthFilter.Over45))
+        assertTrue(ClassFiltering.matchesLength(video("a", 25 * 60 - 1, 0L), LengthFilter.About20))
+        assertFalse(ClassFiltering.matchesLength(video("b", 25 * 60, 0L), LengthFilter.About20))
+        assertTrue(ClassFiltering.matchesLength(video("c", 25 * 60, 0L), LengthFilter.About30))
+    }
+
+    @Test
+    fun `a class a little over or under its advertised length lands in that length's bucket`() {
+        fun bucket(min: Int, sec: Int) = LengthFilter.entries
+            .filter { it != LengthFilter.Any && ClassFiltering.matchesLength(video("x", min * 60 + sec, 0L), it) }
+
+        assertEquals(listOf(LengthFilter.About15), bucket(10, 0))
+        assertEquals(listOf(LengthFilter.About15), bucket(15, 40))
+        assertEquals(listOf(LengthFilter.About20), bucket(19, 45))
+        assertEquals(listOf(LengthFilter.About20), bucket(21, 30))
+        assertEquals(listOf(LengthFilter.About30), bucket(29, 50))
+        assertEquals(listOf(LengthFilter.About30), bucket(30, 12))
+        assertEquals(listOf(LengthFilter.About45), bucket(44, 30))
+        assertEquals(listOf(LengthFilter.About45), bucket(46, 10))
+        assertEquals(listOf(LengthFilter.About60), bucket(58, 0))
+        assertEquals(listOf(LengthFilter.About60), bucket(90, 0))
     }
 
     @Test
     fun `a video with unknown duration matches no specific bucket`() {
         val unknown = video("x", null, 0L)
 
-        assertFalse(ClassFiltering.matchesLength(unknown, LengthFilter.Under20))
-        assertFalse(ClassFiltering.matchesLength(unknown, LengthFilter.Over45))
+        assertFalse(ClassFiltering.matchesLength(unknown, LengthFilter.About15))
+        assertFalse(ClassFiltering.matchesLength(unknown, LengthFilter.About60))
     }
 
     private fun rowsFor(category: CategoryFilter) =
@@ -125,7 +139,7 @@ class ClassFiltersTest {
         val filters = ClassFilters(
             category = CategoryFilter.Workout,
             sort = ClassSort.Newest,
-            length = LengthFilter.From20To30,
+            length = LengthFilter.About30,
         )
 
         assertEquals(listOf("w25"), ClassFiltering.grid(sections, filters, Random(0), emptySet()).map { it.id })
@@ -136,7 +150,7 @@ class ClassFiltersTest {
         assertTrue(ClassFilters().isDefaultBrowse)
         assertTrue(ClassFilters(category = CategoryFilter.Scenic).isDefaultBrowse)
         assertFalse(ClassFilters(sort = ClassSort.Oldest).isDefaultBrowse)
-        assertFalse(ClassFilters(length = LengthFilter.Over45).isDefaultBrowse)
+        assertFalse(ClassFilters(length = LengthFilter.About60).isDefaultBrowse)
     }
 
     @Test

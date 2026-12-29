@@ -68,7 +68,7 @@ class YouTubePageParser(private val nowEpochMs: () -> Long = System::currentTime
         return Video(
             id = id,
             title = title,
-            thumbnailUrl = firstImageUrl(thumbnail) ?: defaultThumbnailUrl(id),
+            thumbnailUrl = firstImageUrl(thumbnail) ?: youTubeThumbnailUrl(id),
             channelName = channelName,
             durationSec = durationBadges(thumbnail).firstNotNullOfOrNull(DurationText::toSeconds),
             publishedEpochMs = publishedEpochMs(metadata),
@@ -228,9 +228,6 @@ class YouTubePageParser(private val nowEpochMs: () -> Long = System::currentTime
 
     private fun JSONArray.objects(): List<JSONObject> =
         (0 until length()).mapNotNull { optJSONObject(it) }
-
-    private fun defaultThumbnailUrl(videoId: String) =
-        "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
     private companion object {
         /** See [collectLockups]'s KDoc for why this exists and why 200 is safely past real pages. */

@@ -60,6 +60,7 @@ class BackupRepositoryTest {
                 avgResistance = 47,
                 outputKj = 0.27,
                 calories = 26,
+                distanceMiles = dev.digitalducktape.openride.core.ride.distanceMilesFromSamples(samples),
             ),
             samples,
         )
@@ -113,6 +114,33 @@ class BackupRepositoryTest {
 
         assertEquals("just-ride:demo:minutes:20", rideRepository.getRide(rideId)?.gamePlan)
         assertEquals(listOf(result), db.gameResultDao().getForRide(rideId))
+    }
+
+    @Test
+    fun `restoring an older backup without distance backfills from samples and leaves sampleless rides null`() = runTest {
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAtEpochMs": 123,
+              "profiles": [{"id":1,"name":"Sam","avatarEmoji":"🚴","avatarColor":0,"weightKg":null,"ftp":200}],
+              "rides": [
+                {"id":10,"profileId":1,"startEpochMs":1000,"durationSec":2,"avgCadence":85,"maxCadence":90,"avgPower":150,"maxPower":150,"avgResistance":45,"outputKj":0.3,"calories":0},
+                {"id":11,"profileId":1,"startEpochMs":2000,"durationSec":1200,"avgCadence":80,"maxCadence":0,"avgPower":150,"maxPower":0,"avgResistance":40,"outputKj":180.0,"calories":173}
+              ],
+              "samples": [
+                {"rideId":10,"tSec":0,"cadence":85,"resistance":45,"power":150},
+                {"rideId":10,"tSec":1,"cadence":85,"resistance":45,"power":150}
+              ]
+            }
+        """.trimIndent()
+
+        backupRepository.restore(backupRepository.parse(legacyJson))
+
+        val withSamples = rideRepository.getRide(10)!!
+        val withoutSamples = rideRepository.getRide(11)!!
+        val expected = dev.digitalducktape.openride.core.ride.distanceMilesFromSamples(rideRepository.getSamples(10))
+        assertEquals(expected, withSamples.distanceMiles!!, 1e-9)
+        assertEquals(null, withoutSamples.distanceMiles)
     }
 
     @Test

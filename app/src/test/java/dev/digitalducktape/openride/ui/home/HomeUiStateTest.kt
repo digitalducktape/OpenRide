@@ -3,6 +3,8 @@ package dev.digitalducktape.openride.ui.home
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.ride.RideGoal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeUiStateTest {
@@ -16,21 +18,17 @@ class HomeUiStateTest {
     }
 
     @Test
-    fun `with no goal the button offers to set one`() {
-        val state = HomeUiState(goal = RideGoal.None)
-        assertEquals("No goal set", state.goalLabel)
-        assertEquals("Set goal", state.goalActionLabel)
+    fun `a goal the time buttons offer leaves the last one as Other`() {
+        for (goal in listOf(RideGoal.None, RideGoal.Duration(20 * 60), RideGoal.Duration(60 * 60))) {
+            assertFalse(HomeUiState(goal = goal).hasOtherGoal)
+            assertEquals("Other", HomeUiState(goal = goal).otherGoalLabel)
+        }
     }
 
     @Test
-    fun `a time goal reads in minutes and offers to change it`() {
-        val state = HomeUiState(goal = RideGoal.Duration(targetSec = 30 * 60))
-        assertEquals("Goal: 30 min", state.goalLabel)
-        assertEquals("Change goal", state.goalActionLabel)
-    }
-
-    @Test
-    fun `an output goal reads in whole kJ`() {
-        assertEquals("Goal: 300 kJ", HomeUiState(goal = RideGoal.Output(targetKj = 300.0)).goalLabel)
+    fun `any other goal is named on the last button`() {
+        assertTrue(HomeUiState(goal = RideGoal.Duration(25 * 60)).hasOtherGoal)
+        assertEquals("25 min", HomeUiState(goal = RideGoal.Duration(25 * 60)).otherGoalLabel)
+        assertEquals("300 kJ", HomeUiState(goal = RideGoal.Output(targetKj = 300.0)).otherGoalLabel)
     }
 }

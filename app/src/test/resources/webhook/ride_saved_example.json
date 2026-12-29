@@ -21,6 +21,7 @@
     "avgResistance": 36,
     "outputKj": 261.0,
     "calories": 251,
-    "avgHeartRate": 138
+    "avgHeartRate": 138,
+    "distanceMeters": 13679.42
   }
 }
