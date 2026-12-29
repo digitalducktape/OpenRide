@@ -159,7 +159,7 @@ object VideoHudLabels {
 
     /** Ride-state notice shown in [RideMetricsDock] (or the video hidden-HUD footer strip). */
     fun dockNotice(uiState: InRideUiState): VideoDockNotice? = when {
-        !uiState.sensorsAvailable -> VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection")
+        !uiState.sensorsAvailable -> VideoDockNotice("BIKE SENSORS OFFLINE", "Check the tablet cable")
         uiState.autoPaused -> VideoDockNotice("AUTO-PAUSED", "Pedal to resume")
         else -> null
     }

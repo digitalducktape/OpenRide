@@ -99,12 +99,15 @@ internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
     }
 }
 
-/** Steps through the workout's parts. Beside the countdown it changes, and well away from End. */
+/**
+ * Steps through the workout's parts, beside the countdown it changes and well away from End. The labels say
+ * "interval" because a plain Back and Skip read as the music's (bike test, 2026-12-29).
+ */
 @Composable
 internal fun IntervalSkipButtons(onSkip: (forward: Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-        OrSecondaryButton("Back", onClick = { onSkip(false) })
-        OrSecondaryButton("Skip", onClick = { onSkip(true) })
+        OrSecondaryButton("Previous interval", onClick = { onSkip(false) })
+        OrSecondaryButton("Next interval", onClick = { onSkip(true) })
     }
 }
 

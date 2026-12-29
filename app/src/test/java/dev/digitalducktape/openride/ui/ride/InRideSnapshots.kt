@@ -143,6 +143,7 @@ class InRideSnapshots {
             "short" to at(short.warmUpSec + 25, short),
             "route" to at(1_075).copy(routePosition = route),
             "route-paused" to at(1_075, state = ride(manualPaused = true)).copy(routePosition = route),
+            "sensors-lost" to at(1_075, state = ride(sensorsOffline = true)),
             "paused" to at(1_075, state = ride(manualPaused = true)),
             "auto-paused" to at(1_075, state = ride(watts = 0, autoPaused = true)),
             "cooldown-end" to at(IntervalWorkout.FourByFour.totalSec - 9),

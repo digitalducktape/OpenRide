@@ -171,15 +171,15 @@ class InRideScreenTest {
         val blocks = compose.onNode(hasContentDescription("4 rounds, 45 min. Now Hard 2 of 4")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("the workout is below the route", blocks.top >= route.bottom)
         assertTrue("the workout is above the bar", blocks.bottom <= bounds("CADENCE · RPM").top)
-        val back = bounds("Back")
-        val skip = bounds("Skip")
+        val back = bounds("Previous interval")
+        val skip = bounds("Next interval")
         assertTrue("Back clears the countdown's text", back.left > bounds("Effort 8–9 / 10, then 3 min recovery").right)
         assertTrue("Back and Skip are above the metrics", back.bottom <= bounds("CADENCE (RPM)").top)
         val end = bounds("End")
         assertTrue("Skip is well to the left of End", skip.right < end.left - end.width)
 
-        compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("Previous interval").performClick()
+        compose.onNodeWithText("Next interval").performClick()
         assertEquals(listOf(false, true), skips)
     }
 
@@ -276,13 +276,29 @@ class InRideScreenTest {
             }
         }
 
-        compose.onNodeWithText("BIKE CONNECTION LOST").assertIsDisplayed()
+        compose.onNodeWithText("SENSOR CONNECTION LOST").assertIsDisplayed()
         compose.onNodeWithText("Your recorded ride is intact").assertIsDisplayed()
         compose.onNodeWithText("05:00").assertIsDisplayed()
         compose.onNodeWithText("3.25 mi  ·  50 kJ").assertIsDisplayed()
-        compose.onNodeWithText("Reconnecting to bike…").assertIsDisplayed()
+        compose.onNodeWithText("Reconnecting to the sensors…").assertIsDisplayed()
         compose.onAllNodesWithText("OUTPUT (W)").assertCountEquals(0)
         compose.onNodeWithText("+3.5% grade  •  2.00 mi to go").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an interval workout's countdown stays when the sensors drop, since the workout carries on`() {
+        val state = InRideUiState(
+            elapsedSec = 1_075,
+            goal = RideGoal.Intervals(IntervalWorkout.FourByFour),
+            sessionState = RideSessionState.Active,
+            sensorsOffline = true,
+        )
+        compose.setContent { OpenRideTheme { InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}) } }
+
+        compose.onNodeWithText("SENSOR CONNECTION LOST").assertIsDisplayed()
+        compose.onNodeWithText("3:05").assertIsDisplayed()
+        compose.onNodeWithText("Hard 2 of 4").assertIsDisplayed()
+        compose.onNodeWithText("Next interval").assertIsDisplayed()
     }
 
     @Test

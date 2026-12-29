@@ -172,7 +172,8 @@ internal fun InRideContent(
         ) {
             Column(modifier = Modifier.align(Alignment.TopStart)) {
                 val cue = uiState.intervalCue
-                if (showDashboard && cue != null) {
+                // The workout runs on the ride's clock, so it carries on, and stays in view, without the sensors.
+                if (cue != null && !uiState.isPaused) {
                     IntervalHeader(uiState, cue)
                 } else if (showDashboard) {
                     Text(
@@ -236,7 +237,7 @@ internal fun InRideContent(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    !uiState.sensorsAvailable -> BikeConnectionLostStage(uiState)
+                    !uiState.sensorsAvailable -> SensorConnectionLostStage(uiState)
                     uiState.isPaused -> PausedStage(uiState, onPauseResume, onStayPaused)
                     else -> PrimaryDashboard(uiState)
                 }
@@ -416,13 +417,13 @@ private fun PausedStage(
 }
 
 @Composable
-private fun BikeConnectionLostStage(uiState: InRideUiState) {
+private fun SensorConnectionLostStage(uiState: InRideUiState) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
         Text(
-            text = "BIKE CONNECTION LOST",
+            text = "SENSOR CONNECTION LOST",
             style = OrType.StatValue,
             color = OrColors.Warning,
             textAlign = TextAlign.Center,
@@ -441,7 +442,7 @@ private fun BikeConnectionLostStage(uiState: InRideUiState) {
             style = OrType.Title,
             color = OrColors.OnBackground,
         )
-        Text("Reconnecting to bike…", style = OrType.Body, color = OrColors.OnSurfaceMuted)
+        Text("Reconnecting to the sensors…", style = OrType.Body, color = OrColors.OnSurfaceMuted)
     }
 }
 

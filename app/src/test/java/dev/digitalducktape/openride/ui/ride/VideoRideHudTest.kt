@@ -73,7 +73,7 @@ class VideoRideHudTest {
         assertTrue(VideoHudLabels.isLongElapsed(3_600))
         assertNull(VideoHudLabels.dockNotice(InRideUiState()))
         assertEquals(
-            VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection"),
+            VideoDockNotice("BIKE SENSORS OFFLINE", "Check the tablet cable"),
             VideoHudLabels.dockNotice(InRideUiState(sensorsOffline = true)),
         )
         assertEquals(
@@ -90,7 +90,7 @@ class VideoRideHudTest {
             VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(autoPaused = true)),
         )
         assertEquals(
-            VideoDockNotice("BIKE SENSORS OFFLINE", "Check bike connection"),
+            VideoDockNotice("BIKE SENSORS OFFLINE", "Check the tablet cable"),
             VideoHudLabels.hiddenHudNotice(manuallyPaused.copy(sensorsOffline = true)),
         )
         assertNull(VideoHudLabels.hiddenHudNotice(InRideUiState(sessionState = RideSessionState.Active)))
