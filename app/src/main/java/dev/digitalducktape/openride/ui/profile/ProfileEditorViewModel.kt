@@ -8,6 +8,8 @@ import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FtpValidation
 import dev.digitalducktape.openride.core.ride.HeartRateZoneRange
 import dev.digitalducktape.openride.core.ride.HeartRateZones
+import dev.digitalducktape.openride.core.telemetry.FtpSet
+import dev.digitalducktape.openride.core.telemetry.FtpSetFrom
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.ProfileCreated
 import dev.digitalducktape.openride.core.telemetry.Telemetry
@@ -222,11 +224,13 @@ class ProfileEditorViewModel(
         if (editActiveProfile) {
             val id = activeProfileHolder.activeProfileId.value ?: return false
             val historyRepo = ftpHistoryRepository
+            var ftpBefore: Int? = null
             if (historyRepo != null) {
                 val saved = historyRepo.saveProfileWithFtpHistory(
                     profileId = id,
                     buildProfile = { existing ->
-                        checkNotNull(existing).copy(
+                        ftpBefore = checkNotNull(existing).ftp
+                        existing.copy(
                             name = trimmedName,
                             avatarEmoji = current.avatarEmoji,
                             avatarColor = current.avatarColor,
@@ -241,6 +245,7 @@ class ProfileEditorViewModel(
                 if (saved == null) return false
             } else {
                 val existing = profileRepository.getProfile(id) ?: return false
+                ftpBefore = existing.ftp
                 profileRepository.updateProfile(
                     existing.copy(
                         name = trimmedName,
@@ -254,6 +259,7 @@ class ProfileEditorViewModel(
                     ),
                 )
             }
+            if (ftp != null && ftp != ftpBefore) telemetry.trackSafely { FtpSet(FtpSetFrom.MANUAL) }
         } else {
             val newProfile = Profile(
                 name = trimmedName,
@@ -271,6 +277,7 @@ class ProfileEditorViewModel(
             ) ?: profileRepository.createProfile(newProfile)
             activeProfileHolder.setActiveProfile(id)
             telemetry.trackSafely { ProfileCreated(hasPhoto = current.avatarPhotoPath != null) }
+            if (ftp != null) telemetry.trackSafely { FtpSet(FtpSetFrom.MANUAL) }
         }
         _uiState.value = _uiState.value.copy(saved = true)
         return true

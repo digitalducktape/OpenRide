@@ -22,7 +22,8 @@ class RideOverlayPolicyTest {
         permitted: Boolean = true,
         hidden: Boolean = false,
         endedHere: Boolean = false,
-    ) = RideOverlayPolicy.decide(state, isGameRide, appInFront, enabled, permitted, hidden, endedHere)
+        savedDismissed: Boolean = false,
+    ) = RideOverlayPolicy.decide(state, isGameRide, appInFront, enabled, permitted, hidden, endedHere, savedDismissed)
 
     @Test
     fun `the service runs for a recording app ride, paused or not, but never a games visit`() {
@@ -54,6 +55,15 @@ class RideOverlayPolicyTest {
         assertEquals(OverlayDecision.Show(OverlayContent.Saved), decide(state = finished, endedHere = true))
         assertEquals(OverlayDecision.StopService, decide(state = finished, endedHere = true, appInFront = true))
         assertEquals(OverlayDecision.StopService, decide(state = finished, endedHere = false))
+    }
+
+    @Test
+    fun `a ride that saved itself behind another app says so, even if nobody touched the card`() {
+        val autoSaved = finished.copy(autoSaved = true)
+        assertEquals(OverlayDecision.Show(OverlayContent.Saved), decide(state = autoSaved))
+        assertEquals(OverlayDecision.StopService, decide(state = autoSaved, savedDismissed = true))
+        assertEquals(OverlayDecision.StopService, decide(state = autoSaved, appInFront = true))
+        assertEquals(OverlayDecision.StopService, decide(state = autoSaved, permitted = false))
     }
 
     @Test

@@ -7,6 +7,8 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.WeightUnits
+import dev.digitalducktape.openride.core.telemetry.FtpSet
+import dev.digitalducktape.openride.core.telemetry.FtpSetFrom
 import dev.digitalducktape.openride.core.telemetry.ProfileCreated
 import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
 import dev.digitalducktape.openride.core.units.UnitSystem
@@ -349,6 +351,29 @@ class ProfileEditorViewModelTest {
         assertTrue(vm.save())
 
         assertEquals(emptyList<Any>(), telemetry.events)
+    }
+
+    @Test
+    fun `typing in an FTP is reported once, without the number, and an unchanged one isn't`() = runTest {
+        val telemetry = RecordingTelemetry()
+        val create = ProfileEditorViewModel(profileRepository, activeProfileHolder, telemetry = telemetry)
+        create.onNameChange("Sam")
+        create.onFtpChange("210")
+        assertTrue(create.save())
+        assertEquals(listOf(ProfileCreated(hasPhoto = false), FtpSet(FtpSetFrom.MANUAL)), telemetry.events)
+
+        telemetry.clear()
+        suspend fun edit(change: ProfileEditorViewModel.() -> Unit) {
+            val vm = ProfileEditorViewModel(profileRepository, activeProfileHolder, editActiveProfile = true, telemetry = telemetry)
+            vm.loadForEdit()
+            vm.change()
+            assertTrue(vm.save())
+        }
+        edit { onNameChange("Renamed") }
+        edit { onFtpChange("") }
+        assertEquals(emptyList<Any>(), telemetry.events)
+        edit { onFtpChange("230") }
+        assertEquals(listOf<Any>(FtpSet(FtpSetFrom.MANUAL)), telemetry.events)
     }
 
     // --- Birth year & Max HR ----------------------------------------------------------------

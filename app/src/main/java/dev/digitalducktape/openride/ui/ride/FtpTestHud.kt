@@ -359,7 +359,8 @@ private fun FtpTopCueSlot(live: FtpTestLiveState) {
                 .clip(CuePillShape)
                 .background(phaseAccent.copy(alpha = fillAlpha))
                 .border(2.dp, phaseAccent, CuePillShape)
-                .padding(horizontal = OrSpacing.xl, vertical = OrSpacing.sm + 2.dp),
+                // Exactly fills the 76 dp slot; any taller and it clips the second line.
+                .padding(horizontal = OrSpacing.xl, vertical = OrSpacing.sm),
         ) {
             Text(
                 text = shownPhase.headline,

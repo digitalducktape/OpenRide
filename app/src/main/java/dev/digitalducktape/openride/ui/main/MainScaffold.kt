@@ -178,7 +178,7 @@ fun MainScaffold(
     val sessionState by manager.state.collectAsState()
     val elapsed by manager.elapsedSec.collectAsState()
     val autoPaused by manager.autoPaused.collectAsState()
-    val requestRide = rememberRideEntryHandler(manager, outerNavController)
+    val requestRide = rememberRideEntryHandler(manager, outerNavController, appContainer.telemetry)
     val chooseClass = { choice: ClassChoice -> manager.chooseClass(choice, onOpenClassPage, requestRide) }
     var showRiderWarning by remember { mutableStateOf(false) }
 
@@ -199,24 +199,24 @@ fun MainScaffold(
     }
 
     var confirmResetPrs by remember { mutableStateOf(false) }
-    var showFtpTestStart by remember { mutableStateOf(false) }
-    if (showFtpTestStart) {
+    var ftpTestFrom by remember { mutableStateOf<RideEntry?>(null) }
+    ftpTestFrom?.let { from ->
         val audioPrefs by appContainer.intervalSettings.audioPrefs.collectAsState()
         FtpTestStartDialog(
             currentFtp = activeProfile?.ftp,
             audioPrefs = audioPrefs,
             onSetMuted = appContainer.intervalSettings::setMuted,
             onPreviewSound = GuidedTonePlayer::playPreview,
-            onDismiss = { showFtpTestStart = false },
+            onDismiss = { ftpTestFrom = null },
             onStart = {
-                showFtpTestStart = false
+                ftpTestFrom = null
                 val riderId = activeProfile?.id ?: return@FtpTestStartDialog
                 val test = FtpTestWorkout(targetFtpWatts = activeProfile?.ftp)
                 requestRide {
                     manager.requestFtpTest(
                         profileId = riderId,
                         test = test,
-                        entry = RideEntry.FTP_TEST,
+                        entry = from,
                         route = appContainer.routeHolder.activeRoute.value != null,
                     )
                 }
@@ -378,7 +378,7 @@ fun MainScaffold(
                         navigateToTab(MainTabs.Classes)
                     },
                     onOpenGames = { openGames(GamesEntry.HOME) },
-                    onStartFtpTest = { showFtpTestStart = true },
+                    onStartFtpTest = { ftpTestFrom = RideEntry.HOME_QUICK_START },
                 )
             }
             composable(MainTabs.Classes) {
@@ -405,7 +405,7 @@ fun MainScaffold(
                         when (redo) {
                             is Redo.OfClass -> chooseClass(ClassChoice(redo.video) { classesViewModel.startRideForVideo(redo.video, from = ClassSource.HISTORY) })
                             is Redo.OfJustRide -> requestRide { homeViewModel.rideAgain(redo.goal) }
-                            Redo.OfFtpTest -> showFtpTestStart = true
+                            Redo.OfFtpTest -> ftpTestFrom = RideEntry.HISTORY_RIDE_AGAIN
                         }
                     },
                     onResetPrs = { confirmResetPrs = true },

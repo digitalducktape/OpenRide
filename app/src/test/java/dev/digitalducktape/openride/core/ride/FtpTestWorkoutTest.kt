@@ -287,7 +287,8 @@ class FtpTestWorkoutTest {
             emptyList(),
         )
         val manager = RideSessionManager(FakeBikeDataSource(), rideRepo, backgroundScope)
-        val vm = RideSummaryViewModel(rideRepo, profileRepo, manager, rideId, ftpHistoryRepository = ftpRepo)
+        val telemetry = dev.digitalducktape.openride.core.telemetry.RecordingTelemetry()
+        val vm = RideSummaryViewModel(rideRepo, profileRepo, manager, rideId, telemetry, ftpHistoryRepository = ftpRepo)
         vm.load()
 
         assertNull(vm.suggestedFtp.value) // passive estimator disabled on FTP test rides
@@ -300,6 +301,10 @@ class FtpTestWorkoutTest {
         assertEquals(FtpSource.TEST_20, entry.source)
         assertEquals(210, entry.scoredAvgWatts)
         assertEquals(200, entry.ftpWatts)
+        assertEquals(
+            listOf<Any>(dev.digitalducktape.openride.core.telemetry.FtpSet(dev.digitalducktape.openride.core.telemetry.FtpSetFrom.TEST)),
+            telemetry.events,
+        )
     }
 
     @Test

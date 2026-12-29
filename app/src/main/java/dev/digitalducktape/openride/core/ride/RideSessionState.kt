@@ -13,5 +13,6 @@ sealed interface RideSessionState {
     data object Idle : RideSessionState
     data object Active : RideSessionState
     data object Paused : RideSessionState
-    data class Finished(val ride: Ride) : RideSessionState
+    /** [autoSaved]: nobody ended it; it saved itself after its goal, with the pedals still. */
+    data class Finished(val ride: Ride, val autoSaved: Boolean = false) : RideSessionState
 }

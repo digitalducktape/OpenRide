@@ -21,6 +21,11 @@ import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
+import dev.digitalducktape.openride.core.telemetry.RideConflict
+import dev.digitalducktape.openride.core.telemetry.RideConflictChoice
+import dev.digitalducktape.openride.core.telemetry.Telemetry
+import dev.digitalducktape.openride.core.telemetry.trackSafely
 import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -77,6 +82,7 @@ internal fun RideSessionManager.requestGames(open: () -> Unit): RideEntryResult 
 internal fun rememberRideEntryHandler(
     manager: RideSessionManager,
     navController: NavHostController,
+    telemetry: Telemetry = NoOpTelemetry,
 ): (() -> RideEntryResult) -> Unit {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -120,7 +126,13 @@ internal fun rememberRideEntryHandler(
         val canReplace = current === conflict.current && !conflict.current.isGameRide &&
             (state == RideSessionState.Active || state == RideSessionState.Paused)
         val canDiscard = canReplace && elapsed == 0
-        val dismiss = { if (!saving) pending = null }
+        fun answer(choice: RideConflictChoice) = telemetry.trackSafely { RideConflict(choice) }
+        val dismiss = {
+            if (!saving) {
+                answer(RideConflictChoice.CANCELLED)
+                pending = null
+            }
+        }
         AlertDialog(
             onDismissRequest = dismiss,
             containerColor = OrColors.Surface,
@@ -138,7 +150,7 @@ internal fun rememberRideEntryHandler(
                     val resumes = state == RideSessionState.Paused && !conflict.current.isGameRide
                     OrAccentButton(
                         if (resumes) "Resume current ride" else "Return to current ride",
-                        ::openCurrent, Modifier.fillMaxWidth(), enabled = !saving,
+                        { answer(RideConflictChoice.RETURNED); openCurrent() }, Modifier.fillMaxWidth(), enabled = !saving,
                     )
                     if (canReplace) {
                         OrSecondaryButton(
@@ -162,6 +174,7 @@ internal fun rememberRideEntryHandler(
                                                 val saved = manager.stop()
                                                 if (saved != null) manager.reset()
                                             }
+                                            answer(RideConflictChoice.REPLACED)
                                             pending = null
                                             saving = false
                                             handle(conflict.request)

@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.core.ride
 
 import android.util.Log
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
@@ -10,6 +11,8 @@ import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.BackUse
 import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.FtpTestResult
+import dev.digitalducktape.openride.core.telemetry.GoalFinishChoice
 import dev.digitalducktape.openride.core.telemetry.RideGoalKind
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
@@ -285,8 +288,13 @@ class RideSessionManager(
     private var lastClassPositionSec: Double? = null
     private var classPositionAgeSec = 0
 
-    // Scored-block tracking for an active FtpTestWorkout (guarded by sessionLock).
+    /** Each workout segment's fullest unbroken attempt (the latest, on a tie), as sample times. */
     private val guidedSegmentBounds = mutableMapOf<Int, IntRange>()
+    /** The attempt being ridden now; a skip starts a new one, so it never spans what came between. */
+    private var guidedRun: Pair<Int, IntRange>? = null
+    private var intervalSkipped = false
+
+    // Scored-block tracking for an active FtpTestWorkout (guarded by sessionLock).
     private var scoredStartSampleSec: Int? = null
     private var scoredEndSampleSec: Int? = null
     private var scoredSamplesCount: Int = 0
@@ -426,6 +434,8 @@ class RideSessionManager(
     /** Clears FTP test and guided-segment tracking for a fresh ride or after discard/reset. */
     private fun resetFtpTestTracking() {
         guidedSegmentBounds.clear()
+        guidedRun = null
+        intervalSkipped = false
         scoredStartSampleSec = null
         scoredEndSampleSec = null
         scoredSamplesCount = 0
@@ -559,6 +569,8 @@ class RideSessionManager(
         val target = if (forward) workout.skipForward(position) else workout.skipBack(position)
         if (target == position) return
         _intervalOffsetSec.value = target - elapsed
+        guidedRun = null
+        intervalSkipped = true
         if (!isGameRide) {
             workout.beepAt(target)?.let { _guidedCueEvents.tryEmit(it) }
         }
@@ -711,7 +723,7 @@ class RideSessionManager(
                     false
                 }
             }
-            if (shouldStop) stop()
+            if (shouldStop) stop(classFinished = false, autoSaved = true)
         }
     }
 
@@ -720,15 +732,18 @@ class RideSessionManager(
      * transaction (via [RideRepository.saveRide]). Concurrent calls await the same save,
      * owned by [scope]; the first caller's [classFinished] is the one reported. Returns the persisted [Ride], or `null` if no ride is running or saving.
      */
-    suspend fun stop(classFinished: Boolean = false): Ride? {
+    suspend fun stop(classFinished: Boolean = false): Ride? = stop(classFinished, autoSaved = false)
+
+    private suspend fun stop(classFinished: Boolean, autoSaved: Boolean): Ride? {
         val callerJob = currentCoroutineContext()[Job]
         val save = synchronized(sessionLock) {
             saveInFlight?.takeUnless { it.isCompleted }?.let { return@synchronized it }
             val current = _state.value
             if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return null
 
+            val goalFinish = goalFinishLocked(autoSaved)
             // Publish the shared save before any caller can start it.
-            val pending = scope.async(start = CoroutineStart.LAZY) { saveRide(classFinished) }
+            val pending = scope.async(start = CoroutineStart.LAZY) { saveRide(classFinished, autoSaved, goalFinish) }
             saveInFlight = pending
             tickerJob?.cancel()
             tickerJob = null
@@ -744,7 +759,19 @@ class RideSessionManager(
         return save.await()
     }
 
-    private suspend fun saveRide(classFinished: Boolean): Ride {
+    /**
+     * How a Just Ride's goal went, for `ride_end`; null for any other ride. Read before the prompt is
+     * cleared. Ending the ride any way at all once the goal is reached counts as finishing.
+     */
+    private fun goalFinishLocked(autoSaved: Boolean): GoalFinishChoice? = when {
+        _goal.value == RideGoal.None || videoId != null || gamePlan != null -> null
+        autoSaved -> GoalFinishChoice.AUTO_SAVED
+        _goalCompletion.value == GoalCompletion.KeptRiding -> GoalFinishChoice.KEPT_RIDING
+        _goalCompletion.value == GoalCompletion.Prompting || isGoalReachedLocked() -> GoalFinishChoice.FINISHED
+        else -> GoalFinishChoice.NOT_REACHED
+    }
+
+    private suspend fun saveRide(classFinished: Boolean, autoSaved: Boolean, goalFinish: GoalFinishChoice?): Ride {
         var savedDistanceMiles = 0.0
         val (savedSamples, ftpOutcome, workoutJson) = synchronized(sessionLock) {
             closeOpenScoredManualPause()
@@ -826,9 +853,9 @@ class RideSessionManager(
         }
         synchronized(sessionLock) {
             if (videoId != null) runCatching { onClassEnded(savedRide.durationSec.toLong(), classFinished) }
-            _state.value = RideSessionState.Finished(savedRide)
+            _state.value = RideSessionState.Finished(savedRide, autoSaved)
             emitLifecycle(RideLifecycleSignal.FINISHED)
-            reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec)
+            reportEnd(RideOutcome.SAVED, DiscardReason.NONE, ride.durationSec, goalFinish, savedRide.ftpTestStatus, guidedUse())
         }
         return savedRide
     }
@@ -844,6 +871,8 @@ class RideSessionManager(
         if (current !is RideSessionState.Active && current !is RideSessionState.Paused) return
 
         val activeSec = _elapsedSec.value
+        val goalFinish = goalFinishLocked(autoSaved = false)
+        val guided = guidedUse()
 
         tickerJob?.cancel()
         tickerJob = null
@@ -867,7 +896,7 @@ class RideSessionManager(
         _activeSession.value = null
         _state.value = RideSessionState.Idle
         emitLifecycle(RideLifecycleSignal.DISCARDED)
-        reportEnd(RideOutcome.DISCARDED, reason, activeSec)
+        reportEnd(RideOutcome.DISCARDED, reason, activeSec, goalFinish, ftpTest = null, guided)
     }
 
     /** The rider's answer to Back's "Leave ride screen?". Only feeds `ride_end` telemetry. */
@@ -885,9 +914,23 @@ class RideSessionManager(
         rideTracker?.markRace(hidden)
     }
 
+    /** What `ride_end` says about a workout: whether Previous or Next interval was used. */
+    private class GuidedUse(val skipped: Boolean)
+
+    /** Null unless this ride is a guided workout. */
+    private fun guidedUse(): GuidedUse? =
+        if (_goal.value.guidedWorkout != null && !isGameRide) GuidedUse(intervalSkipped) else null
+
     /** Sends `ride_end`. [activeSec] is riding time only: the ticker runs while Active, so pauses (and a
      *  games hub visit, which pauses the ride) are not in it. Never throws. */
-    private fun reportEnd(outcome: RideOutcome, reason: DiscardReason, activeSec: Int) {
+    private fun reportEnd(
+        outcome: RideOutcome,
+        reason: DiscardReason,
+        activeSec: Int,
+        goalFinish: GoalFinishChoice?,
+        ftpTest: FtpTestStatus?,
+        guided: GuidedUse?,
+    ) {
         runCatching {
             val summary = rideTracker?.end() ?: RideSummary.EMPTY
             telemetry.track(
@@ -908,6 +951,10 @@ class RideSessionManager(
                     back = summary.back,
                     classFinish = summary.classFinish,
                     race = summary.race,
+                    goalFinish = goalFinish,
+                    ftpTest = ftpTest?.let(FtpTestResult::of),
+                    cues = guided?.let { summary.cues },
+                    intervalSkipped = guided?.skipped,
                 ),
             )
         }
@@ -989,11 +1036,11 @@ class RideSessionManager(
                     if (guidedWorkout != null && !isGameRide) {
                         val sampleTSec = newElapsed - 1
                         guidedWorkout.cueAt(sampleTSec + _intervalOffsetSec.value)?.let { segCue ->
-                            val existing = guidedSegmentBounds[segCue.index]
-                            guidedSegmentBounds[segCue.index] = if (existing == null) {
-                                sampleTSec..sampleTSec
-                            } else {
-                                minOf(existing.first, sampleTSec)..maxOf(existing.last, sampleTSec)
+                            val run = (guidedRun?.takeIf { it.first == segCue.index }?.second?.first ?: sampleTSec)..sampleTSec
+                            guidedRun = segCue.index to run
+                            val fullest = guidedSegmentBounds[segCue.index]
+                            if (fullest == null || run.last - run.first >= fullest.last - fullest.first) {
+                                guidedSegmentBounds[segCue.index] = run
                             }
                         }
                         guidedWorkout.beepAt(newElapsed + _intervalOffsetSec.value)?.let { _guidedCueEvents.tryEmit(it) }

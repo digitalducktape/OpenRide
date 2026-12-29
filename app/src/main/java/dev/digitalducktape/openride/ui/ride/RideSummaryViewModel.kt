@@ -21,6 +21,8 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.course
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
 import dev.digitalducktape.openride.core.telemetry.ExportFormat
+import dev.digitalducktape.openride.core.telemetry.FtpSet
+import dev.digitalducktape.openride.core.telemetry.FtpSetFrom
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideDeleted
 import dev.digitalducktape.openride.core.telemetry.RideExport
@@ -157,13 +159,16 @@ class RideSummaryViewModel(
         try {
             val repo = ftpHistoryRepository
             if (repo != null) {
-                repo.applyRideFtp(
+                val applied = repo.applyRideFtp(
                     profileId = ride.profileId,
                     rideId = ride.id,
                     ftpWatts = ftp,
                     source = source,
                     scoredAvgWatts = testAvg,
                 )
+                if (applied) {
+                    telemetry.trackSafely { FtpSet(if (source == FtpSource.TEST_20) FtpSetFrom.TEST else FtpSetFrom.ESTIMATE) }
+                }
             } else {
                 val profile = profileRepository.getProfile(ride.profileId) ?: return
                 profileRepository.updateProfile(profile.copy(ftp = ftp))

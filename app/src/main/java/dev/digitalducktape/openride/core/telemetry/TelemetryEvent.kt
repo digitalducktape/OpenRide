@@ -65,7 +65,8 @@ data class RideStart(
  * [music] is omitted (null) for games rides, which report music in `games_visit_end`; classes send `none`.
  * [overlay], [overlayView] and [endedFrom] (#100) are omitted (null) for games rides, which never
  * use the floating card. [back] and [race] are omitted for games rides too, and [classFinish] unless a class
- * played to its end.
+ * played to its end. [goalFinish] is only for a Just Ride with a goal, [ftpTest] for a saved FTP test,
+ * and [cues] and [intervalSkipped] for a guided workout (intervals or an FTP test).
  */
 data class RideEnd(
     val type: RideType,
@@ -83,6 +84,10 @@ data class RideEnd(
     val back: BackUse? = null,
     val classFinish: ClassFinishChoice? = null,
     val race: RaceUse? = null,
+    val goalFinish: GoalFinishChoice? = null,
+    val ftpTest: FtpTestResult? = null,
+    val cues: CueSound? = null,
+    val intervalSkipped: Boolean? = null,
 ) : TelemetryEvent {
     override val name get() = "ride_end"
     override fun props() = props(
@@ -101,7 +106,23 @@ data class RideEnd(
         "back" to back?.wire,
         "class_finish" to classFinish?.wire,
         "race" to race?.wire,
+        "goal_finish" to goalFinish?.wire,
+        "ftp_test" to ftpTest?.wire,
+        "cues" to cues?.wire,
+        "interval_skipped" to intervalSkipped?.wire(),
     )
+}
+
+/** The rider asked for a ride (or Games) while another was still going, and answered the question. */
+data class RideConflict(val choice: RideConflictChoice) : TelemetryEvent {
+    override val name get() = "ride_conflict"
+    override fun props() = props("choice" to choice.wire)
+}
+
+/** The rider's FTP was set. Never the number. */
+data class FtpSet(val source: FtpSetFrom) : TelemetryEvent {
+    override val name get() = "ftp_set"
+    override fun props() = props("source" to source.wire)
 }
 
 /** The rider turned the floating metrics overlay on or off in Profile (#100). */

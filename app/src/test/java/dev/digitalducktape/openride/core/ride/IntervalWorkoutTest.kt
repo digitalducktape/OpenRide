@@ -7,11 +7,19 @@ import dev.digitalducktape.openride.core.data.InMemoryDatabaseRule
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
+import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.telemetry.CueSound
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
+import dev.digitalducktape.openride.core.telemetry.FtpTestResult
+import dev.digitalducktape.openride.core.telemetry.GoalFinishChoice
+import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
+import dev.digitalducktape.openride.core.telemetry.RideEnd
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.core.telemetry.RideTelemetryTracker
 import dev.digitalducktape.openride.ui.history.Redo
 import dev.digitalducktape.openride.ui.history.RideHistoryMapper
 import dev.digitalducktape.openride.ui.ride.CountdownBurstMath
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -282,7 +290,117 @@ class IntervalWorkoutTest {
         source.setMetrics(0, 40, 0, 0.0)
         advanceTimeBy((RideSessionManager.GOAL_IDLE_SAVE_SEC + 1) * 1_000L); runCurrent()
         val finished = manager.state.first { it is RideSessionState.Finished }
-        assertTrue(finished is RideSessionState.Finished)
+        // Says nobody ended it, so the floating card can tell a rider who is in another app.
+        assertTrue((finished as RideSessionState.Finished).autoSaved)
+    }
+
+    /** Rides 5 s of [goal], then [then], and returns the ride_end it sent. */
+    private suspend fun kotlinx.coroutines.test.TestScope.endOf(
+        goal: RideGoal,
+        tracker: RideTelemetryTracker? = null,
+        then: suspend RideSessionManager.(FakeBikeDataSource) -> Unit,
+    ): RideEnd {
+        val profileId = ProfileRepository(database.db.profileDao()).createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = 75.0, ftp = 200),
+        )
+        val telemetry = RecordingTelemetry()
+        val source = FakeBikeDataSource()
+        val manager = RideSessionManager(
+            source, RideRepository(database.db, database.db.rideDao()), backgroundScope,
+            telemetry = telemetry, rideTracker = tracker,
+        )
+        manager.setGoal(goal)
+        manager.start(profileId = profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        source.setMetrics(90, 45, 220, 20.0)
+        advanceTimeBy(5_000); runCurrent()
+        manager.then(source)
+        manager.state.first { it is RideSessionState.Finished || it == RideSessionState.Idle }
+        return telemetry.events.filterIsInstance<RideEnd>().single()
+    }
+
+    @Test
+    fun `ride_end says how a goal went`() = runTest {
+        assertNull(endOf(RideGoal.None) { stop() }.goalFinish)
+        assertEquals(GoalFinishChoice.NOT_REACHED, endOf(RideGoal.Duration(60)) { stop() }.goalFinish)
+        assertEquals(GoalFinishChoice.NOT_REACHED, endOf(RideGoal.Duration(60)) { discard(DiscardReason.TOO_SHORT) }.goalFinish)
+        assertEquals(GoalFinishChoice.FINISHED, endOf(RideGoal.Duration(3)) { stop() }.goalFinish)
+        assertEquals(GoalFinishChoice.KEPT_RIDING, endOf(RideGoal.Duration(3)) { keepRidingAfterGoal(); stop() }.goalFinish)
+        assertEquals(
+            GoalFinishChoice.AUTO_SAVED,
+            endOf(RideGoal.Duration(3)) { source ->
+                source.setMetrics(0, 40, 0, 0.0)
+                advanceTimeBy((RideSessionManager.GOAL_IDLE_SAVE_SEC + 1) * 1_000L); runCurrent()
+            }.goalFinish,
+        )
+    }
+
+    @Test
+    fun `ride_end says whether a workout was skipped through and its beeps muted, but only for a workout`() = runTest {
+        val muted = RideTelemetryTracker(
+            hrConnection = MutableStateFlow(ConnectionState.Unavailable), strapWanted = MutableStateFlow(false),
+            strapSaved = MutableStateFlow(false), sensorsOffline = MutableStateFlow(false),
+            ownMusic = { false }, scope = backgroundScope, cuesMuted = { true },
+        )
+        val plain = endOf(RideGoal.Duration(60), muted) { stop() }
+        assertNull(plain.cues)
+        assertNull(plain.intervalSkipped)
+
+        val ridden = endOf(RideGoal.Intervals(IntervalWorkout.FourByFour), muted) { stop() }
+        assertEquals(CueSound.MUTED to false, ridden.cues to ridden.intervalSkipped)
+
+        val skipped = endOf(RideGoal.Intervals(IntervalWorkout.FourByFour)) { skipInterval(forward = true); stop() }
+        assertEquals(CueSound.ON to true, skipped.cues to skipped.intervalSkipped)
+        assertNull(skipped.ftpTest)
+    }
+
+    @Test
+    fun `ride_end says whether an FTP test counted`() = runTest {
+        val test = FtpTestWorkout(
+            targetFtpWatts = 200, warmUpSec = 0, openerRounds = 0, openerSec = 0,
+            openerRecoverySec = 0, settleSec = 0, scoredSec = 5, cooldownSec = 0,
+        )
+        assertEquals(FtpTestResult.VALID, endOf(RideGoal.FtpTest(test)) { stop() }.ftpTest)
+        assertEquals(FtpTestResult.ENDED_EARLY, endOf(RideGoal.FtpTest(test.copy(scoredSec = 20))) { stop() }.ftpTest)
+    }
+
+    @Test
+    fun `going back to an interval saves its fullest attempt, not the parts in between`() = runTest {
+        val profileId = ProfileRepository(database.db.profileDao()).createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = 75.0, ftp = 200),
+        )
+        val source = FakeBikeDataSource()
+        val manager = RideSessionManager(source, RideRepository(database.db, database.db.rideDao()), backgroundScope)
+        manager.setGoal(RideGoal.Intervals(IntervalWorkout(warmUpSec = 0, rounds = 2, hardSec = 60, recoverySec = 60, cooldownSec = 0)))
+        manager.start(profileId = profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fun hard(sec: Int) { source.setMetrics(95, 50, 300, 20.0); advanceTimeBy(sec * 1_000L); runCurrent() }
+        fun easy(sec: Int) { source.setMetrics(80, 20, 100, 12.0); advanceTimeBy(sec * 1_000L); runCurrent() }
+
+        hard(60)
+        easy(4)
+        manager.skipInterval(forward = false) // Hard 1 once more
+        hard(60)
+        easy(60)
+        val saved = RecordedWorkout.decode(manager.stop()!!.workoutJson)!!.segments
+
+        assertEquals(listOf(300, 100), saved.take(2).map { it.avgWatts })
+        assertEquals(listOf(64 to 60, 124 to 60), saved.take(2).map { it.actualStartSec to it.actualDurationSec })
+    }
+
+    @Test
+    fun `starting an interval over saves the fullest attempt alone`() = runTest {
+        val profileId = ProfileRepository(database.db.profileDao()).createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = 75.0, ftp = 200),
+        )
+        val source = FakeBikeDataSource()
+        val manager = RideSessionManager(source, RideRepository(database.db, database.db.rideDao()), backgroundScope)
+        manager.setGoal(RideGoal.Intervals(IntervalWorkout(warmUpSec = 0, rounds = 1, hardSec = 60, recoverySec = 0, cooldownSec = 0)))
+        manager.start(profileId = profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        source.setMetrics(95, 50, 100, 20.0); advanceTimeBy(20_000); runCurrent()
+        manager.skipInterval(forward = false) // Hard 1 from the top
+        source.setMetrics(95, 50, 300, 20.0); advanceTimeBy(60_000); runCurrent()
+        val hard = RecordedWorkout.decode(manager.stop()!!.workoutJson)!!.segments.single()
+
+        assertEquals(Triple(20, 60, 300), Triple(hard.actualStartSec, hard.actualDurationSec, hard.avgWatts))
     }
 
     @Test

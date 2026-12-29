@@ -10,6 +10,11 @@ import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.PowerZoneRange
+import dev.digitalducktape.openride.core.telemetry.FtpSet
+import dev.digitalducktape.openride.core.telemetry.FtpSetFrom
+import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
+import dev.digitalducktape.openride.core.telemetry.Telemetry
+import dev.digitalducktape.openride.core.telemetry.trackSafely
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -130,6 +135,7 @@ class FtpHistoryViewModel(
     profileRepository: ProfileRepository,
     private val ftpHistoryRepository: FtpHistoryRepository,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val telemetry: Telemetry = NoOpTelemetry,
 ) : ViewModel() {
     private val activeProfile: Flow<Profile?> =
         combine(activeProfileHolder.activeProfileId, profileRepository.observeProfiles()) { id, profiles ->
@@ -165,5 +171,6 @@ class FtpHistoryViewModel(
     suspend fun saveManualFtp(watts: Int): Boolean {
         val profileId = activeProfileHolder.activeProfileId.value ?: return false
         return ftpHistoryRepository.recordManualFtp(profileId, watts)
+            .also { changed -> if (changed) telemetry.trackSafely { FtpSet(FtpSetFrom.MANUAL) } }
     }
 }

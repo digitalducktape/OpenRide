@@ -27,6 +27,8 @@ data class RideSummary(
     val classFinish: ClassFinishChoice? = null,
     /** Whether there was a race against past rides, and if it was left showing; null for games rides. */
     val race: RaceUse? = null,
+    /** Whether a guided workout's beeps were on; only sent for one. */
+    val cues: CueSound = CueSound.ON,
 ) {
     companion object {
         val EMPTY = RideSummary(HrState.NONE, HrDropsBucket.ZERO, SensorState.NEVER, null, false)
@@ -47,6 +49,7 @@ data class RideSummary(
  * @param sensorsOffline the app's one bike-offline rule (`null` until known)
  * @param overlayBlocked why the floating card (#100) can't show right now ([OverlayUse.OFF] or
  *   [OverlayUse.NO_PERMISSION]), or null when it can; read at [end] for a ride it never showed in
+ * @param cuesMuted the rider has a guided workout's beeps muted; read at [end]
  * @param now a monotonic clock in milliseconds, for how long each overlay view was on screen
  */
 class RideTelemetryTracker(
@@ -57,6 +60,7 @@ class RideTelemetryTracker(
     private val ownMusic: OwnMusicSignal,
     private val scope: CoroutineScope,
     private val overlayBlocked: () -> OverlayUse? = { null },
+    private val cuesMuted: () -> Boolean = { false },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     // Written by collectors on Dispatchers.Default and the Godot thread, read by end() on main.
@@ -190,6 +194,7 @@ class RideTelemetryTracker(
             back = back.takeIf { type != RideType.GAMES },
             classFinish = classFinish.takeIf { type == RideType.CLASS },
             race = race.takeIf { type != RideType.GAMES },
+            cues = if (cuesMuted()) CueSound.MUTED else CueSound.ON,
         ).withOverlay()
     }.getOrDefault(RideSummary.EMPTY)
 

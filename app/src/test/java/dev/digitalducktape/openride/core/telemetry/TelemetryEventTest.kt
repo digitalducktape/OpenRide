@@ -18,11 +18,13 @@ class TelemetryEventTest {
         ScreenView(Screen.HOME),
         TelemetryEnabled(ConsentSource.FIRST_RUN),
         ProfileCreated(hasPhoto = true),
+        FtpSet(FtpSetFrom.TEST),
         RideStart(RideType.JUST_RIDE, RideEntry.HOME_QUICK_START, route = false),
         RideEnd(
             RideType.JUST_RIDE, DurationBucket.M15_30, RideOutcome.SAVED, DiscardReason.NONE,
             HrState.CONNECTED, HrDropsBucket.ONE, SensorState.OK, RideMusic.OWN_MUSIC, true,
         ),
+        RideConflict(RideConflictChoice.REPLACED),
         ClassStart(channel, ChannelSource.CURATED, ClassCategory.SCENIC, ClassSource.CLASSES),
         ClassEnd(channel, ChannelSource.CUSTOM, DurationBucket.M30_45, DurationBucket.M5_15, false, MuteState.DURING),
         ClassPlayerError(YouTubeErrorCode(150), channel),
@@ -114,6 +116,41 @@ class TelemetryEventTest {
         assertEquals("hidden", answered["race"])
         assertEquals("stayed", answered["back"])
         assertEquals("kept_riding", answered["class_finish"])
+    }
+
+    @Test
+    fun rideEndCarriesTheGoalAndWorkoutOnlyWhenGiven() {
+        val e = RideEnd(
+            RideType.JUST_RIDE, DurationBucket.M30_45, RideOutcome.SAVED, DiscardReason.NONE,
+            HrState.NONE, HrDropsBucket.ZERO, SensorState.OK, RideMusic.NONE, musicControlsUsed = false,
+        )
+        val keys = listOf("goal_finish", "ftp_test", "cues", "interval_skipped")
+        assertTrue(keys.none { it in e.props() })
+        val sent = e.copy(
+            goalFinish = GoalFinishChoice.AUTO_SAVED, ftpTest = FtpTestResult.SENSOR_DROPOUT,
+            cues = CueSound.MUTED, intervalSkipped = true,
+        ).props()
+        assertEquals(listOf("auto_saved", "sensor_dropout", "muted", "true"), keys.map { sent[it] })
+    }
+
+    @Test
+    fun ftpAndConflictEventsSayOnlyWhatWasChosen() {
+        assertEquals("ftp_set" to mapOf("source" to "manual"), FtpSet(FtpSetFrom.MANUAL).let { it.name to it.props() })
+        assertEquals(
+            "ride_conflict" to mapOf("choice" to "returned"),
+            RideConflict(RideConflictChoice.RETURNED).let { it.name to it.props() },
+        )
+    }
+
+    /** docs/TELEMETRY.md promises the full list, so a new event or value has to be written there too. */
+    @Test
+    fun theDocsListEveryRideEventAndValue() {
+        val docs = generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "docs/TELEMETRY.md") }.first { it.exists() }.readText()
+        all.forEach { assertTrue(it.name, "`${it.name}`" in docs) }
+        val values = GoalFinishChoice.entries + FtpTestResult.entries + CueSound.entries + FtpSetFrom.entries +
+            RideConflictChoice.entries + RideEntry.entries + RideGoalKind.entries + Screen.entries
+        values.forEach { assertTrue(it.wire, Regex("\\b" + Regex.escape(it.wire) + "\\b") in docs) }
     }
 
     @Test

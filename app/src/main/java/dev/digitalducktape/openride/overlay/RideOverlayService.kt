@@ -96,6 +96,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     private val hidden = MutableStateFlow(false)
     private val endedHere = MutableStateFlow(false)
+    private val savedDismissed = MutableStateFlow(false)
     private val content = MutableStateFlow(OverlayContent.None)
     /** The card's scale mid-pinch; saved to [settings] when the fingers lift. */
     private val pinchScale = MutableStateFlow<Float?>(null)
@@ -143,7 +144,17 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             appInFront.collect { if (it) hidden.value = false }
         }
         scope.launch {
-            combine(rides.state, appInFront, settings.prefs, hidden, endedHere) { state, inFront, prefs, isHidden, ended ->
+            // A new ride can reach this same service before it stops: its "saved" card starts afresh.
+            rides.state.collect {
+                if (it == RideSessionState.Active) {
+                    endedHere.value = false
+                    savedDismissed.value = false
+                }
+            }
+        }
+        scope.launch {
+            val saved = combine(endedHere, savedDismissed, ::Pair)
+            combine(rides.state, appInFront, settings.prefs, hidden, saved) { state, inFront, prefs, isHidden, (ended, dismissed) ->
                 RideOverlayPolicy.decide(
                     state = state,
                     isGameRide = rides.isGameRide,
@@ -153,6 +164,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     permitted = Settings.canDrawOverlays(this@RideOverlayService),
                     hidden = isHidden,
                     endedHere = ended,
+                    savedDismissed = dismissed,
                 )
             }.distinctUntilChanged().collect(::apply)
         }
@@ -339,7 +351,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         onSeeThroughChange = { on -> used { settings.update { it.copy(seeThrough = on) } } },
                     ),
                 )
-                OverlayContent.Saved -> FloatingRideSavedCard(onOpenApp = ::openApp, onDismiss = { endedHere.value = false })
+                OverlayContent.Saved -> FloatingRideSavedCard(onOpenApp = ::openApp, onDismiss = { savedDismissed.value = true })
                 OverlayContent.None -> Unit
             }
         }
