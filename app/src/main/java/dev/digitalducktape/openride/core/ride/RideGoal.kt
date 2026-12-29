@@ -16,6 +16,9 @@ sealed interface RideGoal {
 
     /** Total mechanical output target, in kilojoules (matches [dev.digitalducktape.openride.core.data.Ride.outputKj]). */
     data class Output(val targetKj: Double) : RideGoal
+
+    /** A structured interval workout, followed along the ride's clock. */
+    data class Intervals(val workout: IntervalWorkout) : RideGoal
 }
 
 /** The times that stand for a class length, so that a Just Ride of one of them and a class can be compared. */

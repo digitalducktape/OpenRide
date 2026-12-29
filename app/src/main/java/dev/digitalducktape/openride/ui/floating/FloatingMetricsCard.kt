@@ -79,7 +79,9 @@ import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.PowerZoneGauge
+import dev.digitalducktape.openride.ui.ride.intervalColor
 import dev.digitalducktape.openride.ui.ride.spaceOnly
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 
@@ -275,11 +277,14 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
     ) {
+        // An interval workout's countdown takes the clock's place, so the row stays as wide as it was.
+        val interval = FloatingMetricsLabels.interval(ride)
         Stat(
-            value = FloatingMetricsLabels.time(ride),
+            value = interval?.first ?: FloatingMetricsLabels.time(ride),
             unit = null,
-            label = FloatingMetricsLabels.status(ride) ?: "Time",
+            label = FloatingMetricsLabels.status(ride) ?: interval?.second ?: if (ride.intervalWorkout != null) "Workout done" else "Time",
             valueStyle = RowValue,
+            valueColor = ride.intervalCue?.let { intervalColor(it.segment.kind) } ?: OrColors.OnBackground,
             labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else cardLabelColor(),
         )
         metrics.forEach { metric ->
@@ -314,10 +319,23 @@ private fun Expanded(
         Column(modifier = modifier.cardSurface().width(ExpandedWidth).padding(OrSpacing.lg)) {
             // Header: the clock and why it isn't moving, then two controls.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(FloatingMetricsLabels.time(ride), style = Clock.onCard(), color = OrColors.OnBackground)
-                Spacer(Modifier.width(OrSpacing.md))
                 val status = FloatingMetricsLabels.status(ride)
-                if (status != null) Pill(status, OrColors.Warning)
+                val cue = ride.intervalCue
+                val interval = FloatingMetricsLabels.interval(ride)
+                Text(
+                    interval?.first ?: FloatingMetricsLabels.time(ride),
+                    style = Clock.onCard(),
+                    color = cue?.let { intervalColor(it.segment.kind) } ?: OrColors.OnBackground,
+                )
+                Spacer(Modifier.width(OrSpacing.md))
+                when {
+                    status != null -> Pill(status, OrColors.Warning)
+                    cue != null && interval != null -> Column {
+                        Text(interval.second, style = OrType.Subtitle.onCard(), color = OrColors.OnBackground, maxLines = 1)
+                        Text("Aim for ${IntervalLabels.cadence(cue.segment.kind)} rpm", style = Label.onCard(), color = cardLabelColor(), maxLines = 1)
+                    }
+                    ride.intervalWorkout != null -> Pill("Workout done", OrColors.Success)
+                }
                 Spacer(Modifier.weight(1f))
                 if (settingsOpen) {
                     TextAction("Done") { settingsOpen = false }

@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -922,6 +924,61 @@ class RideSessionManagerTest {
 
         manager.reset()
         assertEquals(RideGoal.None, manager.goal.value)
+    }
+
+    @Test
+    fun `an interval workout follows the ride clock through pauses and skips`() = runTest {
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        fun position() = manager.elapsedSec.value + manager.intervalOffsetSec.value
+        manager.setGoal(RideGoal.Intervals(IntervalWorkout.FourByFour))
+        manager.skipInterval(forward = true) // no ride yet
+        assertEquals(0, position())
+
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(10, position())
+
+        manager.pause()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(10, position())
+
+        manager.skipInterval(forward = true)
+        assertEquals(600, position())
+        manager.resume()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(605, position())
+        assertEquals(15, manager.elapsedSec.value) // the ride's own time is untouched
+
+        manager.skipInterval(forward = false)
+        assertEquals(0, position())
+
+        manager.stop()
+        manager.reset()
+        assertEquals(0, manager.intervalOffsetSec.value)
+    }
+
+    @Test
+    fun `interval beeps follow the ride clock and stay quiet while paused`() = runTest {
+        val rides = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope) { 0L }
+        val heard = mutableListOf<Pair<Int, IntervalBeep>>()
+        IntervalBeeper(rides) { heard += rides.elapsedSec.value to it }
+            .start(backgroundScope + UnconfinedTestDispatcher(testScheduler))
+        rides.setGoal(RideGoal.Intervals(IntervalWorkout(0, rounds = 1, hardSec = 10, recoverySec = 10, cooldownSec = 0)))
+        rides.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        advanceTimeBy(8_000)
+        runCurrent()
+        rides.pause()
+        advanceTimeBy(60_000)
+        runCurrent()
+        rides.resume()
+        advanceTimeBy(15_000)
+        runCurrent()
+        val short = IntervalBeep.Countdown
+        val long = IntervalBeep.Change
+        assertEquals(listOf(7 to short, 8 to short, 9 to short, 10 to long, 17 to short, 18 to short, 19 to short, 20 to long), heard)
     }
 
     // --- Telemetry (#85) ------------------------------------------------------------------

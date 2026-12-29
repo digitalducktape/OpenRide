@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import dev.digitalducktape.openride.core.content.Video
 import dev.digitalducktape.openride.core.data.Profile
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.ui.classes.ClassTake
@@ -85,6 +86,8 @@ fun HomeRoute(
         onRideAgain = onRideAgain,
         onOpenClass = onOpenClass,
         onBrowseClasses = onBrowseClasses,
+        lastIntervals = { viewModel.lastIntervals },
+        onUseIntervals = viewModel::useIntervals,
         onOpenGames = onOpenGames,
         modifier = modifier,
     )
@@ -111,10 +114,16 @@ fun HomeScreen(
     onOpenGames: () -> Unit,
     modifier: Modifier = Modifier,
     onStartNewJustRide: () -> Unit = onStartRide,
+    lastIntervals: () -> IntervalWorkout = { IntervalWorkout.FourByFour },
+    onUseIntervals: (IntervalWorkout) -> Unit = {},
 ) {
     var showGoalDialog by remember { mutableStateOf(false) }
+    var showIntervalDialog by remember { mutableStateOf(false) }
     LaunchedEffect(uiState.goalEditingEnabled) {
-        if (!uiState.goalEditingEnabled) showGoalDialog = false
+        if (!uiState.goalEditingEnabled) {
+            showGoalDialog = false
+            showIntervalDialog = false
+        }
     }
 
     BoxWithConstraints(
@@ -174,6 +183,7 @@ fun HomeScreen(
                         onStartNewJustRide = onStartNewJustRide,
                         onSetGoal = onSetGoal,
                         onOtherGoal = { showGoalDialog = true },
+                        onIntervals = { showIntervalDialog = true },
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     )
                     if (roomForGames) GamesTile(onOpenGames = onOpenGames)
@@ -181,6 +191,17 @@ fun HomeScreen(
             }
             BrowseTile(onBrowseClasses = onBrowseClasses, onOpenGames = onOpenGames.takeUnless { roomForGames })
         }
+    }
+
+    if (showIntervalDialog && uiState.goalEditingEnabled) {
+        IntervalDialog(
+            initial = remember { lastIntervals() },
+            onDismiss = { showIntervalDialog = false },
+            onUse = {
+                onUseIntervals(it)
+                showIntervalDialog = false
+            },
+        )
     }
 
     if (showGoalDialog && uiState.goalEditingEnabled) {
@@ -312,6 +333,7 @@ private fun JustRideTile(
     onStartNewJustRide: () -> Unit,
     onSetGoal: (RideGoal) -> Unit,
     onOtherGoal: () -> Unit,
+    onIntervals: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OrTile(modifier = modifier, contentPadding = PaddingValues(OrSpacing.lg)) {
@@ -324,7 +346,7 @@ private fun JustRideTile(
         )
         // A ride under way keeps the goal it started with.
         if (uiState.goalEditingEnabled) {
-            GoalChips(uiState, onSetGoal, onOtherGoal, modifier = Modifier.padding(top = OrSpacing.md))
+            GoalChips(uiState, onSetGoal, onOtherGoal, onIntervals, modifier = Modifier.padding(top = OrSpacing.md))
         }
         Spacer(modifier = Modifier.weight(1f))
         Row(
@@ -346,7 +368,13 @@ private fun JustRideTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GoalChips(uiState: HomeUiState, onSetGoal: (RideGoal) -> Unit, onOtherGoal: () -> Unit, modifier: Modifier) {
+private fun GoalChips(
+    uiState: HomeUiState,
+    onSetGoal: (RideGoal) -> Unit,
+    onOtherGoal: () -> Unit,
+    onIntervals: () -> Unit,
+    modifier: Modifier,
+) {
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
@@ -364,6 +392,7 @@ private fun GoalChips(uiState: HomeUiState, onSetGoal: (RideGoal) -> Unit, onOth
             )
         }
         OrChip(text = uiState.otherGoalLabel, selected = uiState.hasOtherGoal, onClick = onOtherGoal)
+        OrChip(text = uiState.intervalsLabel, selected = uiState.goal is RideGoal.Intervals, onClick = onIntervals)
     }
 }
 

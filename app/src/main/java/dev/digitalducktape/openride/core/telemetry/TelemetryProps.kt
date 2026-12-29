@@ -47,12 +47,14 @@ enum class RideEntry(override val wire: String) : Wire {
 
 /** The goal a ride started with: one of Home's own times, or only the kind of one the rider typed. */
 enum class RideGoalKind(override val wire: String) : Wire {
-    NONE("none"), M20("20m"), M30("30m"), M45("45m"), M60("60m"), OTHER_TIME("other_time"), OUTPUT("output");
+    NONE("none"), M20("20m"), M30("30m"), M45("45m"), M60("60m"), OTHER_TIME("other_time"), OUTPUT("output"),
+    INTERVALS("intervals");
 
     companion object {
         fun of(goal: RideGoal): RideGoalKind = when (goal) {
             RideGoal.None -> NONE
             is RideGoal.Output -> OUTPUT
+            is RideGoal.Intervals -> INTERVALS
             is RideGoal.Duration -> when (goal.targetSec) {
                 20 * 60 -> M20
                 30 * 60 -> M30

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.Racer
@@ -89,6 +90,11 @@ class InRideSnapshots {
             "just-ride-sprint" to ride(watts = 410, bpm = 184),
             "just-ride-auto-paused" to ride(watts = 0, autoPaused = true),
             "just-ride-manual-paused" to ride(manualPaused = true),
+            "intervals-warmup" to ride().copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 95),
+            "intervals-hard" to ride().copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 1_075),
+            "intervals-recovery-no-ftp" to ride(ftp = null).copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 1_300),
+            "intervals-paused" to ride(manualPaused = true).copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 1_075),
+            "intervals-done" to ride().copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 2_710),
             "just-ride-sensors-offline" to ride(sensorsOffline = true),
         )
         var state by mutableStateOf(cases.values.first())

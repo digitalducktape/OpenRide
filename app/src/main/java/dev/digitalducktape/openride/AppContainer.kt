@@ -68,6 +68,8 @@ import dev.digitalducktape.openride.core.heartrate.strapWanted
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
+import dev.digitalducktape.openride.core.ride.IntervalSettings
+import dev.digitalducktape.openride.core.ride.SharedPrefsIntervalSettings
 import dev.digitalducktape.openride.core.ride.AndroidRideLifecycleBroadcaster
 import dev.digitalducktape.openride.core.ride.RaceSettings
 import dev.digitalducktape.openride.core.ride.RideSessionManager
@@ -326,6 +328,9 @@ class AppContainer(private val applicationContext: Context) {
 
     /** Miles or kilometres, for the whole app (#103). */
     val unitsSettings: UnitsSettings by lazy { SharedPrefsUnitsSettings(applicationContext) }
+
+    /** The interval workout the rider last set up. */
+    val intervalSettings: IntervalSettings by lazy { SharedPrefsIntervalSettings(applicationContext) }
 
     /** Whether rides auto-pause when the rider stops pedaling: on unless the rider turns it off. */
     val autoPauseSettings: AutoPauseSettings by lazy { SharedPrefsAutoPauseSettings(applicationContext) }

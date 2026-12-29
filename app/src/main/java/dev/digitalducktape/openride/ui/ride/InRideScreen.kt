@@ -103,6 +103,7 @@ fun InRideScreen(
         onPauseResume = { if (uiState.isPaused) viewModel.resume() else viewModel.pause() },
         onEndRide = { showEndConfirmation = true },
         onStayPaused = { viewModel.pause() },
+        onSkipInterval = viewModel::skipInterval,
         modifier = modifier,
         race = race,
         onRaceHiddenChange = onRaceHiddenChange,
@@ -146,6 +147,7 @@ internal fun InRideContent(
     race: TimedRace? = null,
     onRaceHiddenChange: (Boolean) -> Unit = {},
     celebrate: Boolean = false,
+    onSkipInterval: (forward: Boolean) -> Unit = {},
     musicPanel: @Composable () -> Unit = { NowPlayingPanel() },
 ) = Box(modifier.fillMaxSize().background(OrColors.Background)) {
     val showDashboard = uiState.sensorsAvailable && !uiState.isPaused
@@ -168,7 +170,10 @@ internal fun InRideContent(
                 .padding(top = OrSpacing.md, start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter),
         ) {
             Column(modifier = Modifier.align(Alignment.TopStart)) {
-                if (showDashboard) {
+                val cue = uiState.intervalCue
+                if (showDashboard && cue != null) {
+                    IntervalHeader(uiState, cue)
+                } else if (showDashboard) {
                     Text(
                         text = TimeFormat.elapsed(uiState.elapsedSec),
                         style = OrType.MetricTimer,
@@ -184,7 +189,7 @@ internal fun InRideContent(
                     if (!uiState.sensorsAvailable && uiState.isPaused) {
                         OrEyebrow(if (uiState.autoPaused) "Auto-paused" else "Paused", color = OrColors.Warning)
                     }
-                    if (uiState.goal != RideGoal.None) OrEyebrow(goalShortLabel(uiState.goal))
+                    if (uiState.goal != RideGoal.None) OrEyebrow(IntervalLabels.left(uiState) ?: goalShortLabel(uiState.goal))
                 }
             }
 
@@ -242,6 +247,8 @@ internal fun InRideContent(
             )
         }
 
+        IntervalRow(uiState, onSkipInterval, Modifier.padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.sm))
+
         // The class's bar. The stage above already says when the ride is paused or offline.
         RideMetricsDock(uiState = uiState, showNotices = false)
     }
@@ -289,11 +296,10 @@ internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
 private fun PrimaryDashboard(uiState: InRideUiState) {
     val zone = uiState.currentZone
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        PrimaryMetric(
-            label = "Cadence (RPM)",
-            value = uiState.metrics.cadenceRpm.toString(),
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            PrimaryMetric(label = "Cadence (RPM)", value = uiState.metrics.cadenceRpm.toString())
+            uiState.intervalCue?.let { CadenceTarget(it.segment.kind, uiState.metrics.cadenceRpm) }
+        }
         Column(
             modifier = Modifier.weight(1.6f),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -494,5 +500,6 @@ private fun RouteProgressRow(
 private fun goalShortLabel(goal: RideGoal): String = when (goal) {
     is RideGoal.Duration -> "Goal ${TimeFormat.elapsed(goal.targetSec)}"
     is RideGoal.Output -> "Goal %.0f kJ".format(goal.targetKj)
+    is RideGoal.Intervals -> "Workout complete"
     RideGoal.None -> ""
 }

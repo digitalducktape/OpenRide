@@ -153,6 +153,7 @@ object VideoHudLabels {
     fun goalLabel(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "GOAL ${TimeFormat.elapsed(goal.targetSec)}"
         is RideGoal.Output -> "GOAL %.0f KJ".format(goal.targetKj)
+        is RideGoal.Intervals -> "INTERVALS"
         RideGoal.None -> null
     }
 
@@ -294,7 +295,8 @@ fun VideoElapsedPanel(
     onToggleCollapsed: (() -> Unit)? = null,
 ) {
     val longElapsed = VideoHudLabels.isLongElapsed(uiState.elapsedSec)
-    val goal = VideoHudLabels.goalLabel(uiState.goal)
+    // An interval workout shows its current part here instead: "HARD 3:07".
+    val goal = IntervalLabels.strip(uiState) ?: VideoHudLabels.goalLabel(uiState.goal)
     val manuallyPaused = uiState.isPaused && !uiState.autoPaused
 
     Column(

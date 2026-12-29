@@ -8,6 +8,9 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.ride.InMemoryIntervalSettings
+import dev.digitalducktape.openride.core.ride.IntervalSettings
+import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.telemetry.RideEntry
@@ -34,6 +37,7 @@ class HomeViewModel(
     rideRepository: RideRepository,
     private val routeLoaded: () -> Boolean,
     private val units: StateFlow<UnitSystem> = MutableStateFlow(UnitSystem.Imperial),
+    private val intervalSettings: IntervalSettings = InMemoryIntervalSettings(),
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /** `null` while no profile is active, or if the active id doesn't (yet) match a loaded row. */
@@ -97,5 +101,14 @@ class HomeViewModel(
                 } else startQuickRide()
             else -> startQuickRide()
         }
+    }
+
+    /** The interval workout to open the setup dialog with: the last one used. */
+    val lastIntervals: IntervalWorkout get() = intervalSettings.workout
+
+    /** Makes [workout] the next ride's goal and remembers it. */
+    fun useIntervals(workout: IntervalWorkout) {
+        intervalSettings.workout = workout
+        setGoal(RideGoal.Intervals(workout))
     }
 }

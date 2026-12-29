@@ -93,7 +93,8 @@ object RideHistoryMapper {
     private fun goalNote(goal: RideGoal): String? = when (goal) {
         is RideGoal.Duration -> "${goal.targetSec / 60} min goal"
         is RideGoal.Output -> "%.0f kJ goal".format(goal.targetKj)
-        RideGoal.None -> null
+        // An interval ride is saved without its workout.
+        is RideGoal.Intervals, RideGoal.None -> null
     }
 
     /** The class's creator and whether it was cut short, or null when neither says anything. */

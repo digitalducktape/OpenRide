@@ -5,6 +5,7 @@ import dev.digitalducktape.openride.core.ride.ActiveSessionInfo
 import dev.digitalducktape.openride.core.ride.CLASS_GOAL_MINUTES
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
 
 /**
  * Everything the Home tab renders, as one value (docs/MAIN_UI_REFRESH.md §2: one UiState per
@@ -47,7 +48,7 @@ data class HomeUiState(
     val riderName: String get() = profile?.name ?: "Rider"
 
     /** Whether the goal is one the time buttons don't offer, so the last button carries it. */
-    val hasOtherGoal: Boolean get() = goal != RideGoal.None && GOAL_MINUTES.none { goal == minutesGoal(it) }
+    val hasOtherGoal: Boolean get() = goal != RideGoal.None && goal !is RideGoal.Intervals && GOAL_MINUTES.none { goal == minutesGoal(it) }
 
     /** The last goal button: "Other", or the goal it set ("25 min", "300 kJ"). */
     val otherGoalLabel: String get() = when {
@@ -55,6 +56,9 @@ data class HomeUiState(
         goal is RideGoal.Output -> "%.0f kJ".format(goal.targetKj)
         else -> "${(goal as RideGoal.Duration).targetSec / 60} min"
     }
+
+    /** The intervals button: its name, or the workout it set ("4 × 4 min"). */
+    val intervalsLabel: String get() = (goal as? RideGoal.Intervals)?.let { IntervalLabels.short(it.workout) } ?: "Intervals"
 
     companion object {
         /** The time goals that are one tap away. */
