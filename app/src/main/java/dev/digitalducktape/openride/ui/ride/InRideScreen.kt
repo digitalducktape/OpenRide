@@ -159,7 +159,8 @@ internal fun InRideContent(
     if (record != null && show != null) Fireworks(record, show, centerY = 0.2f, modifier = Modifier.fillMaxSize())
 
     Column(Modifier.fillMaxSize()) {
-        uiState.goalProgress?.let { GoalHairline(it) }
+        // An interval workout's climb along the bottom already shows how far along it is.
+        if (uiState.intervalCue == null) uiState.goalProgress?.let { GoalHairline(it) }
 
         // Independent layout regions keep music, metrics and route progress from drawing over
         // one another, including in the 1280 × 672 dp Bike+ window.
@@ -191,6 +192,10 @@ internal fun InRideContent(
                     }
                     if (uiState.goal != RideGoal.None) OrEyebrow(IntervalLabels.left(uiState) ?: goalShortLabel(uiState.goal))
                 }
+            }
+
+            if (uiState.intervalCue != null) {
+                IntervalSkipButtons(onSkipInterval, Modifier.align(Alignment.TopEnd).padding(end = SkipClearOfEnd))
             }
 
             if (manualPause && uiState.sensorsAvailable) {
@@ -247,7 +252,16 @@ internal fun InRideContent(
             )
         }
 
-        IntervalRow(uiState, onSkipInterval, Modifier.padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.sm))
+        uiState.intervalWorkout?.takeIf { uiState.intervalCue != null }?.let {
+            // Edge to edge and down to the bar, lower when a route needs the room. The auto-paused stage
+            // is the tallest thing above it, and has to fit whole.
+            IntervalClimb(
+                it,
+                uiState.intervalPositionSec,
+                Modifier.fillMaxWidth().height(if (uiState.routePosition == null) 144.dp else 88.dp),
+                lengths = true,
+            )
+        }
 
         // The class's bar. The stage above already says when the ride is paused or offline.
         RideMetricsDock(uiState = uiState, showNotices = false)
@@ -277,6 +291,9 @@ internal fun ShowSummaryWhenFinished(sessionState: RideSessionState, onRideEnded
     val finished = sessionState as? RideSessionState.Finished ?: return
     LaunchedEffect(finished.ride.id) { onRideEnded(finished.ride.id) }
 }
+
+/** Keeps Back and Skip a good hand's width from Pause and End. */
+private val SkipClearOfEnd = 280.dp
 
 /** The goal's progress as a hairline along the top edge, in the rider's colour. */
 @Composable

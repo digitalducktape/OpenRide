@@ -4,14 +4,24 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,11 +32,15 @@ import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.Racer
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.route.RoutePosition
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.ui.designsystem.BikeWindow
 import dev.digitalducktape.openride.ui.designsystem.OrColors
+import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
+import dev.digitalducktape.openride.ui.designsystem.OrSpacing
+import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import java.io.File
 import kotlin.math.sin
@@ -113,6 +127,46 @@ class InRideSnapshots {
         }
     }
 
+    /** Just Ride as it is on the bike, where the music panel is always there. */
+    @Test
+    fun intervalSnapshotsWithMusic() {
+        val dir = System.getProperty("openride.snapshots")
+        assumeTrue(dir != null)
+        fun at(sec: Int, workout: IntervalWorkout = IntervalWorkout.FourByFour, state: InRideUiState = ride()) =
+            state.copy(goal = RideGoal.Intervals(workout), elapsedSec = sec)
+        val short = IntervalWorkout.PRESETS.map { it.second }.minBy { it.hardSec }
+        val route = RoutePosition(distanceAlongMeters = 1_609.34, totalDistanceMeters = 4_828.02, elevationMeters = 120.0, gradePercent = 3.5)
+        val cases = mapOf(
+            "warmup" to at(95),
+            "hard" to at(1_075),
+            "recovery" to at(1_300).let { it.copy(metrics = it.metrics.copy(cadenceRpm = 86)) },
+            "short" to at(short.warmUpSec + 25, short),
+            "route" to at(1_075).copy(routePosition = route),
+            "route-paused" to at(1_075, state = ride(manualPaused = true)).copy(routePosition = route),
+            "paused" to at(1_075, state = ride(manualPaused = true)),
+            "auto-paused" to at(1_075, state = ride(watts = 0, autoPaused = true)),
+            "cooldown-end" to at(IntervalWorkout.FourByFour.totalSec - 9),
+            "done" to at(IntervalWorkout.FourByFour.totalSec + 10),
+        )
+        var state by mutableStateOf(cases.values.first())
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
+                    musicPanel = { MusicStandIn() },
+                )
+            }
+        }
+        cases.forEach { (name, case) ->
+            state = case
+            compose.waitForIdle()
+            val root = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bmp))
+            File(dir, "climb-$name.png").apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     @Test
     fun raceSnapshots() {
         val dir = System.getProperty("openride.snapshots")
@@ -156,6 +210,24 @@ class InRideSnapshots {
         listOf(1_900L, 700L, 3_600L, 9_000L).forEachIndexed { i, ms ->
             compose.mainClock.advanceTimeBy(ms)
             save("just-ride-record-$i")
+        }
+    }
+
+    /** The music panel's size and look; the real one needs the running app and a music session. */
+    @Composable
+    private fun MusicStandIn() = Row(
+        Modifier.width(392.dp).background(OrColors.Surface, OrShapes.Medium).padding(OrSpacing.md),
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+    ) {
+        Box(Modifier.size(128.dp).background(Color(0xFF7A5CC8), OrShapes.Small))
+        Column(Modifier.weight(1f).height(128.dp)) {
+            Text("Song title", style = OrType.Title, color = OrColors.OnBackground)
+            Text("Artist", style = OrType.Subtitle, color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                listOf(OrIcons.SkipPrevious, OrIcons.Pause, OrIcons.SkipNext).forEach {
+                    Box(Modifier.size(64.dp), Alignment.Center) { Icon(it, null, tint = OrColors.OnBackground, modifier = Modifier.size(40.dp)) }
+                }
+            }
         }
     }
 }

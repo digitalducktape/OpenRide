@@ -79,6 +79,7 @@ import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.IntervalClimb
 import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.PowerZoneGauge
 import dev.digitalducktape.openride.ui.ride.intervalColor
@@ -350,6 +351,12 @@ private fun Expanded(
             if (settingsOpen) {
                 CardSettings(scale, row, seeThrough, actions)
                 return@Column
+            }
+
+            val workout = ride.intervalWorkout
+            if (workout != null && ride.intervalCue != null) {
+                Spacer(Modifier.height(OrSpacing.sm))
+                IntervalClimb(workout, ride.intervalPositionSec, Modifier.fillMaxWidth().height(44.dp), ground = OrColors.Surface)
             }
 
             Spacer(Modifier.height(OrSpacing.md))

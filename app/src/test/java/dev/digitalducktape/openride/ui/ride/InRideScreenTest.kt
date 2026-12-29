@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -167,10 +168,15 @@ class InRideScreenTest {
             assertTrue("$label is above the route", metric.bottom <= route.top)
             assertTrue("$label is below the countdown", metric.top >= header.bottom)
         }
+        val climb = compose.onNode(hasContentDescription("4 rounds, 45 min. Now Hard 2 of 4")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("the climb is below the route", climb.top >= route.bottom)
+        assertTrue("the climb is above the bar", climb.bottom <= bounds("CADENCE · RPM").top)
         val back = bounds("Back")
-        assertTrue("Back is below the route", back.top >= route.bottom)
-        assertTrue("Back is above the bar", back.bottom <= bounds("CADENCE · RPM").top)
-        assertTrue("Skip is well below End", bounds("Skip").top > bounds("End").bottom + 200)
+        val skip = bounds("Skip")
+        assertTrue("Back clears the countdown's text", back.left > bounds("Effort 8–9 / 10, then 3 min recovery").right)
+        assertTrue("Back and Skip are above the metrics", back.bottom <= bounds("CADENCE (RPM)").top)
+        val end = bounds("End")
+        assertTrue("Skip is well to the left of End", skip.right < end.left - end.width)
 
         compose.onNodeWithText("Back").performClick()
         compose.onNodeWithText("Skip").performClick()

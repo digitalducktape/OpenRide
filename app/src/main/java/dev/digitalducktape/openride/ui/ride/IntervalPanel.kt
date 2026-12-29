@@ -1,19 +1,22 @@
 package dev.digitalducktape.openride.ui.ride
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.core.ride.IntervalCue
@@ -46,8 +49,12 @@ object IntervalLabels {
     fun name(segment: IntervalSegment, workout: IntervalWorkout): String =
         segment.round?.let { "${segment.kind.label} $it of ${workout.rounds}" } ?: segment.kind.label
 
-    fun next(segment: IntervalSegment?): String =
-        segment?.let { "Next: ${it.kind.label} · ${length(it.durationSec)}" } ?: "Last part"
+    /** "Effort 8–9 / 10, then 3 min recovery": what this part asks for and what follows it. */
+    fun ask(cue: IntervalCue): String {
+        val kind = cue.segment.kind
+        val effort = if (kind.effort.first().isDigit()) "Effort ${kind.effort}" else kind.effort
+        return effort + (cue.next?.let { ", then ${length(it.durationSec)} ${it.kind.label.lowercase()}" } ?: ", last part")
+    }
 
     /** "4 × 4 min", for Home's goal button. */
     fun short(workout: IntervalWorkout): String = "${workout.rounds} × ${length(workout.hardSec)}"
@@ -79,69 +86,59 @@ fun intervalColor(kind: IntervalKind): Color = when (kind) {
 @Composable
 internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
     val workout = uiState.intervalWorkout ?: return
-    val kind = cue.segment.kind
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-        Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricTimer, color = intervalColor(kind), maxLines = 1)
+        Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricPrimary, color = intervalColor(cue.segment.kind), maxLines = 1)
         Column {
             Text(IntervalLabels.name(cue.segment, workout), style = OrType.ScreenTitle, color = OrColors.OnBackground, maxLines = 1)
-            Text("Effort ${kind.effort}  ·  ${IntervalLabels.next(cue.next)}", style = OrType.Body, color = OrColors.OnSurfaceMuted, maxLines = 1)
+            Text(IntervalLabels.ask(cue), style = OrType.Body, color = OrColors.OnSurfaceMuted, maxLines = 1)
+            Row(Modifier.padding(top = OrSpacing.xs), Arrangement.spacedBy(OrSpacing.md)) {
+                OrEyebrow("Elapsed ${TimeFormat.elapsed(uiState.elapsedSec)}", modifier = Modifier.alignByBaseline())
+                if (uiState.sessionState == RideSessionState.Active) OrEyebrow("● Recording", color = OrColors.Success, modifier = Modifier.alignByBaseline())
+            }
         }
     }
-    OrEyebrow("Elapsed ${TimeFormat.elapsed(uiState.elapsedSec)}")
-    if (uiState.sessionState == RideSessionState.Active) OrEyebrow("● Recording", color = OrColors.Success)
 }
 
-/** The cadence to aim for, under the rider's own; a tick as well as green while they are in range. */
+/** Steps through the workout's parts. Beside the countdown it changes, and well away from End. */
+@Composable
+internal fun IntervalSkipButtons(onSkip: (forward: Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+        OrSecondaryButton("Back", onClick = { onSkip(false) })
+        OrSecondaryButton("Skip", onClick = { onSkip(true) })
+    }
+}
+
+/**
+ * The cadence to aim for, under the rider's own, in the shape of the power zone beside it: the range in a
+ * pill, then where the rider is against it. A tick as well as green while they are in range.
+ */
 @Composable
 internal fun CadenceTarget(kind: IntervalKind, cadenceRpm: Int) {
     val inRange = cadenceRpm in kind.cadence
     Text(
         (if (inRange) "✓ " else "Aim for ") + IntervalLabels.cadence(kind),
-        style = OrType.Title,
+        style = OrType.Subtitle,
         color = if (inRange) OrColors.Success else OrColors.OnBackground,
         maxLines = 1,
+        modifier = Modifier.background(OrColors.Surface, OrShapes.Pill).padding(horizontal = OrSpacing.md, vertical = OrSpacing.sm),
     )
-}
-
-/** The workout along the bottom, with Back and Skip at its ends, well away from End. Gone once it's complete. */
-@Composable
-internal fun IntervalRow(uiState: InRideUiState, onSkip: (forward: Boolean) -> Unit, modifier: Modifier = Modifier) {
-    if (uiState.intervalCue == null) return
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OrSecondaryButton("Back", onClick = { onSkip(false) })
-        IntervalBars(uiState, Modifier.weight(1f))
-        OrSecondaryButton("Skip", onClick = { onSkip(true) })
+    val at by animateFloatAsState(CadenceScale.at(cadenceRpm), label = "cadence")
+    Canvas(Modifier.padding(top = OrSpacing.sm).width(176.dp).height(12.dp)) {
+        val bar = 6.dp.toPx()
+        val top = (size.height - bar) / 2
+        val round = CornerRadius(bar / 2)
+        drawRoundRect(OrColors.Outline, Offset(0f, top), Size(size.width, bar), round)
+        val from = CadenceScale.at(kind.cadence.first) * size.width
+        val to = CadenceScale.at(kind.cadence.last) * size.width
+        drawRoundRect(OrColors.Success, Offset(from, top), Size(to - from, bar), round)
+        val marker = 3.dp.toPx()
+        drawRoundRect(Color.White, Offset(at * (size.width - marker), 0f), Size(marker, size.height), CornerRadius(marker / 2))
     }
 }
 
-/** The whole workout as bars: width is time, height is effort, filled up to where the rider is. */
-@Composable
-internal fun IntervalBars(uiState: InRideUiState, modifier: Modifier = Modifier) {
-    val workout = uiState.intervalWorkout ?: return
-    val position = uiState.intervalPositionSec
-    val current = uiState.intervalCue?.index
-    Row(modifier.height(48.dp), Arrangement.spacedBy(2.dp), Alignment.Bottom) {
-        workout.segments.forEachIndexed { i, segment ->
-            val height = when (segment.kind) {
-                IntervalKind.Hard -> 1f
-                IntervalKind.Recovery -> 0.35f
-                IntervalKind.WarmUp, IntervalKind.Cooldown -> 0.5f
-            }
-            val done = ((position - segment.startSec).toFloat() / segment.durationSec).coerceIn(0f, 1f)
-            Box(
-                Modifier
-                    .weight(segment.durationSec.toFloat())
-                    .fillMaxHeight(height)
-                    .alpha(if (i == current) 1f else 0.5f)
-                    .clip(OrShapes.Small)
-                    .background(intervalColor(segment.kind)),
-            ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(done).background(Color.White.copy(alpha = 0.55f)))
-            }
-        }
-    }
+/** Where a cadence sits along the target's bar, 0 to 1. */
+internal object CadenceScale {
+    private const val LOW = 60
+    private const val HIGH = 120
+    fun at(rpm: Int): Float = ((rpm - LOW).toFloat() / (HIGH - LOW)).coerceIn(0f, 1f)
 }
