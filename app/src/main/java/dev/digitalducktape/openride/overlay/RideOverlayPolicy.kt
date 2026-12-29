@@ -35,7 +35,9 @@ object RideOverlayPolicy {
      * @param appInFront OpenRide has a started activity: its own screens show the ride, so the card hides.
      * @param permitted Android's "display over other apps" permission is granted.
      * @param hidden the rider closed the card; it comes back the next time they leave OpenRide.
-     * @param endedHere the rider ended the ride from the card, so it says the ride was saved.
+     * @param endedHere the rider ended the ride from the card, so it says the ride was saved. A ride that
+     *   saved itself says so too: nobody was told.
+     * @param savedDismissed the rider has closed that "saved" card.
      */
     fun decide(
         state: RideSessionState,
@@ -45,13 +47,15 @@ object RideOverlayPolicy {
         permitted: Boolean,
         hidden: Boolean,
         endedHere: Boolean,
+        savedDismissed: Boolean = false,
     ): OverlayDecision {
         val canShow = !appInFront && enabled && permitted
         return when {
             serviceWanted(state, isGameRide) ->
                 OverlayDecision.Show(if (canShow && !hidden) OverlayContent.Metrics else OverlayContent.None)
-            // Ending from the card: say so until the rider opens OpenRide (which shows the summary).
-            state is RideSessionState.Finished && endedHere && canShow -> OverlayDecision.Show(OverlayContent.Saved)
+            // Ending from the card, or by itself: say so until the rider opens OpenRide (which shows the summary).
+            state is RideSessionState.Finished && (endedHere || state.autoSaved) && !savedDismissed && canShow ->
+                OverlayDecision.Show(OverlayContent.Saved)
             else -> OverlayDecision.StopService
         }
     }

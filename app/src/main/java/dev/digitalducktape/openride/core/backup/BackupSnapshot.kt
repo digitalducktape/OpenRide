@@ -152,7 +152,7 @@ fun GameResultBackup.toEntity() = GameResult(
 fun RideSample.toBackup() = RideSampleBackup(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
 fun RideSampleBackup.toEntity() = RideSample(rideId, tSec, cadence, resistance, power, heartRateBpm, classSec)
 
-/** One FTP history log row (schema 15). */
+/** One FTP history log row (schema 16). */
 @Serializable
 data class FtpHistoryBackup(
     val id: Long,
@@ -189,7 +189,7 @@ data class BackupSnapshot(
     val samples: List<RideSampleBackup>,
     /** Mini-games results (#35). Absent from older files, which read as none. */
     val gameResults: List<GameResultBackup> = emptyList(),
-    /** FTP history log (schema 15). Absent from older files, which read as none. */
+    /** FTP history log (schema 16). Absent from older files, which read as none. */
     val ftpHistory: List<FtpHistoryBackup> = emptyList(),
 ) {
     companion object {

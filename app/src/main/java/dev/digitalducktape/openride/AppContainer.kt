@@ -322,6 +322,7 @@ class AppContainer(private val applicationContext: Context) {
                     else -> null
                 }
             },
+            cuesMuted = { intervalSettings.audioPrefs.value.muted },
         )
     }
 

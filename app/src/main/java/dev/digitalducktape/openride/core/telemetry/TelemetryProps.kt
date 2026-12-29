@@ -1,5 +1,6 @@
 package dev.digitalducktape.openride.core.telemetry
 
+import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.ride.RideGoal
 
 /** A telemetry prop value: it is sent as exactly [wire], never anything else. */
@@ -43,7 +44,10 @@ enum class DeletedRideType(override val wire: String) : Wire {
 enum class RideEntry(override val wire: String) : Wire {
     HOME_QUICK_START("home_quick_start"), HOME_RIDE_AGAIN("home_ride_again"),
     HISTORY_RIDE_AGAIN("history_ride_again"), CLASSES("classes"), CREATOR("creator"),
-    GAMES("games"), FTP_TEST("ftp_test"),
+    GAMES("games"),
+
+    /** The FTP page's own "Take FTP test"; Home and History keep their usual names for one. */
+    FTP_PAGE("ftp_page"),
 }
 
 /** The goal a ride started with: one of Home's own times, or only the kind of one the rider typed. */
@@ -168,6 +172,39 @@ enum class BackUse(override val wire: String) : Wire {
  */
 enum class ClassFinishChoice(override val wire: String) : Wire {
     KEPT_RIDING("kept_riding"), FINISHED("finished"), AUTO_SAVED("auto_saved"),
+}
+
+/**
+ * How a Just Ride with a goal ended: [NOT_REACHED], or once it was reached the rider chose
+ * [KEPT_RIDING] or [FINISHED], or the ride was [AUTO_SAVED] because they were off the pedals.
+ */
+enum class GoalFinishChoice(override val wire: String) : Wire {
+    NOT_REACHED("not_reached"), KEPT_RIDING("kept_riding"), FINISHED("finished"), AUTO_SAVED("auto_saved"),
+}
+
+/** Whether a guided FTP test gave a score, or why it didn't. Never the score. */
+enum class FtpTestResult(override val wire: String) : Wire {
+    VALID("valid"), PAUSED_TOO_LONG("paused_too_long"), ENDED_EARLY("ended_early"), SENSOR_DROPOUT("sensor_dropout");
+
+    companion object {
+        fun of(status: FtpTestStatus): FtpTestResult = when (status) {
+            FtpTestStatus.VALID -> VALID
+            FtpTestStatus.PAUSED_TOO_LONG -> PAUSED_TOO_LONG
+            FtpTestStatus.ENDED_EARLY -> ENDED_EARLY
+            FtpTestStatus.SENSOR_DROPOUT -> SENSOR_DROPOUT
+        }
+    }
+}
+
+/** A guided workout's beeps when it ended. */
+enum class CueSound(override val wire: String) : Wire { ON("on"), MUTED("muted") }
+
+/** Where a rider's new FTP came from: a guided test, a ride's estimate, or typed in. Never the number. */
+enum class FtpSetFrom(override val wire: String) : Wire { TEST("test"), ESTIMATE("estimate"), MANUAL("manual") }
+
+/** The answer to "You have a ride in progress": go back to it, end it for the new one, or neither. */
+enum class RideConflictChoice(override val wire: String) : Wire {
+    RETURNED("returned"), REPLACED("replaced"), CANCELLED("cancelled"),
 }
 
 /** How a class started: captions hidden (the default), or left to YouTube. */

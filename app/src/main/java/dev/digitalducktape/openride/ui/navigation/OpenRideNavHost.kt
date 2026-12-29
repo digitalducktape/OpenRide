@@ -167,6 +167,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.profileRepository,
                         appContainer.activeProfileHolder,
                         editActiveProfile = true,
+                        telemetry = appContainer.telemetry,
                         units = appContainer.unitsSettings.system.value,
                         ftpHistoryRepository = appContainer.ftpHistoryRepository,
                     )
@@ -196,12 +197,13 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.activeProfileHolder,
                         appContainer.profileRepository,
                         appContainer.ftpHistoryRepository,
+                        telemetry = appContainer.telemetry,
                     )
                 },
             )
             val rider = appContainer.activeProfile.collectAsState().value
             val audioPrefs by appContainer.intervalSettings.audioPrefs.collectAsState()
-            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController, appContainer.telemetry)
             val autoOpen = backStackEntry.arguments?.getBoolean(Destinations.AutoOpenTestArg) == true
             var showStartDialog by rememberSaveable { mutableStateOf(autoOpen) }
 
@@ -226,7 +228,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                             appContainer.rideSessionManager.requestFtpTest(
                                 profileId = riderId,
                                 test = test,
-                                entry = RideEntry.FTP_TEST,
+                                entry = RideEntry.FTP_PAGE,
                                 route = appContainer.routeHolder.activeRoute.value != null,
                             )
                         }
@@ -399,7 +401,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                     )
                 },
             )
-            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController, appContainer.telemetry)
             CreatorRoute(
                 viewModel = viewModel,
                 onClassChosen = { appContainer.rideSessionManager.chooseClass(it, openClassPage, requestRide) },
@@ -417,7 +419,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             val takes by remember(choice, riderId) {
                 appContainer.rideRepository.observeHistory(riderId).map { ClassTakes.of(it, choice.video.id) }
             }.collectAsState(initial = null)
-            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController)
+            val requestRide = rememberRideEntryHandler(appContainer.rideSessionManager, navController, appContainer.telemetry)
             ClassPage(
                 video = choice.video,
                 takes = takes,

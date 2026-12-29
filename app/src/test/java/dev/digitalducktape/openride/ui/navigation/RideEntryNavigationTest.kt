@@ -19,6 +19,9 @@ import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
 import dev.digitalducktape.openride.core.ride.RideEntryResult
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
+import dev.digitalducktape.openride.core.telemetry.RecordingTelemetry
+import dev.digitalducktape.openride.core.telemetry.RideConflict
+import dev.digitalducktape.openride.core.telemetry.RideConflictChoice
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.ui.classes.ClassChoice
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
@@ -60,10 +63,11 @@ class RideEntryNavigationTest {
                 scope.runCurrent()
             }
             manager.pause()
+            val telemetry = RecordingTelemetry()
             compose.setContent {
                 OpenRideTheme {
                     val nav = rememberNavController()
-                    val request = rememberRideEntryHandler(manager, nav)
+                    val request = rememberRideEntryHandler(manager, nav, telemetry)
                     NavHost(navController = nav, startDestination = Destinations.Main) {
                         composable(Destinations.Main) {
                             Button(onClick = {
@@ -90,9 +94,16 @@ class RideEntryNavigationTest {
                 val saved = runBlocking { repository.getRide(1L) }
                 assertEquals(if (recorded) "classA" else null, saved?.videoId)
                 if (recorded) assertEquals(2, saved?.durationSec)
+                assertEquals(listOf(RideConflict(RideConflictChoice.REPLACED)), telemetry.events)
             } else {
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNodeWithText("Select class B").performClick()
                 compose.onNodeWithText("Resume current ride").performClick()
                 compose.onNodeWithText("Viewing classA").assertIsDisplayed()
+                assertEquals(
+                    listOf(RideConflict(RideConflictChoice.CANCELLED), RideConflict(RideConflictChoice.RETURNED)),
+                    telemetry.events,
+                )
                 assertEquals("classA", manager.activeSession.value?.videoId)
                 assertEquals(RideSessionState.Active, manager.state.value)
             }
