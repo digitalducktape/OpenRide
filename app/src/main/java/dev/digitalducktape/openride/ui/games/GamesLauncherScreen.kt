@@ -27,7 +27,8 @@ import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 /**
  * Opens the Games hub (Games hub spec §9): a new visit, or the live one. The hub inside Godot
  * holds everything else: the game picker, circuits and the builder, difficulty, the settings,
- * calibration and the camera permission. The Games tab and the Home card both call this.
+ * calibration and the camera permission. The Games tab and the Home card
+ * both come here through `requestGames`, which asks first when another ride is still going.
  */
 fun launchGames(context: Context) {
     context.startActivity(GameHostActivity.intent(context))
