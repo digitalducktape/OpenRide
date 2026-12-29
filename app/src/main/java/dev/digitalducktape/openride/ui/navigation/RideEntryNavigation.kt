@@ -45,7 +45,20 @@ private data class PendingRideRequest(
     val request: () -> RideEntryResult,
 )
 
-/** Shared entry handling for the tabs (including Random ride) and creator pages. */
+/**
+ * Asks to [open] the Games hub. A visit records its own ride and can't while a class or Just Ride
+ * is still going, even paused, so that ride has to be settled first. A live visit just reopens,
+ * and a finished ride doesn't count: the visit puts it away.
+ */
+internal fun RideSessionManager.requestGames(open: () -> Unit): RideEntryResult {
+    val riding = state.value == RideSessionState.Active || state.value == RideSessionState.Paused
+    val session = activeSession.value
+    if (riding && session != null && !session.isGameRide) return RideEntryResult.Conflict(session)
+    open()
+    return RideEntryResult.Opened
+}
+
+/** Shared entry handling for the tabs (including Random ride and Games) and creator pages. */
 @Composable
 internal fun rememberRideEntryHandler(
     manager: RideSessionManager,
@@ -81,7 +94,7 @@ internal fun rememberRideEntryHandler(
             when (val result = request()) {
                 is RideEntryResult.Started, is RideEntryResult.Existing, is RideEntryResult.Finished -> openCurrent()
                 is RideEntryResult.Conflict -> pending = PendingRideRequest(result.current, request)
-                RideEntryResult.Rejected -> Unit
+                RideEntryResult.Opened, RideEntryResult.Rejected -> Unit
             }
         }
     }
