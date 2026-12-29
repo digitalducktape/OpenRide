@@ -37,6 +37,7 @@ object TelemetryLabels {
             "Games played, difficulty, 0–3 stars and whether you won",
             "Whether music played, and which music app you chose",
             "Whether the OpenRide overlay on other apps is on, shown or used during a ride",
+            "What you choose when you leave a ride or a class ends, and whether class captions start hidden",
             "Whether backups, restores, imports, routes and updates worked, with rough counts",
         ),
         "Never sent" to listOf(

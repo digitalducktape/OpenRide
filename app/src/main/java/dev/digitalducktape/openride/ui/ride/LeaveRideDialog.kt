@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import dev.digitalducktape.openride.core.telemetry.BackUse
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
@@ -104,6 +105,8 @@ internal fun RideBackHandler(
     onPause: () -> Unit,
     onMinimize: () -> Unit,
     onEnd: () -> Unit,
+    /** The rider's answer, for usage metrics. */
+    onAnswer: (BackUse) -> Unit,
 ) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     BackHandler {
@@ -112,14 +115,19 @@ internal fun RideBackHandler(
     if (showLeaveDialog) {
         LeaveRideDialog(
             isPaused = isPaused,
-            onDismiss = { showLeaveDialog = false },
+            onDismiss = {
+                showLeaveDialog = false
+                onAnswer(BackUse.STAYED)
+            },
             onPause = {
                 showLeaveDialog = false
+                onAnswer(BackUse.PAUSED)
                 onPause()
                 onMinimize()
             },
             onEnd = {
                 showLeaveDialog = false
+                onAnswer(BackUse.END)
                 onEnd()
             },
         )

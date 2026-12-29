@@ -31,6 +31,7 @@ class TelemetryEventTest {
         HeadCalibration(CalibrationResult.SUCCESS, CalibrationMode.LEAN_2D),
         MusicPlayerOpen(MusicSurface.TOP_BAR),
         MusicAppChosen(MusicApp.APPLE_MUSIC),
+        MusicSetup(MusicSetupChoice.CONTROLS),
         NotificationAccess(GrantResult.GRANTED),
         OverlaySetting(OnOff.ON),
         OverlayPermission(GrantResult.GRANTED),
@@ -95,6 +96,18 @@ class TelemetryEventTest {
         assertEquals("used", e.props()["overlay"])
         assertEquals("row", e.props()["overlay_view"])
         assertEquals("overlay", e.props()["ended_from"])
+    }
+
+    @Test
+    fun rideEndCarriesBackAndTheClassFinishOnlyWhenGiven() {
+        val e = RideEnd(
+            RideType.CLASS, DurationBucket.M30_45, RideOutcome.SAVED, DiscardReason.NONE,
+            HrState.NONE, HrDropsBucket.ZERO, SensorState.OK, RideMusic.NONE, musicControlsUsed = false,
+        )
+        assertTrue("back" !in e.props() && "class_finish" !in e.props())
+        val answered = e.copy(back = BackUse.STAYED, classFinish = ClassFinishChoice.KEPT_RIDING).props()
+        assertEquals("stayed", answered["back"])
+        assertEquals("kept_riding", answered["class_finish"])
     }
 
     @Test

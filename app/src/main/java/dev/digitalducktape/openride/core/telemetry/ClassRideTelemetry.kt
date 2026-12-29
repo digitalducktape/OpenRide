@@ -17,6 +17,7 @@ class ClassRideTelemetry(private val telemetry: Telemetry) {
     private var durationSec: Int? = null
     private var mutedAtStart: Boolean? = null
     private var mutedLater = false
+    private var captions: CaptionsState? = null
 
     fun start(channel: ChannelName, channelSource: ChannelSource, category: ContentCategory, source: ClassSource) {
         this.channel = channel
@@ -25,6 +26,7 @@ class ClassRideTelemetry(private val telemetry: Telemetry) {
         durationSec = null
         mutedAtStart = null
         mutedLater = false
+        captions = null
         emit(
             ClassStart(
                 channel, channelSource,
@@ -42,6 +44,11 @@ class ClassRideTelemetry(private val telemetry: Telemetry) {
     /** The class's current mute state; the first call is the state it started in. */
     fun muteState(muted: Boolean) {
         if (mutedAtStart == null) mutedAtStart = muted else if (muted) mutedLater = true
+    }
+
+    /** Whether the class opened with its captions hidden; the first call counts. */
+    fun captionsHidden(hidden: Boolean) {
+        if (captions == null) captions = if (hidden) CaptionsState.HIDDEN else CaptionsState.YOUTUBE
     }
 
     /** Emits `class_end` once per class; later calls (end button and video end both firing) do nothing. */
@@ -63,6 +70,7 @@ class ClassRideTelemetry(private val telemetry: Telemetry) {
                     mutedLater -> MuteState.DURING
                     else -> MuteState.NEVER
                 },
+                captions,
             ),
         )
     }

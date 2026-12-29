@@ -57,10 +57,11 @@ func test_profiles_are_distinct_and_keep_the_given_power() -> void:
 	assert_int(seen.size()).is_equal(7)
 
 
+## Every persona with its own drifting and with perfect drifting (14 pairs), on two seeds each.
 func test_with_equal_power_a_bot_laps_meadow_ring_without_wall_contact() -> void:
 	var def := Fixtures.meadow()
 	var clean := 0
-	var runs := 50
+	var runs := 28
 	for run in runs:
 		var profile := KartBotDriver.profile_for(run % 7, 1.0)
 		profile.drift_skill = 1.0 if run % 2 == 0 else profile.drift_skill
@@ -87,7 +88,7 @@ func test_with_equal_power_a_bot_laps_meadow_ring_without_wall_contact() -> void
 		assert_float(t - start_t).is_less(90.0)
 		if walls[0] == 0 and not touched:
 			clean += 1
-	assert_int(clean).override_failure_message("clean laps %d of %d" % [clean, runs]).is_greater_equal(runs - 1)  # 99%, rounded to whole laps
+	assert_int(clean).override_failure_message("clean laps %d of %d" % [clean, runs]).is_equal(runs)
 
 
 func test_bots_at_0_6_and_0_9_ftp_finish_in_power_order() -> void:
