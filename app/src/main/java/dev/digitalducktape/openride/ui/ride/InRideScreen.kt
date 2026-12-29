@@ -76,6 +76,7 @@ fun InRideScreen(
         onPause = viewModel::pause,
         onMinimize = onMinimize,
         onEnd = { showEndConfirmation = true },
+        onAnswer = viewModel::reportBack,
     )
     ShowSummaryWhenFinished(uiState.sessionState, onRideEnded)
 

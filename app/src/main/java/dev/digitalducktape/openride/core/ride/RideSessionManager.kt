@@ -7,6 +7,8 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.sensor.BikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.telemetry.BackUse
+import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.NoOpTelemetry
 import dev.digitalducktape.openride.core.telemetry.RideEnd
@@ -496,6 +498,16 @@ class RideSessionManager(
         reportEnd(RideOutcome.DISCARDED, reason, activeSec)
     }
 
+    /** The rider's answer to Back's "Leave ride screen?". Only feeds `ride_end` telemetry. */
+    fun reportBack(use: BackUse) {
+        rideTracker?.markBack(use)
+    }
+
+    /** What followed a class that played to its end. Only feeds `ride_end` telemetry. */
+    fun reportClassFinish(choice: ClassFinishChoice) {
+        rideTracker?.markClassFinish(choice)
+    }
+
     /** Sends `ride_end`. [activeSec] is riding time only: the ticker runs while Active, so pauses (and a
      *  games hub visit, which pauses the ride) are not in it. Never throws. */
     private fun reportEnd(outcome: RideOutcome, reason: DiscardReason, activeSec: Int) {
@@ -516,6 +528,8 @@ class RideSessionManager(
                     overlayView = summary.overlayView,
                     // Only a saved ride was "ended"; a discard is the app's call, not the rider's.
                     endedFrom = summary.endedFrom.takeIf { outcome == RideOutcome.SAVED },
+                    back = summary.back,
+                    classFinish = summary.classFinish,
                 ),
             )
         }

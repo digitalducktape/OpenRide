@@ -54,6 +54,7 @@ import dev.digitalducktape.openride.core.ride.ClassPlayback
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassPlayerToken
 import dev.digitalducktape.openride.core.ride.ClassStage
+import dev.digitalducktape.openride.core.telemetry.ClassFinishChoice
 import dev.digitalducktape.openride.core.telemetry.ClassRideTelemetry
 import dev.digitalducktape.openride.core.telemetry.MusicAppChosen
 import dev.digitalducktape.openride.core.telemetry.MusicAppMapping
@@ -71,6 +72,7 @@ import dev.digitalducktape.openride.ui.music.LocalNowPlaying
 import dev.digitalducktape.openride.ui.music.MusicAccessDialog
 import dev.digitalducktape.openride.ui.music.MusicAppPicker
 import dev.digitalducktape.openride.ui.music.openMusicAccessSettings
+import dev.digitalducktape.openride.ui.music.rememberMusicAccessReporter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -138,8 +140,10 @@ fun VideoRideScreen(
     // The ride's clock when the bookmark's position was last confirmed on this screen.
     var anchorElapsedSec by remember(videoId) { mutableIntStateOf(uiState.elapsedSec) }
     val nowPlayingMonitor = LocalNowPlaying.current
+    val musicAccess = nowPlayingMonitor?.let { rememberMusicAccessReporter() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         nowPlayingMonitor?.refresh()
+        nowPlayingMonitor?.let { musicAccess?.onResume(it.hasAccess.value) }
         if (pendingMusicControl) {
             // NotificationListenerService can take a moment to bind after returning from Settings;
             // poll briefly before clearing so slow bindings still open controls automatically.
@@ -216,6 +220,7 @@ fun VideoRideScreen(
         classTelemetry.muteState(classMuted)
         classPlayback.setMuted(videoId, classMuted)
     }
+    LaunchedEffect(Unit) { classTelemetry.captionsHidden(hideCaptions) }
     RideBackHandler(
         isPaused = uiState.isPaused,
         dismissTransient = {
@@ -249,6 +254,7 @@ fun VideoRideScreen(
             onMinimize()
         },
         onEnd = { showEndConfirmation = true },
+        onAnswer = viewModel::reportBack,
     )
     var ending by remember { mutableStateOf(false) }
     val endRideAndShowSummary: (finished: Boolean) -> Unit = end@{ finished ->
@@ -270,6 +276,7 @@ fun VideoRideScreen(
     LaunchedEffect(bookmark.stage) {
         if (bookmark.stage == ClassStage.COMPLETE) {
             viewModel.awaitRiderStopped()
+            viewModel.reportClassFinish(ClassFinishChoice.AUTO_SAVED)
             currentEndRide(true)
         }
     }
@@ -306,8 +313,14 @@ fun VideoRideScreen(
                 ClassCompletePanel(
                     stage = bookmark.stage,
                     elapsedSec = uiState.elapsedSec,
-                    onKeepRiding = { classPlayback.setStage(videoId, ClassStage.COOLDOWN) },
-                    onFinish = { endRideAndShowSummary(true) },
+                    onKeepRiding = {
+                        viewModel.reportClassFinish(ClassFinishChoice.KEPT_RIDING)
+                        classPlayback.setStage(videoId, ClassStage.COOLDOWN)
+                    },
+                    onFinish = {
+                        viewModel.reportClassFinish(ClassFinishChoice.FINISHED)
+                        endRideAndShowSummary(true)
+                    },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             } else ClassPlayer(
@@ -324,6 +337,7 @@ fun VideoRideScreen(
                         classTelemetry.end(currentElapsedSec.toLong(), true)
                         classPlayback.setStage(videoId, ClassStage.COMPLETE)
                     } else {
+                        viewModel.reportClassFinish(ClassFinishChoice.AUTO_SAVED)
                         endRideAndShowSummary(true)
                     }
                 },
@@ -468,7 +482,10 @@ fun VideoRideScreen(
             onContinue = {
                 explainingMusicAccess = false
                 pendingMusicControl = true
-                nowPlayingMonitor?.let { openMusicAccessSettings(context, it.listenerComponent) }
+                nowPlayingMonitor?.let {
+                    musicAccess?.onSettingsOpened()
+                    openMusicAccessSettings(context, it.listenerComponent)
+                }
             },
             onDismiss = { explainingMusicAccess = false },
         )

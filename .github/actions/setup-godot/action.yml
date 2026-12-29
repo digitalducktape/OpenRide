@@ -1,0 +1,46 @@
+name: Set up Godot
+description: Installs Godot, sets GODOT_BIN and imports the games project. Needs a checkout first.
+
+runs:
+  using: composite
+  steps:
+    # Must match the org.godotengine:godot version in gradle/libs.versions.toml.
+    - name: Pin the Godot version
+      id: pin
+      shell: bash
+      run: |
+        echo "version=4.7.2-stable" >> "$GITHUB_OUTPUT"
+        echo "sha512=9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Godot
+      id: godot-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/godot
+        key: godot-${{ steps.pin.outputs.version }}-linux-x86_64
+
+    - name: Download Godot
+      if: steps.godot-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GODOT_VERSION: ${{ steps.pin.outputs.version }}
+        GODOT_SHA512: ${{ steps.pin.outputs.sha512 }}
+      run: |
+        zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$zip" \
+          "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/$zip"
+        echo "${GODOT_SHA512}  $RUNNER_TEMP/$zip" | sha512sum -c -
+        mkdir -p ~/godot
+        unzip -q "$RUNNER_TEMP/$zip" -d ~/godot
+        mv ~/godot/"Godot_v${GODOT_VERSION}_linux.x86_64" ~/godot/godot
+
+    - name: Set GODOT_BIN
+      shell: bash
+      run: |
+        echo "GODOT_BIN=$HOME/godot/godot" >> "$GITHUB_ENV"
+        "$HOME/godot/godot" --version
+
+    # A fresh checkout has no .godot/ import cache.
+    - name: Import project
+      shell: bash
+      run: $GODOT_BIN --headless --path games --import

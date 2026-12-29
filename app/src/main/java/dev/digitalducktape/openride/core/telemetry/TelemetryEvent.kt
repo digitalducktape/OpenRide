@@ -56,7 +56,8 @@ data class RideStart(val type: RideType, val entry: RideEntry, val route: Boolea
 /**
  * [music] is omitted (null) for games rides, which report music in `games_visit_end`; classes send `none`.
  * [overlay], [overlayView] and [endedFrom] (#100) are omitted (null) for games rides, which never
- * use the floating card.
+ * use the floating card. [back] is omitted for games rides too, and [classFinish] unless a class
+ * played to its end.
  */
 data class RideEnd(
     val type: RideType,
@@ -71,6 +72,8 @@ data class RideEnd(
     val overlay: OverlayUse? = null,
     val overlayView: OverlayView? = null,
     val endedFrom: EndedFrom? = null,
+    val back: BackUse? = null,
+    val classFinish: ClassFinishChoice? = null,
 ) : TelemetryEvent {
     override val name get() = "ride_end"
     override fun props() = props(
@@ -86,6 +89,8 @@ data class RideEnd(
         "overlay" to overlay?.wire,
         "overlay_view" to overlayView?.wire,
         "ended_from" to endedFrom?.wire,
+        "back" to back?.wire,
+        "class_finish" to classFinish?.wire,
     )
 }
 
@@ -116,6 +121,7 @@ data class ClassStart(
     )
 }
 
+/** [captions] is omitted when the class screen never opened. */
 data class ClassEnd(
     val channel: ChannelName,
     val channelSource: ChannelSource,
@@ -123,12 +129,13 @@ data class ClassEnd(
     val watched: DurationBucket,
     val finished: Boolean,
     val muted: MuteState,
+    val captions: CaptionsState? = null,
 ) : TelemetryEvent {
     override val name get() = "class_end"
     override fun props() = props(
         "channel" to channel.value, "channel_source" to channelSource.wire,
         "video_length" to videoLength.wire, "watched" to watched.wire,
-        "finished" to finished.wire(), "muted" to muted.wire,
+        "finished" to finished.wire(), "muted" to muted.wire, "captions" to captions?.wire,
     )
 }
 
@@ -205,6 +212,12 @@ data class MusicPlayerOpen(val surface: MusicSurface) : TelemetryEvent {
 data class MusicAppChosen(val app: MusicApp) : TelemetryEvent {
     override val name get() = "music_app_chosen"
     override fun props() = props("app" to app.wire)
+}
+
+/** The rider answered music setup's question about the controls. Closing it sends nothing. */
+data class MusicSetup(val choice: MusicSetupChoice) : TelemetryEvent {
+    override val name get() = "music_setup"
+    override fun props() = props("choice" to choice.wire)
 }
 
 data class NotificationAccess(val result: GrantResult) : TelemetryEvent {
