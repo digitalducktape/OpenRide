@@ -34,7 +34,7 @@ internal object BlockProfile {
     }
 
     fun blocks(workout: GuidedWorkout): List<Block> = workout.segments.flatMapIndexed { i, segment ->
-        val levels = levels(segment.kind)
+        val levels = segment.blockHeightOverride?.let(::listOf) ?: levels(segment.kind)
         val step = segment.durationSec.toFloat() / levels.size
         levels.mapIndexed { n, height -> Block(i, segment.startSec + n * step, segment.startSec + (n + 1) * step, height) }
     }
@@ -78,7 +78,9 @@ internal fun IntervalBlocks(
                     val color = intervalColor(segment.kind)
                     val left = x(block.startSec)
                     val end = x(block.endSec)
-                    val last = block.endSec >= segment.endSec && segment.endSec < total
+                    val nextSegment = workout.segments.getOrNull(block.segment + 1)
+                    val flushWithNext = nextSegment != null && nextSegment.quietTransition
+                    val last = block.endSec >= segment.endSec && segment.endSec < total && !flushWithNext
                     val right = if (last) end - gap.coerceAtMost((end - left) * 0.25f) else end
                     val height = block.height * size.height
                     val top = size.height - height

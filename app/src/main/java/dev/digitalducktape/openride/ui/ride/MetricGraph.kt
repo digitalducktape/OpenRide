@@ -107,7 +107,7 @@ fun MetricGraph(
             null
         }
         val topYLabelWidth = labelPaint.measureText("$maxValue")
-        val maxBandLabelRight = width - topYLabelWidth - 14.dp.toPx()
+        val maxBandLabelRight = width - topYLabelWidth - 26.dp.toPx()
         val bandLabelBottom = segmentLabelPaint?.let { it.textSize + 8.dp.toPx() } ?: 4.dp.toPx()
         for (band in segmentBands) {
             val loT = band.startSec.coerceIn(minTSec, maxTSec)

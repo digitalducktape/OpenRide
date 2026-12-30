@@ -179,6 +179,7 @@ class InRideViewModel(
     val uiState: Flow<InRideUiState> = feed.uiState
     val sessionState = rideSessionManager.state
     val guidedCueEvents = rideSessionManager.guidedCueEvents
+    val guidedFlashEvents = rideSessionManager.guidedFlashEvents
 
     /** The class's bookmark and current player, which outlive this screen with the ride. */
     val classPlayback: ClassPlaybackTracker get() = rideSessionManager.classPlayback
@@ -197,6 +198,9 @@ class InRideViewModel(
 
     /** Whether this Just Ride's record has had its celebration, on this screen or an earlier visit to it. */
     var recordCelebrated: Boolean by rideSessionManager::recordCelebrated
+
+    /** Whether the end-of-20-min FTP finish flag & result moment has already been shown for this ride. */
+    var ftpFinishCelebrated: Boolean by rideSessionManager::ftpFinishCelebrated
 
     /** This class or timed Just Ride, [lengthSec] long, against the rider's own best; `null` with nothing to beat or set again. */
     fun race(lengthSec: Int): Flow<RaceStandings?> = flow {

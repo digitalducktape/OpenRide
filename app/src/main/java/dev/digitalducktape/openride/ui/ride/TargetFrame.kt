@@ -126,6 +126,9 @@ private val TargetFrameShape = RoundedCornerShape(16.dp)
  * Reusable metric tile that wraps a live metric in a glowing target frame when [target] is active:
  * - **In range:** 3 dp green border + 14% green fill around the metric box; number stays crisp white.
  * - **Out of range:** 1.5 dp amber border (60% alpha) + subtle directional arrow (`↑` / `↓`).
+ * - **Gentle mode** (`gentle = true`, used during cooldown): never nags amber/`↑` when spinning
+ *   below target, and grants an 8-second grace period after entering a step before nudging `↓` if
+ *   still spinning too fast.
  * - **No target:** clean borderless metric layout.
  */
 @Composable
@@ -138,6 +141,8 @@ internal fun TargetFrameMetric(
     inRangeCaption: String? = targetCaption,
     style: TextStyle = OrType.MetricPrimary,
     clockTickKey: Int = 0,
+    gentle: Boolean = false,
+    stepElapsedSec: Int = Int.MAX_VALUE,
 ) {
     val gate = remember { TargetRangeGate() }
     var band by remember(target) {
@@ -166,12 +171,19 @@ internal fun TargetFrameMetric(
         }
     }
 
-    val targetBorderColor = when (band) {
+    val effectiveBand = when {
+        band == null -> null
+        gentle && band == TargetBand.Below -> null
+        gentle && band == TargetBand.Above && stepElapsedSec < GENTLE_GRACE_SEC -> null
+        else -> band
+    }
+
+    val targetBorderColor = when (effectiveBand) {
         TargetBand.InRange -> OrColors.Success
         TargetBand.Below, TargetBand.Above -> OrColors.Warning.copy(alpha = 0.60f)
-        null -> Color.Transparent
+        null -> if (target != null && gentle) OrColors.Outline.copy(alpha = 0.45f) else Color.Transparent
     }
-    val targetFillColor = when (band) {
+    val targetFillColor = when (effectiveBand) {
         TargetBand.InRange -> OrColors.Success.copy(alpha = 0.14f)
         TargetBand.Below, TargetBand.Above -> OrColors.Warning.copy(alpha = 0.05f)
         null -> Color.Transparent
@@ -186,7 +198,7 @@ internal fun TargetFrameMetric(
         animationSpec = tween(durationMillis = 300),
         label = "target-frame-fill",
     )
-    val borderWidth = if (band == TargetBand.InRange) 3.dp else 1.5.dp
+    val borderWidth = if (effectiveBand == TargetBand.InRange) 3.dp else 1.5.dp
 
     Column(
         modifier = modifier,
@@ -215,7 +227,7 @@ internal fun TargetFrameMetric(
                     horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs),
                 ) {
                     Box(modifier = Modifier.widthIn(min = 24.dp), contentAlignment = Alignment.Center) {
-                        if (band == TargetBand.Below) {
+                        if (effectiveBand == TargetBand.Below) {
                             Text(
                                 text = "↑",
                                 color = OrColors.Warning,
@@ -232,7 +244,7 @@ internal fun TargetFrameMetric(
                         maxLines = 1,
                     )
                     Box(modifier = Modifier.widthIn(min = 24.dp), contentAlignment = Alignment.Center) {
-                        if (band == TargetBand.Above) {
+                        if (effectiveBand == TargetBand.Above) {
                             Text(
                                 text = "↓",
                                 color = OrColors.Warning,
@@ -245,14 +257,16 @@ internal fun TargetFrameMetric(
                 }
             }
         }
-        val caption = if (band == TargetBand.InRange) inRangeCaption else targetCaption
+        val caption = if (effectiveBand == TargetBand.InRange) inRangeCaption else targetCaption
         if (target != null && !caption.isNullOrBlank()) {
             Text(
                 text = caption,
                 style = OrType.Body,
-                color = if (band == TargetBand.InRange) OrColors.Success else OrColors.OnSurfaceMuted,
+                color = if (effectiveBand == TargetBand.InRange) OrColors.Success else OrColors.OnSurfaceMuted,
                 modifier = Modifier.padding(top = OrSpacing.xs),
             )
         }
     }
 }
+
+private const val GENTLE_GRACE_SEC = 8

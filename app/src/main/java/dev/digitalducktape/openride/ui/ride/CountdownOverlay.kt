@@ -71,7 +71,12 @@ internal object CountdownBurstMath {
      * Resolves what beat (if any) corresponds to a transition/countdown moment at [positionSec].
      * Uses [positionSec] as the unique monotonic beat ID so each second triggers one fresh burst.
      */
-    fun beatAt(workout: GuidedWorkout, cue: IntervalCue?, positionSec: Int): Beat? {
+    fun beatAt(
+        workout: GuidedWorkout,
+        cue: IntervalCue?,
+        positionSec: Int,
+        suppressFinalLabel: Boolean = false,
+    ): Beat? {
         if (positionSec <= 0 || positionSec > workout.totalSec) return null
         if (cue == null) {
             return Beat(
@@ -84,6 +89,7 @@ internal object CountdownBurstMath {
         }
         val seg = cue.segment
         if (positionSec == seg.startSec) {
+            if (seg.quietTransition || suppressFinalLabel) return null
             return Beat(
                 id = positionSec,
                 heroText = finalWordFor(seg.kind),
@@ -92,7 +98,7 @@ internal object CountdownBurstMath {
                 tintKind = seg.kind,
             )
         }
-        if (cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC) {
+        if (cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC && cue.next?.quietTransition != true) {
             val next = cue.next
             val nextLabel = next?.let { "Next: ${IntervalLabels.name(it, workout)}" } ?: "Workout ending"
             return Beat(
@@ -146,12 +152,14 @@ internal object CountdownBurstMath {
 internal fun GuidedCountdownStage(
     uiState: InRideUiState,
     modifier: Modifier = Modifier,
+    suppressFinalLabel: Boolean = false,
+    showComingUpPill: Boolean = true,
 ) {
     val workout = uiState.guidedWorkout ?: return
     val cue = uiState.intervalCue
     val position = uiState.intervalPositionSec
-    val beat = remember(workout, cue, position) {
-        CountdownBurstMath.beatAt(workout, cue, position)
+    val beat = remember(workout, cue, position, suppressFinalLabel) {
+        CountdownBurstMath.beatAt(workout, cue, position, suppressFinalLabel = suppressFinalLabel)
     }
 
     // Latch each new beat so its full zoom-fade completes even after positionSec advances past the
@@ -197,16 +205,20 @@ internal fun GuidedCountdownStage(
         }
     }
 
-    val inCountdownWindow = cue != null && cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC
+    val inCountdownWindow = cue != null &&
+        cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC &&
+        cue.next?.quietTransition != true
     val steadyCountdownSubLabel = if (inCountdownWindow) {
         cue?.next?.let { "NEXT: ${IntervalLabels.name(it, workout).uppercase()}" } ?: "WORKOUT ENDING"
     } else {
         null
     }
-    val showNextUp = activeBeat == null &&
+    val showNextUp = showComingUpPill &&
+        activeBeat == null &&
         !inCountdownWindow &&
         uiState.ftpTestLive?.inScoredBlock != true &&
         cue != null &&
+        cue.next?.quietTransition != true &&
         cue.remainingSec in (GuidedWorkout.COUNTDOWN_SEC + 1)..CountdownBurstMath.NEXT_UP_LEAD_SEC
 
     Box(
@@ -277,28 +289,38 @@ internal fun GuidedCountdownStage(
                 exit = fadeOut(tween(180)),
             ) {
                 val next = cue?.next
-                val tint = next?.kind?.let(::intervalColor) ?: OrColors.Success
-                val text = if (next != null) {
-                    "Next: ${IntervalLabels.name(next, workout)} · ${IntervalLabels.length(next.durationSec)}"
-                } else {
-                    "Workout finishing"
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(OrShapes.Small)
-                        .background(OrColors.SurfaceRaised)
-                        .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.sm),
-                ) {
-                    OrEyebrow(text = "Coming up", color = tint)
-                    Text(
-                        text = text,
-                        style = OrType.Subtitle,
-                        color = OrColors.OnBackground,
-                        maxLines = 1,
-                    )
-                }
+                GuidedComingUpPill(workout = workout, next = next)
             }
         }
+    }
+}
+
+/** Compact "Coming up" pill rendered in the centered effort-cue slot 10 s..4 s before a segment change. */
+@Composable
+internal fun GuidedComingUpPill(
+    workout: GuidedWorkout,
+    next: dev.digitalducktape.openride.core.ride.IntervalSegment?,
+    modifier: Modifier = Modifier,
+) {
+    val tint = next?.kind?.let(::intervalColor) ?: OrColors.Success
+    val text = if (next != null) {
+        "Next: ${IntervalLabels.name(next, workout)} · ${IntervalLabels.length(next.durationSec)}"
+    } else {
+        "Workout finishing"
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(OrShapes.Small)
+            .background(OrColors.SurfaceRaised)
+            .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.sm),
+    ) {
+        OrEyebrow(text = "Coming up", color = tint)
+        Text(
+            text = text,
+            style = OrType.Subtitle,
+            color = OrColors.OnBackground,
+            maxLines = 1,
+        )
     }
 }

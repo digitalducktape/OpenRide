@@ -19,6 +19,12 @@ enum class IntervalKind(val label: String, val effort: String, val cadence: IntR
  * [targetPctFtp] optionally specifies a power target as a fraction of FTP (e.g. `1.0 / 0.95`).
  * [skippable] controls whether Back/Skip may leave this segment (false for a scored FTP block).
  * [scored] marks the segment whose samples are averaged to score an FTP test.
+ * [cadenceTarget] optionally overrides [IntervalKind.cadence] (e.g. stepped FTP cooldown).
+ * [maxResistancePct] optionally caps resistance for calm cooldown guidance.
+ * [gentleCadence] suppresses "too slow" nagging on the cadence frame during recovery/cooldown.
+ * [quietTransition] suppresses 3-2-1 countdowns/overlays before entering this segment and uses a soft chime.
+ * [effortCue] short focal cue shown above the ride metrics (e.g. "8–9 / 10 · Hard", "Spin it out · max 25%").
+ * [blockHeightOverride] optionally sets a custom bar height (0..1) in [IntervalBlocks].
  */
 data class IntervalSegment(
     val kind: IntervalKind,
@@ -29,9 +35,16 @@ data class IntervalSegment(
     val targetPctFtp: Double? = null,
     val skippable: Boolean = true,
     val scored: Boolean = false,
+    val cadenceTarget: IntRange? = null,
+    val maxResistancePct: Int? = null,
+    val gentleCadence: Boolean = false,
+    val quietTransition: Boolean = false,
+    val effortCue: String? = null,
+    val blockHeightOverride: Float? = null,
 ) {
     val endSec: Int get() = startSec + durationSec
     val displayLabel: String get() = label ?: kind.label
+    val effectiveCadence: IntRange get() = cadenceTarget ?: kind.cadence
 }
 
 /** Where the rider is in a [GuidedWorkout]: the current [segment], what's left of it, and what follows. */
@@ -58,7 +71,19 @@ enum class IntervalBeep {
     FinalMinuteTick,
     /** At-most-once gentle pacing reminder if starting a scored block too hot. */
     TooHotNudge,
+    /** Soft low-volume step-change chime between stepped FTP cooldown stages. */
+    CooldownStep,
 }
+
+/**
+ * Automatic guided-workout transition event for subtle peripheral edge flashes (never emitted on
+ * 3-2-1 countdown ticks, manual skips, pause/resume, or the FTP result card).
+ */
+data class GuidedFlashEvent(
+    val id: Long,
+    val beep: IntervalBeep,
+    val incomingKind: IntervalKind?,
+)
 
 /**
  * Any structured workout driven along the ride's elapsed clock (`elapsedSec + intervalOffsetSec`),
@@ -141,11 +166,12 @@ sealed interface GuidedWorkout {
         val cue = cueAt(positionSec) ?: return IntervalBeep.EaseOff
         val segment = cue.segment
         return when {
-            positionSec == segment.startSec -> when (segment.kind) {
-                IntervalKind.Hard, IntervalKind.Scored, IntervalKind.WarmUp -> IntervalBeep.Go
-                IntervalKind.Recovery, IntervalKind.Cooldown -> IntervalBeep.EaseOff
+            positionSec == segment.startSec -> when {
+                segment.quietTransition -> IntervalBeep.CooldownStep
+                segment.kind in setOf(IntervalKind.Hard, IntervalKind.Scored, IntervalKind.WarmUp) -> IntervalBeep.Go
+                else -> IntervalBeep.EaseOff
             }
-            cue.remainingSec in 1..COUNTDOWN_SEC -> IntervalBeep.Countdown
+            cue.remainingSec in 1..COUNTDOWN_SEC && cue.next?.quietTransition != true -> IntervalBeep.Countdown
             segment.scored && segment.durationSec >= SCORED_MARKER_MIN_SEC &&
                 cue.remainingSec == FINAL_MINUTE_SEC -> IntervalBeep.FinalMinuteTick
             segment.scored && segment.durationSec > SCORED_MARKER_MIN_SEC &&

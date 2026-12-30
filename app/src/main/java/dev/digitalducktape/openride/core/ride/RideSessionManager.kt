@@ -154,9 +154,17 @@ class RideSessionManager(
     private val _guidedCueEvents = MutableSharedFlow<IntervalBeep>(extraBufferCapacity = 16)
     /**
      * Unified buffered stream of guided-workout cues (countdown, go, ease-off, checkpoints,
-     * skips, and pacing nudges) consumed by both [IntervalBeeper] and in-ride visual flashes.
+     * skips, and pacing nudges) consumed by [IntervalBeeper].
      */
     val guidedCueEvents: SharedFlow<IntervalBeep> = _guidedCueEvents.asSharedFlow()
+
+    private val _guidedFlashEvents = MutableSharedFlow<GuidedFlashEvent>(extraBufferCapacity = 16)
+    /**
+     * Automatic guided-workout visual edge-flash events (never emitted on 3-2-1 countdown ticks,
+     * manual skips, pause/resume, or the FTP result card).
+     */
+    val guidedFlashEvents: SharedFlow<GuidedFlashEvent> = _guidedFlashEvents.asSharedFlow()
+    private var nextFlashEventId: Long = 0L
     /**
      * `true` only while [RideSessionState.Active], i.e. recording. Deliberately `false` while
      * [RideSessionState.Paused]; [keepAwake] is the one that covers a short break too.
@@ -306,6 +314,7 @@ class RideSessionManager(
     private var tooHotClearStreakSec: Int = 0
     private var tooHotActive: Boolean = false
     private var tooHotNudgeFired: Boolean = false
+    private var latchedFtpOutcome: FtpTestOutcome? = null
 
     /**
      * Starts a new ride for [profileId]. No-op if not currently [RideSessionState.Idle].
@@ -357,6 +366,7 @@ class RideSessionManager(
         _liveAggregates.value = LiveAggregates()
         autoPauseAllowed = true
         recordCelebrated = false
+        ftpFinishCelebrated = false
         cancelGoalCompletionLocked()
         resetFreewheelTracking()
         classPlayback.clear()
@@ -384,6 +394,9 @@ class RideSessionManager(
 
     /** Whether the rider has seen the celebration of this ride's record, if it's a timed Just Ride with one. */
     var recordCelebrated: Boolean = false
+
+    /** Whether the end-of-20-min FTP finish flag & result moment has already been shown for this ride. */
+    var ftpFinishCelebrated: Boolean = false
 
     /**
      * Whether the freewheel auto-pause may fire. A game plan turns it off while the rider is
@@ -447,6 +460,8 @@ class RideSessionManager(
         tooHotClearStreakSec = 0
         tooHotActive = false
         tooHotNudgeFired = false
+        latchedFtpOutcome = null
+        ftpFinishCelebrated = false
         _ftpTestLive.value = null
     }
 
@@ -496,6 +511,7 @@ class RideSessionManager(
                                 if (!tooHotNudgeFired) {
                                     tooHotNudgeFired = true
                                     _guidedCueEvents.tryEmit(IntervalBeep.TooHotNudge)
+                                    emitFlashLocked(IntervalBeep.TooHotNudge, IntervalKind.Scored)
                                 }
                             }
                         } else {
@@ -534,11 +550,23 @@ class RideSessionManager(
         } else {
             null
         }
-        val scoredDuration = test.scoredSegment?.durationSec ?: test.scoredSec
+        val scoredSegment = test.scoredSegment
+        val scoredDuration = scoredSegment?.durationSec ?: test.scoredSec
         val elapsedInScored = if (inScoredNow) {
             (nowPos - checkNotNull(nowCue).segment.startSec).coerceIn(0, scoredDuration)
         } else {
             scoredSamplesCount.coerceIn(0, scoredDuration)
+        }
+        if (latchedFtpOutcome == null && !inScoredNow && scoredSegment != null && nowPos >= scoredSegment.endSec && scoredStartSampleSec != null) {
+            closeOpenScoredManualPause()
+            latchedFtpOutcome = FtpTestScorer.score(
+                samples = sampleBuffer,
+                scoredStartSampleSec = scoredStartSampleSec,
+                scoredEndSampleSec = scoredEndSampleSec,
+                expectedDurationSec = scoredDuration,
+                connectedScoredSec = scoredConnectedSec,
+                cumulativeManualPauseMs = cumulativeScoredManualPauseMs,
+            )
         }
 
         _ftpTestLive.value = FtpTestLiveState(
@@ -554,6 +582,7 @@ class RideSessionManager(
             manualPauseExceeded = cumulativeScoredManualPauseMs > FtpTestWorkout.MAX_MANUAL_PAUSE_MS,
             tooHotWarningActive = tooHotActive,
             phase = FtpTestWorkout.phaseAt(elapsedInScored, scoredDuration),
+            completedOutcome = latchedFtpOutcome,
         )
         val enteringScoredSoon = nowCue?.next?.scored == true && nowCue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
         return inScoredNow || enteringScoredSoon
@@ -572,7 +601,9 @@ class RideSessionManager(
         guidedRun = null
         intervalSkipped = true
         if (!isGameRide) {
-            workout.beepAt(target)?.let { _guidedCueEvents.tryEmit(it) }
+            workout.beepAt(target)
+                ?.takeUnless { it == IntervalBeep.CooldownStep }
+                ?.let { _guidedCueEvents.tryEmit(it) }
         }
         if (workout is FtpTestWorkout) {
             updateFtpTestLive(workout, connected = false, latestWatts = 0, sampleTick = false)
@@ -779,11 +810,11 @@ class RideSessionManager(
             val samplesCopy = sampleBuffer.toList()
             val guided = _goal.value.guidedWorkout
             val outcome = (guided as? FtpTestWorkout)?.let { test ->
-                FtpTestScorer.score(
+                latchedFtpOutcome ?: FtpTestScorer.score(
                     samples = samplesCopy,
                     scoredStartSampleSec = scoredStartSampleSec,
                     scoredEndSampleSec = scoredEndSampleSec,
-                    expectedDurationSec = test.scoredSec,
+                    expectedDurationSec = test.scoredSegment?.durationSec ?: test.scoredSec,
                     connectedScoredSec = scoredConnectedSec,
                     cumulativeManualPauseMs = cumulativeScoredManualPauseMs,
                 )
@@ -1043,7 +1074,13 @@ class RideSessionManager(
                                 guidedSegmentBounds[segCue.index] = run
                             }
                         }
-                        guidedWorkout.beepAt(newElapsed + _intervalOffsetSec.value)?.let { _guidedCueEvents.tryEmit(it) }
+                        val nextPos = newElapsed + _intervalOffsetSec.value
+                        guidedWorkout.beepAt(nextPos)?.let { beep ->
+                            _guidedCueEvents.tryEmit(beep)
+                            if (beep != IntervalBeep.Countdown) {
+                                emitFlashLocked(beep, guidedWorkout.cueAt(nextPos)?.segment?.kind)
+                            }
+                        }
                     }
                     val ftpTest = guidedWorkout as? FtpTestWorkout
                     val suppressAutoPause = if (ftpTest != null) {
@@ -1202,6 +1239,11 @@ class RideSessionManager(
             // Under the lock, so a resume at this very moment can't be overruled.
             synchronized(awakeLock) { if (isActive) _keepAwake.value = false }
         }
+    }
+
+    private fun emitFlashLocked(beep: IntervalBeep, incomingKind: IntervalKind?) {
+        nextFlashEventId++
+        _guidedFlashEvents.tryEmit(GuidedFlashEvent(id = nextFlashEventId, beep = beep, incomingKind = incomingKind))
     }
 
     private fun emitLifecycle(signal: RideLifecycleSignal) {

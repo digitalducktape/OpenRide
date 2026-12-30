@@ -263,24 +263,33 @@ fun RideSummaryScreen(
                 }
                 val recordedWorkout = uiState.recordedWorkout
                 val graphSegmentBands = remember(recordedWorkout) {
-                    recordedWorkout?.segments
-                        ?.filter { it.actualDurationSec > 0 }
-                        ?.map { seg ->
-                            val alpha = when (seg.intervalKind) {
-                                IntervalKind.Hard -> 0.16f
-                                IntervalKind.Scored -> 0.18f
-                                IntervalKind.Recovery -> 0.08f
-                                IntervalKind.WarmUp, IntervalKind.Cooldown -> 0.06f
+                    val active = recordedWorkout?.segments?.filter { it.actualDurationSec > 0 }.orEmpty()
+                    val merged = buildList<RecordedSegment> {
+                        for (seg in active) {
+                            val prev = lastOrNull()
+                            if (seg.intervalKind == IntervalKind.Cooldown && prev?.intervalKind == IntervalKind.Cooldown) {
+                                // Coalesce contiguous stepped cooldown segments into one clean "CD" band.
+                                set(lastIndex, prev.copy(actualDurationSec = (seg.actualEndSec - prev.actualStartSec).coerceAtLeast(1)))
+                            } else {
+                                add(seg)
                             }
-                            MetricSegmentBand(
-                                startSec = seg.actualStartSec,
-                                endSec = seg.actualEndSec,
-                                label = seg.shortGraphLabel,
-                                color = intervalColor(seg.intervalKind),
-                                alpha = alpha,
-                            )
                         }
-                        .orEmpty()
+                    }
+                    merged.map { seg ->
+                        val alpha = when (seg.intervalKind) {
+                            IntervalKind.Hard -> 0.16f
+                            IntervalKind.Scored -> 0.18f
+                            IntervalKind.Recovery -> 0.08f
+                            IntervalKind.WarmUp, IntervalKind.Cooldown -> 0.06f
+                        }
+                        MetricSegmentBand(
+                            startSec = seg.actualStartSec,
+                            endSec = seg.actualEndSec,
+                            label = seg.shortGraphLabel,
+                            color = intervalColor(seg.intervalKind),
+                            alpha = alpha,
+                        )
+                    }
                 }
                 val ftpRefWatts = current.ftpTestScoredAvgWatts
                     ?.takeIf { selectedMetric == RideMetric.Output && current.ftpTestStatus == FtpTestStatus.VALID }
@@ -618,6 +627,11 @@ private fun FtpTestResultCard(
                     text = "20-min avg $scoredAvgWatts\u00A0W",
                     style = OrType.Body,
                     color = OrColors.OnBackground,
+                )
+                Text(
+                    text = "Based on the 20-minute test only.",
+                    style = OrType.Caption,
+                    color = OrColors.OnSurfaceMuted,
                 )
                 val improved = currentFtp != null && currentFtp > 0 && derivedFtp > currentFtp
                 Text(
