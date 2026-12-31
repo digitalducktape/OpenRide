@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.afferfree.Machine
 import org.afferfree.attachedMachine
 import org.afferfree.canProbeG700Bike
@@ -54,20 +55,24 @@ class GrupettoBikeDataSource internal constructor(
     val equipmentStatus: StateFlow<EquipmentStatus>,
     private val scope: CoroutineScope,
     private val boardWanted: Flow<Boolean> = flowOf(true),
-    private val requestUsbAccess: () -> Unit = {},
+    private val appInForeground: StateFlow<Boolean> = MutableStateFlow(true),
+    private val requestUsbAccess: suspend (automatic: Boolean) -> Unit = {},
     private val telemetry: Telemetry = NoOpTelemetry,
     val platform: String? = null,
     val directController: Machine? = null,
+    private val nanoClock: () -> Long = System::nanoTime,
 ) : BikeDataSource {
 
     companion object {
         private const val TAG = "GrupettoBikeSource"
         private const val SENSOR_UNAVAILABLE_AFTER_MS = 30_000L
+        internal const val USB_PROMPT_DEBOUNCE_NS = 2_000_000_000L
 
         fun create(
             context: Context,
             scope: CoroutineScope,
             boardWanted: Flow<Boolean>,
+            appInForeground: StateFlow<Boolean>,
             telemetry: Telemetry = NoOpTelemetry,
         ): GrupettoBikeDataSource {
             val appContext = context.applicationContext
@@ -94,16 +99,17 @@ class GrupettoBikeDataSource internal constructor(
                 native = selection.nativeReader(preferAfferFree = false),
                 allowV1Fallback = selection == SensorSelection.BikePlus &&
                     canProbeG700Bike(Build.MODEL, platform, directController),
-                debugLogging = BuildConfig.DEBUG,
+                debugLogging = BuildConfig.TELEMETRY_DEBUG_EVENTS,
             )
             return GrupettoBikeDataSource(
                 sensorInterface = equipment,
                 equipmentStatus = equipment.status,
                 scope = scope,
                 boardWanted = boardWanted,
-                requestUsbAccess = {
-                    scope.launch(Dispatchers.IO) {
-                        runCatching { equipment.requestUsbAccess(automatic = true) }
+                appInForeground = appInForeground,
+                requestUsbAccess = { automatic ->
+                    withContext(Dispatchers.IO) {
+                        runCatching { equipment.requestUsbAccess(automatic = automatic) }
                             .onFailure { Log.w(TAG, "USB access request failed: ${it.message}") }
                     }
                 },
@@ -123,11 +129,36 @@ class GrupettoBikeDataSource internal constructor(
     private val _providerPermissionBlocked = MutableStateFlow(false)
     val providerPermissionBlocked: StateFlow<Boolean> = _providerPermissionBlocked.asStateFlow()
 
+    private val _needsUsbPermission = MutableStateFlow(false)
+    val needsUsbPermission: StateFlow<Boolean> = _needsUsbPermission.asStateFlow()
+
+    private val jobsLock = Any()
     private val upstreamConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Unavailable)
     private val framesReceived = AtomicLong(0L)
     private val everConnected = AtomicBoolean(false)
     private val connectedReported = AtomicBoolean(false)
     private val unavailableReported = AtomicBoolean(false)
+    private val collectorsActive = AtomicBoolean(false)
+    private val usbPromptedThisCycle = AtomicBoolean(false)
+    private val lastManualUsbPromptNanos = AtomicLong(Long.MIN_VALUE)
+    @Volatile private var lastObservedConnected = false
+    @Volatile private var lastObservedProvider: EquipmentProvider? = null
+
+    /** Explicit rider-initiated USB access prompt (also safe to call from the warning banner). */
+    fun requestUsbPermission() {
+        val now = nanoClock()
+        val prev = lastManualUsbPromptNanos.get()
+        if (prev != Long.MIN_VALUE && now - prev < USB_PROMPT_DEBOUNCE_NS) return
+        if (!lastManualUsbPromptNanos.compareAndSet(prev, now)) return
+        launchUsbAccess(automatic = false)
+    }
+
+    private fun launchUsbAccess(automatic: Boolean) {
+        synchronized(jobsLock) {
+            if (!collectorsActive.get()) return
+            activeJobs += scope.launch { requestUsbAccess(automatic) }
+        }
+    }
 
     @Volatile private var latestPowerWatts = 0
     @Volatile private var latestCadenceRpm = 0
@@ -135,94 +166,133 @@ class GrupettoBikeDataSource internal constructor(
     @Volatile private var latestSpeedMph = 0.0
 
     private var lifecycleJob: Job? = null
-    private var activeJobs: MutableList<Job> = mutableListOf()
+    private val activeJobs: MutableList<Job> = mutableListOf()
 
     fun start() {
-        if (lifecycleJob != null) return
-        lifecycleJob = scope.launch {
-            boardWanted.distinctUntilChanged().collect { wanted ->
-                if (wanted) {
-                    startCollectors()
-                } else {
-                    stopCollectors()
+        synchronized(jobsLock) {
+            if (lifecycleJob != null) return
+            lifecycleJob = scope.launch {
+                boardWanted.distinctUntilChanged().collect { wanted ->
+                    if (wanted) {
+                        startCollectors()
+                    } else {
+                        stopCollectors()
+                    }
                 }
             }
         }
     }
 
     fun stop() {
-        lifecycleJob?.cancel()
-        lifecycleJob = null
+        val jobToCancel = synchronized(jobsLock) {
+            lifecycleJob.also { lifecycleJob = null }
+        }
+        jobToCancel?.cancel()
         stopCollectors()
-        upstreamConnectionState.value = ConnectionState.Unavailable
-        _connectionState.value = ConnectionState.Unavailable
-        _providerPermissionBlocked.value = false
     }
 
     private fun startCollectors() {
-        if (activeJobs.isNotEmpty()) return
-        framesReceived.set(0L)
+        synchronized(jobsLock) {
+            if (activeJobs.isNotEmpty()) return
+            collectorsActive.set(true)
+            framesReceived.set(0L)
+            lastObservedConnected = false
+            lastObservedProvider = null
+            usbPromptedThisCycle.set(false)
+            lastManualUsbPromptNanos.set(Long.MIN_VALUE)
 
-        activeJobs += scope.launch {
-            sensorInterface.power.collect { watts ->
-                latestPowerWatts = watts.coerceAtLeast(0f).roundToInt()
-                onTelemetrySample()
-            }
-        }
-        activeJobs += scope.launch {
-            sensorInterface.cadence.collect { rpm ->
-                latestCadenceRpm = rpm.coerceAtLeast(0f).roundToInt()
-                onTelemetrySample()
-            }
-        }
-        activeJobs += scope.launch {
-            sensorInterface.resistance.collect { resistance ->
-                latestResistancePercent = resistance.roundToInt().coerceIn(0, 100)
-                onTelemetrySample()
-            }
-        }
-        activeJobs += scope.launch {
-            sensorInterface.speed.collect { speedMph ->
-                latestSpeedMph = speedMph.coerceAtLeast(0f).toDouble()
-                publishMetrics()
-            }
-        }
-        activeJobs += scope.launch {
-            equipmentStatus.collect { status ->
-                _providerPermissionBlocked.value = status.standalonePermissionDenied
-                if (status.needsBikePlusUsb) {
-                    requestUsbAccess()
+            activeJobs += scope.launch {
+                sensorInterface.power.collect { watts ->
+                    latestPowerWatts = watts.coerceAtLeast(0f).roundToInt()
+                    onTelemetrySample()
                 }
-                refreshUpstreamConnection(status)
             }
-        }
-        activeJobs += scope.watchFrames(
-            upstream = upstreamConnectionState,
-            frames = { framesReceived.get() },
-            into = _connectionState,
-        )
-        activeJobs += scope.launch {
-            delay(SENSOR_UNAVAILABLE_AFTER_MS)
-            if (
-                !connectedReported.get() &&
-                unavailableReported.compareAndSet(false, true)
-            ) {
-                telemetry.trackSafely { BikeSensor(BikeSensorState.UNAVAILABLE, null) }
+            activeJobs += scope.launch {
+                sensorInterface.cadence.collect { rpm ->
+                    latestCadenceRpm = rpm.coerceAtLeast(0f).roundToInt()
+                    onTelemetrySample()
+                }
+            }
+            activeJobs += scope.launch {
+                sensorInterface.resistance.collect { resistance ->
+                    latestResistancePercent = resistance.roundToInt().coerceIn(0, 100)
+                    onTelemetrySample()
+                }
+            }
+            activeJobs += scope.launch {
+                sensorInterface.speed.collect { speedMph ->
+                    latestSpeedMph = speedMph.coerceAtLeast(0f).toDouble()
+                    if (equipmentStatus.value.connected) {
+                        publishMetrics()
+                    }
+                }
+            }
+            activeJobs += scope.launch {
+                equipmentStatus.collect { status ->
+                    if (status.connected != lastObservedConnected || status.provider != lastObservedProvider) {
+                        // Reset frame counter on provider/connect transitions so placeholder 0f
+                        // emissions from an unattached EquipmentSensorInterface never spoof frames.
+                        framesReceived.set(0L)
+                        lastObservedConnected = status.connected
+                        lastObservedProvider = status.provider
+                    }
+                    _providerPermissionBlocked.value = status.standalonePermissionDenied
+                    _needsUsbPermission.value = status.needsBikePlusUsb
+                    if (
+                        status.needsBikePlusUsb &&
+                        appInForeground.value &&
+                        usbPromptedThisCycle.compareAndSet(false, true)
+                    ) {
+                        // Prompt once per foreground cycle so a missed/timed-out dialog recovers
+                        // when returning to OpenRide without popping over another app during a ride.
+                        launchUsbAccess(automatic = false)
+                    }
+                    refreshUpstreamConnection(status, fromSample = false)
+                }
+            }
+            activeJobs += scope.watchFrames(
+                upstream = upstreamConnectionState,
+                frames = { framesReceived.get() },
+                into = _connectionState,
+            )
+            activeJobs += scope.launch {
+                delay(SENSOR_UNAVAILABLE_AFTER_MS)
+                if (
+                    !connectedReported.get() &&
+                    unavailableReported.compareAndSet(false, true)
+                ) {
+                    telemetry.trackSafely { BikeSensor(BikeSensorState.UNAVAILABLE, null) }
+                }
             }
         }
     }
 
     private fun stopCollectors() {
-        activeJobs.forEach { it.cancel() }
-        activeJobs.clear()
+        val jobsToCancel = synchronized(jobsLock) {
+            collectorsActive.set(false)
+            activeJobs.toList().also { activeJobs.clear() }
+        }
+        jobsToCancel.forEach { it.cancel() }
+        framesReceived.set(0L)
+        lastObservedConnected = false
+        lastObservedProvider = null
+        latestPowerWatts = 0
+        latestCadenceRpm = 0
+        latestResistancePercent = 0
+        latestSpeedMph = 0.0
+        _metrics.value = BikeMetrics.ZERO
+        _needsUsbPermission.value = false
+        _providerPermissionBlocked.value = false
         upstreamConnectionState.value = ConnectionState.Unavailable
         _connectionState.value = ConnectionState.Unavailable
     }
 
     private fun onTelemetrySample() {
+        val status = equipmentStatus.value
+        if (!status.connected) return
         framesReceived.incrementAndGet()
         publishMetrics()
-        refreshUpstreamConnection(equipmentStatus.value)
+        refreshUpstreamConnection(status, fromSample = true)
     }
 
     private fun publishMetrics() {
@@ -234,7 +304,7 @@ class GrupettoBikeDataSource internal constructor(
         )
     }
 
-    private fun refreshUpstreamConnection(status: EquipmentStatus) {
+    private fun refreshUpstreamConnection(status: EquipmentStatus, fromSample: Boolean) {
         val hasFrames = framesReceived.get() > 0L
         val next = when {
             status.standalonePermissionDenied || status.terminalError -> ConnectionState.Unavailable
@@ -247,7 +317,9 @@ class GrupettoBikeDataSource internal constructor(
             else -> ConnectionState.Unavailable
         }
         upstreamConnectionState.value = next
-        if (next != ConnectionState.Connected || _connectionState.value != ConnectionState.Connected) {
+        // Never let a status-only emission override watchFrames's Disconnected silence state back
+        // to Connected; only a real decoded sample (or a non-Connected drop) writes _connectionState.
+        if (next != ConnectionState.Connected || fromSample) {
             _connectionState.value = next
         }
     }
@@ -261,10 +333,10 @@ class GrupettoBikeDataSource internal constructor(
                 SensorPath.BIKE_INTERFACE
             }
             EquipmentProvider.SensorData -> SensorPath.IV1_INTERFACE
-            EquipmentProvider.Metrics -> SensorPath.DIRECT
+            EquipmentProvider.Metrics -> SensorPath.METRICS
             EquipmentProvider.Installed -> SensorPath.AFFERFREE
             EquipmentProvider.BuiltIn -> SensorPath.DIRECT
-            null -> SensorPath.DIRECT
+            null -> null
         }
         Log.i(TAG, "Connected via shared Peloton sensor library (provider=${provider?.label ?: "direct"})")
         telemetry.trackSafely { BikeSensor(BikeSensorState.CONNECTED, path) }

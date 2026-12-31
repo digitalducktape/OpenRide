@@ -30,7 +30,7 @@ class OpenRideApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.TELEMETRY_DEBUG_EVENTS) {
             Timber.plant(Timber.DebugTree())
         }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.BuildConfig
 import dev.digitalducktape.openride.R
 import dev.digitalducktape.openride.ui.designsystem.BikePreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -83,6 +84,7 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
     /** Opens App updates (moved here from Settings, 2026-12-05). */
     onCheckForUpdates: () -> Unit = {},
+    grupettoCoreVersion: String = BuildConfig.GRUPETTO_CORE_VERSION,
 ) {
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
         OrTopBar(
@@ -133,6 +135,12 @@ fun AboutScreen(
                     style = OrType.Caption,
                     color = OrColors.OnSurfaceMuted,
                     modifier = Modifier.padding(top = OrSpacing.sm),
+                )
+                Text(
+                    text = "Bike & bridge core: Grupetto core $grupettoCoreVersion",
+                    style = OrType.Caption,
+                    color = OrColors.OnSurfaceMuted,
+                    modifier = Modifier.padding(top = OrSpacing.xs),
                 )
             }
 

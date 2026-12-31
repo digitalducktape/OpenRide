@@ -3,6 +3,7 @@ package dev.digitalducktape.openride.core.ble
 import com.spop.poverlay.core.HeartRateSource
 import dev.digitalducktape.openride.core.heartrate.ManagedHeartRateDataSource
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,6 +38,8 @@ class BridgeHeartRateSource(
     private val watchConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Unavailable)
     private val strapBpm = MutableStateFlow<Int?>(null)
     private val lastWatchSampleNanos = AtomicLong(0L)
+    private val active = AtomicBoolean(false)
+    private val watchdogLock = Any()
     @Volatile private var watchAddress: String? = null
     private var watchdogJob: Job? = null
 
@@ -65,7 +68,9 @@ class BridgeHeartRateSource(
         lastWatchSampleNanos.set(nowNanos())
         watchBpm.value = bpm
         watchConnectionState.value = ConnectionState.Connected
-        ensureWatchdog()
+        if (active.get()) {
+            ensureWatchdogLocked()
+        }
     }
 
     override fun onExternalHeartRateDisconnected(address: String) {
@@ -75,28 +80,46 @@ class BridgeHeartRateSource(
     }
 
     override fun start() {
-        ensureWatchdog()
+        synchronized(watchdogLock) {
+            active.set(true)
+            if (lastWatchSampleNanos.get() != 0L) {
+                ensureWatchdogLocked()
+            }
+        }
     }
 
     override fun stop() {
-        watchdogJob?.cancel()
-        watchdogJob = null
+        val jobToCancel = synchronized(watchdogLock) {
+            active.set(false)
+            watchdogJob.also { watchdogJob = null }
+        }
+        jobToCancel?.cancel()
         clearWatch(disconnected = false)
     }
 
-    private fun ensureWatchdog() {
-        if (watchdogJob?.isActive == true) return
-        val staleAfterNanos = staleAfterMs * NANOS_PER_MS
-        watchdogJob = scope.launch {
-            while (isActive) {
-                delay(WATCHDOG_POLL_MS)
-                val last = lastWatchSampleNanos.get()
-                if (
-                    last != 0L &&
-                    nowNanos() - last > staleAfterNanos &&
-                    lastWatchSampleNanos.compareAndSet(last, 0L)
-                ) {
-                    clearWatch(disconnected = true)
+    private fun ensureWatchdogLocked() {
+        synchronized(watchdogLock) {
+            if (!active.get() || watchdogJob?.isActive == true) return
+            val staleAfterNanos = staleAfterMs * NANOS_PER_MS
+            watchdogJob = scope.launch {
+                while (isActive && active.get()) {
+                    val last = lastWatchSampleNanos.get()
+                    if (last == 0L) break
+                    delay(WATCHDOG_POLL_MS)
+                    val currentLast = lastWatchSampleNanos.get()
+                    if (currentLast == 0L) break
+                    if (
+                        nowNanos() - currentLast > staleAfterNanos &&
+                        lastWatchSampleNanos.compareAndSet(currentLast, 0L)
+                    ) {
+                        clearWatch(disconnected = true)
+                        break
+                    }
+                }
+                synchronized(watchdogLock) {
+                    if (watchdogJob?.isActive == false) {
+                        watchdogJob = null
+                    }
                 }
             }
         }

@@ -235,11 +235,14 @@ enum class HrSelectResult(override val wire: String) : Wire {
 
 enum class BikeSensorState(override val wire: String) : Wire { CONNECTED("connected"), UNAVAILABLE("unavailable") }
 
-/** Which binder fed the bike: the `race()` winner (`AffernetBikeDataSource`), or polling. */
+/** Which sensor backend fed the bike (shared `:peloton-sensors` provider). */
 enum class SensorPath(override val wire: String) : Wire {
     IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"), AFFERFREE("afferfree"),
 
-    /** OpenRide's own reader, past an Affernet that turned it away (`DirectBikeDataSource`). */
+    /** Peloton's read-only workout metrics service fallback. */
+    METRICS("metrics"),
+
+    /** Built-in direct reader (Bike+ USB / Bike v1 serial via embedded `:afferfree`). */
     DIRECT("direct"),
 }
 

@@ -21,6 +21,7 @@ import java.time.Instant
 import java.time.ZoneId
 import androidx.room.Room
 import dev.digitalducktape.openride.core.backup.AutoBackupManager
+import dev.digitalducktape.openride.core.ble.BikeBridgeUiStatus
 import dev.digitalducktape.openride.core.backup.BackupRepository
 import dev.digitalducktape.openride.core.backup.MediaStoreAutoBackupStore
 import dev.digitalducktape.openride.core.camera.CameraXFaceSource
@@ -145,11 +146,10 @@ import kotlinx.coroutines.flow.stateIn
  * dependencies from one place via constructor injection.
  *
  * [bikeDataSource] is [MockBikeDataSource] by default; [BuildConfig.USE_REAL_BIKE_SENSOR]
- * (default `false`) switches it to [AffernetBikeDataSource] — the real system-service binding,
- * which races the two affernet sensor interfaces and keeps whichever one the board actually
- * feeds (Gen 2 streams over `IV1Interface`, Bike+ over `IBikeInterface`). Every other layer
- * only depends on the [BikeDataSource] interface, so this toggle is the one place the choice
- * is made.
+ * (default `false`) switches it to [GrupettoBikeDataSource] (backed by the shared
+ * `:peloton-sensors` and `:afferfree` modules) alongside [OpenRideBikeBridge] (`:bike-bridge`).
+ * Every other layer only depends on the [BikeDataSource] interface, so this toggle is the one
+ * place the choice is made.
  */
 class AppContainer(private val applicationContext: Context) {
     /** Long-lived scope for singletons that need to run coroutines outside any one screen's lifecycle. */
@@ -223,15 +223,21 @@ class AppContainer(private val applicationContext: Context) {
         )
     }
 
+    private val appInForeground: StateFlow<Boolean> by lazy {
+        ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+            .map { it.isAtLeast(Lifecycle.State.STARTED) }
+            .distinctUntilChanged()
+            .stateIn(containerScope, SharingStarted.Eagerly, false)
+    }
+
     /** Shared foreground-or-riding gate for both bike hardware sensors and the BLE/DirCon bridge. */
-    private val boardWanted by lazy {
+    private val boardWanted: StateFlow<Boolean> by lazy {
         strapWanted(
-            foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
-                .map { it.isAtLeast(Lifecycle.State.STARTED) },
+            foreground = appInForeground,
             // Read on first collection: rideSessionManager takes bikeDataSource.
             rideActive = flow { emitAll(rideSessionManager.keepAwake) },
             grace = 5.seconds,
-        )
+        ).stateIn(containerScope, SharingStarted.Eagerly, false)
     }
 
     private val grupettoBikeDataSource: GrupettoBikeDataSource? by lazy {
@@ -240,6 +246,7 @@ class AppContainer(private val applicationContext: Context) {
                 context = applicationContext,
                 scope = containerScope,
                 boardWanted = boardWanted,
+                appInForeground = appInForeground,
                 telemetry = telemetry,
             ).also { it.start() }
         } else {
@@ -283,6 +290,35 @@ class AppContainer(private val applicationContext: Context) {
      */
     val sensorsOffline: StateFlow<Boolean?> by lazy {
         bikeDataSource.connectionState.offlineFor().stateIn(containerScope, SharingStarted.Eagerly, null)
+    }
+
+    /** Live status of the embedded BLE/DirCon bridge for the top bar, or `null` on mock builds. */
+    val bikeBridgeStatus: StateFlow<BikeBridgeUiStatus?> by lazy {
+        bikeBridge?.uiStatus ?: MutableStateFlow(null)
+    }
+
+    /** `true` when Bike+ direct USB access needs the rider to tap OK on Android's USB prompt. */
+    val sensorNeedsUsbPermission: StateFlow<Boolean> by lazy {
+        grupettoBikeDataSource?.needsUsbPermission ?: MutableStateFlow(false)
+    }
+
+    /** Human-readable sensor backend label (e.g. "Built-in AfferFree", "Affernet") for the status dialog. */
+    val sensorProviderLabel: StateFlow<String?> by lazy {
+        grupettoBikeDataSource?.equipmentStatus
+            ?.map { it.provider?.label }
+            ?.distinctUntilChanged()
+            ?.stateIn(containerScope, SharingStarted.Eagerly, null)
+            ?: MutableStateFlow(null)
+    }
+
+    /** Explicitly opens Android's Bike+ USB permission dialog on rider tap. */
+    fun requestBikeUsbPermission() {
+        grupettoBikeDataSource?.requestUsbPermission()
+    }
+
+    /** Retries starting the embedded BLE/DirCon bridge (e.g. after granting API 31+ BT permissions). */
+    fun retryBikeBridge() {
+        bikeBridge?.retryStart()
     }
 
     /**

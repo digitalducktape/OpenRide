@@ -59,4 +59,41 @@ class BridgeHeartRateSourceTest {
 
         source.stop()
     }
+
+    @Test
+    fun `disconnect matches address and stop-restart resets watchdog cleanly`() = runTest {
+        var fakeNanos = 1_000_000_000L
+        val source = BridgeHeartRateSource(
+            scope = backgroundScope,
+            nowNanos = { fakeNanos },
+            staleAfterMs = 5_000L,
+        )
+        source.start()
+        source.onExternalHeartRate("AA:BB:CC:DD:EE:FF", "Apple Watch", 142)
+        runCurrent()
+
+        // Unrelated address disconnect does not drop the active watch.
+        source.onExternalHeartRateDisconnected("11:22:33:44:55:66")
+        assertEquals(142, source.bpm.value)
+
+        // Matching address disconnects immediately.
+        source.onExternalHeartRateDisconnected("AA:BB:CC:DD:EE:FF")
+        assertNull(source.bpm.value)
+        assertEquals(ConnectionState.Disconnected, source.connectionState.value)
+
+        // Stop followed by restart accepts fresh samples and expires them on silence.
+        source.stop()
+        assertEquals(ConnectionState.Unavailable, source.connectionState.value)
+        source.start()
+        source.onExternalHeartRate("AA:BB:CC:DD:EE:FF", "Apple Watch", 150)
+        runCurrent()
+        assertEquals(150, source.bpm.value)
+
+        fakeNanos += 6_000_000_000L
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertNull(source.bpm.value)
+        assertEquals(ConnectionState.Disconnected, source.connectionState.value)
+        source.stop()
+    }
 }

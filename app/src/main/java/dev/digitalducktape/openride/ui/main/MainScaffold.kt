@@ -1,5 +1,7 @@
 package dev.digitalducktape.openride.ui.main
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.digitalducktape.openride.ui.navigation.ReportScreenViews
 import dev.digitalducktape.openride.AppContainer
+import dev.digitalducktape.openride.core.ble.OpenRideBikeBridge
 import dev.digitalducktape.openride.ui.profile.OverlayAsk
 import dev.digitalducktape.openride.overlay.RideOverlayService
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -254,6 +257,21 @@ fun MainScaffold(
     // null until the shared rule first answers: the dot stays neutral rather than claiming "connected".
     val sensorsOffline by appContainer.sensorsOffline.collectAsState()
     val sensorProviderPermissionBlocked by appContainer.sensorProviderPermissionBlocked.collectAsState()
+    val sensorNeedsUsbPermission by appContainer.sensorNeedsUsbPermission.collectAsState()
+    val sensorProviderLabel by appContainer.sensorProviderLabel.collectAsState()
+    val bikeBridgeStatus by appContainer.bikeBridgeStatus.collectAsState()
+    var showBikeStatusDialog by remember { mutableStateOf(false) }
+    var missingBridgeBtPermissions by remember {
+        mutableStateOf(OpenRideBikeBridge.missingBridgeBluetoothPermissions(context))
+    }
+    val bridgeBtPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        missingBridgeBtPermissions = OpenRideBikeBridge.missingBridgeBluetoothPermissions(context)
+        if (missingBridgeBtPermissions.isEmpty()) {
+            appContainer.retryBikeBridge()
+        }
+    }
     val heartRateState by appContainer.heartRateManager.connectionState.collectAsState()
     val heartRateBpm by appContainer.heartRateManager.bpm.collectAsState()
     val availableUpdate by appContainer.updateAvailability.collectAsState()
@@ -271,6 +289,7 @@ fun MainScaffold(
         notificationAccess.onResume(appContainer.nowPlaying.hasAccess.value)
         overlayPermitted = RideOverlayService.permitted(context)
         overlayPermission.onResume(overlayPermitted)
+        missingBridgeBtPermissions = OpenRideBikeBridge.missingBridgeBluetoothPermissions(context)
     }
 
     val rideState by appContainer.rideSessionManager.state.collectAsState()
@@ -281,6 +300,27 @@ fun MainScaffold(
                 overlayPermission.onSettingsOpened()
             }
         })
+    }
+
+    if (showBikeStatusDialog) {
+        BikeStatusDialog(
+            sensorsOffline = sensorsOffline,
+            sensorProviderLabel = sensorProviderLabel,
+            needsUsbPermission = sensorNeedsUsbPermission,
+            providerPermissionBlocked = sensorProviderPermissionBlocked,
+            bridgeStatus = bikeBridgeStatus,
+            missingBluetoothPermissions = missingBridgeBtPermissions,
+            onRequestUsbPermission = appContainer::requestBikeUsbPermission,
+            onRequestBluetoothPermissions = {
+                val missing = OpenRideBikeBridge.missingBridgeBluetoothPermissions(context)
+                if (missing.isNotEmpty()) {
+                    bridgeBtPermissionLauncher.launch(missing)
+                } else {
+                    appContainer.retryBikeBridge()
+                }
+            },
+            onDismiss = { showBikeStatusDialog = false },
+        )
     }
 
     Column(modifier = modifier.fillMaxSize().background(OrColors.Background)) {
@@ -313,7 +353,19 @@ fun MainScaffold(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MiniPlayer()
-                    SensorStatus(offline = sensorsOffline)
+                    val currentBridgeStatus = bikeBridgeStatus
+                    if (currentBridgeStatus != null) {
+                        BikeStatusChip(
+                            sensorsOffline = sensorsOffline,
+                            bridgeStatus = currentBridgeStatus,
+                            onClick = { showBikeStatusDialog = true },
+                        )
+                    } else {
+                        SensorStatus(
+                            offline = sensorsOffline,
+                            onClick = { showBikeStatusDialog = true },
+                        )
+                    }
                     HeartRateStatus(
                         paired = activeProfile?.pairedHrDeviceAddress != null ||
                             heartRateState == ConnectionState.Connected,
@@ -340,6 +392,8 @@ fun MainScaffold(
         AppNotices(
             sensorsOffline = sensorsOffline == true,
             sensorOfflineText = if (sensorProviderPermissionBlocked) SensorProviderPermissionText else SensorOfflineText,
+            usbPermissionNeeded = sensorNeedsUsbPermission,
+            onRequestUsbPermission = appContainer::requestBikeUsbPermission,
             updateVersionName = availableUpdate?.versionName?.takeUnless { updateBannerDismissed },
             onOpenUpdate = { outerNavController.navigate(Destinations.AppUpdate) },
             onDismissUpdate = { appContainer.dismissUpdateBanner() },

@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * log level), since a failed connect is otherwise silent.
  *
  * ## Connection state
- * Same contract as [dev.digitalducktape.openride.core.sensor.PelotonBikeDataSource]:
+ * Same contract as [dev.digitalducktape.openride.core.sensor.GrupettoBikeDataSource]:
  * [ConnectionState.Connected] only once a real frame has been decoded (a GATT connection that
  * never yields data doesn't masquerade as live), [ConnectionState.Disconnected] after a drop
  * from Connected, [ConnectionState.Unavailable] otherwise. [start] never throws.

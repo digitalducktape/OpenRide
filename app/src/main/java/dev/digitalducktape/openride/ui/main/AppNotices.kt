@@ -18,10 +18,14 @@ const val SensorOfflineText = "Bike sensors aren't responding. Switch the bike o
 const val SensorProviderPermissionText =
     "OpenRide can't share sensors with AfferFree or Grupetto due to Android permissions. Reinstall OpenRide (without uninstalling) to fix."
 
+/** Shown when Bike+ direct USB reading is waiting for the rider to grant Android USB access. */
+const val SensorUsbPermissionText =
+    "Bike+ USB access is needed to read live sensors."
+
 /**
  * The app-wide notices, under the shared top bar on every tab, so each screen is laid out to
- * leave room for them rather than drawing its own: sensors offline (warning, first), then an
- * available update (info, dismissible). Draws nothing when there's nothing to say.
+ * leave room for them rather than drawing its own: sensors offline / USB access (warning, first),
+ * then an available update (info, dismissible). Draws nothing when there's nothing to say.
  */
 @Composable
 fun AppNotices(
@@ -31,13 +35,19 @@ fun AppNotices(
     onDismissUpdate: () -> Unit,
     modifier: Modifier = Modifier,
     sensorOfflineText: String = SensorOfflineText,
+    usbPermissionNeeded: Boolean = false,
+    onRequestUsbPermission: () -> Unit = {},
 ) {
-    if (!sensorsOffline && updateVersionName == null) return
+    if (!usbPermissionNeeded && !sensorsOffline && updateVersionName == null) return
     Column(
         modifier = modifier.padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, bottom = OrSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
-        if (sensorsOffline) {
+        if (usbPermissionNeeded) {
+            OrBanner(text = SensorUsbPermissionText, tone = OrBannerTone.Warning) {
+                OrAccentButton(text = "Allow USB", onClick = onRequestUsbPermission)
+            }
+        } else if (sensorsOffline) {
             OrBanner(text = sensorOfflineText, tone = OrBannerTone.Warning)
         }
         if (updateVersionName != null) {

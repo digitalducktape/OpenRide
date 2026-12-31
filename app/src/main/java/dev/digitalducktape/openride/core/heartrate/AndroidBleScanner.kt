@@ -22,7 +22,7 @@ import java.util.UUID
  * spec* but is **not verified against a real device**. Every failure path (adapter null/off,
  * scanner unavailable, missing runtime permission, scan-start failure) degrades to
  * [onScanFailed] rather than throwing, matching the same "never crash, report unavailable"
- * contract [dev.digitalducktape.openride.core.sensor.PelotonBikeDataSource] uses for the bike
+ * contract [dev.digitalducktape.openride.core.sensor.GrupettoBikeDataSource] uses for the bike
  * sensor — but confirming an actual strap shows up in [startScan]'s results requires real
  * hardware in real proximity, which someone with a strap needs to verify.
  */

@@ -18,6 +18,8 @@
            BLE permissions. `neverForLocation` on the scan permission is accurate here — this
            app only scans for the Heart Rate Service UUID, never derives location from scan
            results — and lets a user on 12+ grant it without also granting location. -->
+    <!-- tools:node="replace" preserves maxSdkVersion="30" against shared library manifests
+         (:peloton-sensors / :bike-bridge) that declare unversioned legacy BLUETOOTH permissions. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" tools:node="replace" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" tools:node="replace" />
     <!-- CoarseFineLocation is suppressed because the check does not apply here: it warns that
@@ -72,9 +74,9 @@
     <uses-permission android:name="onepeloton.permission.ACCESS_SENSOR_SERVICE" />
     <uses-permission android:name="com.onepeloton.permission.METRICS_SERVICE" />
 
-    <!-- The built-in bike reader (DirectBikeDataSource), used only when the stock Affernet service
-         turns OpenRide away. USB host is how the Bike+ is read (with Android's own question to
-         the rider); the original Bike doesn't need it. -->
+    <!-- The shared `:peloton-sensors` / `:afferfree` reader (GrupettoBikeDataSource), used when
+         the stock Affernet service turns OpenRide away. USB host is how the Bike+ is read (with
+         Android's own question to the rider); the original Bike doesn't need it. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Profile avatar photos are taken by handing ACTION_IMAGE_CAPTURE to whatever camera app

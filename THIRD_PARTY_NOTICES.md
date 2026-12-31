@@ -12,15 +12,12 @@ OpenRide reimplements the technique from these public descriptions and from
 first-hand observation on the project owner's own bike; it does **not** copy
 source code from any of them. See `docs/INTEROP.md` for details.
 
-- **grupetto** — https://github.com/selalipop/grupetto
-  Demonstrated that live cadence/resistance/power/speed on the Bike Gen 2 are
-  reachable by binding an exported on-device system service without root and
-  independent of subscription state. **grupetto publishes no license**, so it is
-  "all rights reserved"; OpenRide therefore copies **none** of its code and
-  relies only on the (uncopyrightable) protocol facts and the general technique.
-  OpenRide's sensor binding is an independent AIDL-based reimplementation
-  (`app/src/main/aidl/com/onepeloton/affernetservice/`,
-  `app/src/main/java/dev/digitalducktape/openride/core/sensor/PelotonBikeDataSource.kt`).
+- **grupetto** — https://github.com/doudar/grupetto (fork of https://github.com/selalipop/grupetto)
+  OpenRide consumes the headless library modules extracted from `doudar/grupetto`
+  (`com.spop.poverlay:{afferfree,core-api,peloton-sensors,bike-bridge}`), where the 14 inherited
+  `selalipop/grupetto` files in `:core-api` and `:peloton-sensors` were clean-room reimplemented.
+  Note: publishing/shipping this branch out of Draft requires the upstream per-module license grant
+  in `doudar/grupetto` (see `PROVENANCE.md` in that repository).
 
 - **PeloMon** — https://ihaque.org/posts/2020/12/25/pelomon-part-ib-computing-speed/
   Ivan Haque's analysis of how the Peloton head unit derives speed from power.
@@ -55,6 +52,8 @@ OpenRide's own source beyond attribution. Authoritative versions live in
 | Kotlin stdlib & Coroutines | `org.jetbrains.kotlin*`, `org.jetbrains.kotlinx` | Apache-2.0 |
 | Kotlinx Serialization | `org.jetbrains.kotlinx` | Apache-2.0 |
 | Coil | `io.coil-kt` | Apache-2.0 |
+| Timber | `com.jakewharton.timber` | Apache-2.0 |
+| AfferFree (`com.spop.poverlay:afferfree`) | `com.spop.poverlay` | MIT |
 | Godot Engine (Android library, mini-games) | `org.godotengine:godot` | MIT |
 | CameraX (camera-core, camera-camera2, camera-lifecycle) and lifecycle-process | `androidx.camera`, `androidx.lifecycle` | Apache-2.0 |
 | MediaPipe Tasks (`tasks-vision`, `tasks-core`, with native `libmediapipe_tasks_jni.so`) | `com.google.mediapipe` | Apache-2.0 |
@@ -94,14 +93,9 @@ and are available at runtime from the engine itself (`Engine.get_copyright_info(
 
 ### AfferFree
 
-OpenRide's built-in bike reader is based on AfferFree v0.3.0 (https://github.com/doudar/AfferFree).
-Its board protocols and connections were ported to Kotlin, reading only, in `BikeBoardProtocol.kt`
-and `BikeBoardLink.kt` (`app/src/main/java/dev/digitalducktape/openride/core/sensor/`). OpenRide can
-listen to Peloton's workout service, ported to Kotlin from AfferFree v0.3.3 (`WorkoutMetricsLink.kt`
-in the same folder and `MetricsUpdateSource.kt`), and
-use the AfferFree app itself when the rider has installed it, through its two interface files,
-with a source comment added (`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and
-`IMetricsListener.aidl`).
+OpenRide embeds the standalone `:afferfree` Android library module (`com.spop.poverlay:afferfree`,
+originally from https://github.com/doudar/AfferFree) for built-in Bike+ USB and Bike v1 direct
+reading, as well as binding an installed standalone AfferFree provider when present.
 
 > MIT License
 >

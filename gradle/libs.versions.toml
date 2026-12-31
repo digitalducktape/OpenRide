@@ -62,7 +62,6 @@ timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "tim
 grupetto-afferfree = { group = "com.spop.poverlay", name = "afferfree", version.ref = "grupettoLibs" }
 grupetto-core-api = { group = "com.spop.poverlay", name = "core-api", version.ref = "grupettoLibs" }
 grupetto-peloton-sensors = { group = "com.spop.poverlay", name = "peloton-sensors", version.ref = "grupettoLibs" }
-grupetto-peloton-calibration = { group = "com.spop.poverlay", name = "peloton-calibration", version.ref = "grupettoLibs" }
 grupetto-bike-bridge = { group = "com.spop.poverlay", name = "bike-bridge", version.ref = "grupettoLibs" }
 
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }

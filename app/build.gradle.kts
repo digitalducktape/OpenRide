@@ -42,10 +42,11 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // T3 / #3: toggle between MockBikeDataSource and the real (unverified-on-hardware)
-        // Gen 2 sensor binding in AppContainer. Defaults to false (Mock) — flip only when
-        // building for the actual bike tablet, see PelotonBikeDataSource's TODOs.
+        // T3 / #3: toggle between MockBikeDataSource and the shared Grupetto Peloton sensor
+        // library (GrupettoBikeDataSource) in AppContainer. Defaults to false (Mock) — flip only
+        // when building for the actual bike tablet.
         buildConfigField("boolean", "USE_REAL_BIKE_SENSOR", "false")
+        buildConfigField("String", "GRUPETTO_CORE_VERSION", "\"${libs.versions.grupettoLibs.get()}\"")
 
         // T22 / #22: which release APK asset this build updates itself from. The self-updater
         // matches `openride-<infix>-<versionCode>.apk` in the latest GitHub release, so a mock
@@ -82,8 +83,8 @@ android {
         }
 
         // T3/#3: the real-sensor build. Identical to debug but flips USE_REAL_BIKE_SENSOR on
-        // so AppContainer wires PelotonBikeDataSource (the live Gen 2 affernet binding) instead
-        // of MockBikeDataSource. Installs alongside the mock build via a .real applicationId
+        // so AppContainer wires GrupettoBikeDataSource + OpenRideBikeBridge instead of
+        // MockBikeDataSource. Installs alongside the mock build via a .real applicationId
         // suffix so both can coexist on the tablet. Build/install the real-sensor APK with:
         //     ./gradlew :app:installDebugReal
         create("debugReal") {
@@ -332,12 +333,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    // Shared headless Peloton bike hardware, sensor, calibration, and BLE/DirCon bridge modules.
+    // Shared headless Peloton bike hardware, sensor, and BLE/DirCon bridge modules.
     implementation(libs.timber)
     implementation(libs.grupetto.afferfree)
     implementation(libs.grupetto.core.api)
     implementation(libs.grupetto.peloton.sensors)
-    implementation(libs.grupetto.peloton.calibration)
     implementation(libs.grupetto.bike.bridge)
     // Ride webhook deliveries (#105): queued so they survive the process being killed between rides.
     implementation(libs.androidx.work.runtime.ktx)
