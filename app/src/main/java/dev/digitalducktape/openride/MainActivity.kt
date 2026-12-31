@@ -5,10 +5,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import dev.digitalducktape.openride.core.ride.AndroidRideLifecycleBroadcaster
-import dev.digitalducktape.openride.core.ride.RideLifecyclePermissionHelper
-import dev.digitalducktape.openride.core.ride.RideSessionState
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,17 +31,6 @@ import kotlinx.coroutines.launch
  * process rather than once per activity instance.
  */
 class MainActivity : ComponentActivity() {
-    private var pendingRideLifecycleInstallTime: Long? = null
-    private val rideLifecyclePermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { answers ->
-        val installTime = pendingRideLifecycleInstallTime
-        pendingRideLifecycleInstallTime = null
-        if (installTime != null && RideLifecyclePermissionHelper.wasAnswered(answers)) {
-            RideLifecyclePermissionHelper.recordPrompted(this, installTime)
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -100,19 +85,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         appContainer.gameVisitManager.endIfLive("app_resumed")
-        maybePromptRideLifecyclePermission()
-    }
-
-    private fun maybePromptRideLifecyclePermission() {
-        if (pendingRideLifecycleInstallTime != null) return
-        val isIdle = appContainer.rideSessionManager.state.value == RideSessionState.Idle
-        val installTime = RideLifecyclePermissionHelper.grupettoInstallTimeIfPromptNeeded(this, isIdle)
-        if (installTime != null) {
-            pendingRideLifecycleInstallTime = installTime
-            rideLifecyclePermissionLauncher.launch(
-                arrayOf(AndroidRideLifecycleBroadcaster.PERMISSION_PUBLISH_RIDE_LIFECYCLE),
-            )
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

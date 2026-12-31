@@ -124,11 +124,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        // T3/#3: the real Gen 2 sensor binding talks to Peloton's affernet system service
-        // through a reconstructed AIDL interface (app/src/main/aidl/com/onepeloton/...),
-        // so the AIDL toolchain generates the Stub/proxy with the correct transaction codes
-        // and Parcel marshalling instead of hand-rolled Parcel.transact() guesses.
-        aidl = true
     }
 
     testOptions {
@@ -337,6 +332,13 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // Shared headless Peloton bike hardware, sensor, calibration, and BLE/DirCon bridge modules.
+    implementation(libs.timber)
+    implementation(libs.grupetto.afferfree)
+    implementation(libs.grupetto.core.api)
+    implementation(libs.grupetto.peloton.sensors)
+    implementation(libs.grupetto.peloton.calibration)
+    implementation(libs.grupetto.bike.bridge)
     // Ride webhook deliveries (#105): queued so they survive the process being killed between rides.
     implementation(libs.androidx.work.runtime.ktx)
 

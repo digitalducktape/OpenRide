@@ -61,19 +61,21 @@ import dev.digitalducktape.openride.core.data.OpenRideDatabase
 import dev.digitalducktape.openride.core.data.ProfileHeadCalibrationStore
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
+import dev.digitalducktape.openride.core.ble.BridgeHeartRateSource
+import dev.digitalducktape.openride.core.ble.OpenRideBikeBridge
 import dev.digitalducktape.openride.core.heartrate.AndroidBleScanner
 import dev.digitalducktape.openride.core.heartrate.BleHeartRateDataSource
 import dev.digitalducktape.openride.core.heartrate.BleScanner
-import dev.digitalducktape.openride.core.heartrate.DirConHeartRateDataSource
 import dev.digitalducktape.openride.core.heartrate.HeartRateManager
+import dev.digitalducktape.openride.core.heartrate.ManagedHeartRateDataSource
 import dev.digitalducktape.openride.core.heartrate.strapWanted
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
 import dev.digitalducktape.openride.core.ride.IntervalSettings
 import dev.digitalducktape.openride.core.ride.SharedPrefsIntervalSettings
-import dev.digitalducktape.openride.core.ride.AndroidRideLifecycleBroadcaster
 import dev.digitalducktape.openride.core.ride.RaceSettings
+import dev.digitalducktape.openride.core.ride.RideLifecycleSink
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.SharedPrefsAutoPauseSettings
 import dev.digitalducktape.openride.core.ride.SharedPrefsRaceSettings
@@ -108,8 +110,9 @@ import dev.digitalducktape.openride.games.session.SharedPrefsGamesSettingsStore
 import dev.digitalducktape.openride.games.session.NowPlayingFeed
 import dev.digitalducktape.openride.games.session.OtherMusicDetector
 import dev.digitalducktape.openride.core.music.NowPlayingMonitor
-import dev.digitalducktape.openride.core.sensor.AffernetBikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeDataSource
+import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.sensor.GrupettoBikeDataSource
 import dev.digitalducktape.openride.core.sensor.MockBikeDataSource
 import java.io.File
 import dev.digitalducktape.openride.core.data.Profile
@@ -220,25 +223,57 @@ class AppContainer(private val applicationContext: Context) {
         )
     }
 
-    val bikeDataSource: BikeDataSource by lazy {
+    /** Shared foreground-or-riding gate for both bike hardware sensors and the BLE/DirCon bridge. */
+    private val boardWanted by lazy {
+        strapWanted(
+            foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                .map { it.isAtLeast(Lifecycle.State.STARTED) },
+            // Read on first collection: rideSessionManager takes bikeDataSource.
+            rideActive = flow { emitAll(rideSessionManager.keepAwake) },
+            grace = 5.seconds,
+        )
+    }
+
+    private val grupettoBikeDataSource: GrupettoBikeDataSource? by lazy {
         if (BuildConfig.USE_REAL_BIKE_SENSOR) {
-            AffernetBikeDataSource(
+            GrupettoBikeDataSource.create(
                 context = applicationContext,
                 scope = containerScope,
-                // The strap's rule fits the board too: hold it while OpenRide is in front or a ride
-                // records (or has only just paused), else Peloton's own app can't read the bike (DirectBikeDataSource).
-                boardWanted = strapWanted(
-                    foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
-                        .map { it.isAtLeast(Lifecycle.State.STARTED) },
-                    // Read on first collection: rideSessionManager takes this source.
-                    rideActive = flow { emitAll(rideSessionManager.keepAwake) },
-                    grace = 5.seconds,
-                ),
+                boardWanted = boardWanted,
                 telemetry = telemetry,
             ).also { it.start() }
         } else {
-            MockBikeDataSource(scope = containerScope)
+            null
         }
+    }
+
+    val bikeDataSource: BikeDataSource by lazy {
+        grupettoBikeDataSource ?: MockBikeDataSource(scope = containerScope)
+    }
+
+    /**
+     * Two-way HR bridge: receives Bike Studio Watch BPM on `7A4C0002` into [heartRateManager]
+     * and mirrors paired BLE chest-strap BPM out to [bikeBridge] without feedback loops.
+     */
+    val bridgeHeartRateSource: BridgeHeartRateSource by lazy {
+        BridgeHeartRateSource(scope = containerScope)
+    }
+
+    /**
+     * Embedded `:bike-bridge` (FTMS/CPS/HRS/`7A4C` BLE + DirCon + BridgeArbiter), active on real
+     * bike builds while [boardWanted] is true so OpenRide runs standalone without Grupetto.
+     */
+    val bikeBridge: OpenRideBikeBridge? by lazy {
+        val realSource = grupettoBikeDataSource ?: return@lazy null
+        OpenRideBikeBridge(
+            context = applicationContext,
+            sensorInterface = realSource.sensorInterface,
+            heartRateSource = bridgeHeartRateSource,
+            scope = containerScope,
+            bridgeWanted = boardWanted,
+            platformProvider = { realSource.platform },
+            directControllerProvider = { realSource.directController },
+        ).also { it.start() }
     }
 
     /**
@@ -255,7 +290,7 @@ class AppContainer(private val applicationContext: Context) {
      * holds the board and Android denied OpenRide permission to bind it.
      */
     val sensorProviderPermissionBlocked: StateFlow<Boolean> by lazy {
-        (bikeDataSource as? AffernetBikeDataSource)?.providerPermissionBlocked
+        grupettoBikeDataSource?.providerPermissionBlocked
             ?: MutableStateFlow(false)
     }
 
@@ -274,7 +309,9 @@ class AppContainer(private val applicationContext: Context) {
                 val rideYear = Instant.ofEpochMilli(startEpochMs).atZone(ZoneId.systemDefault()).year
                 profile?.effectiveMaxHeartRateBpm(rideYear)
             },
-            onLifecycleEvent = AndroidRideLifecycleBroadcaster(applicationContext),
+            onLifecycleEvent = RideLifecycleSink { signal, rideId ->
+                bikeBridge?.onLifecycle(signal, rideId)
+            },
             onClassEnded = { elapsed, finished -> classRideTelemetry.end(elapsed, finished) },
         )
     }
@@ -439,7 +476,9 @@ class AppContainer(private val applicationContext: Context) {
         HeartRateManager(
             activeProfileHolder = activeProfileHolder,
             profileRepository = profileRepository,
-            connectionFactory = { address -> BleHeartRateDataSource(applicationContext, address) },
+            connectionFactory = { address ->
+                mirroringStrapSource(BleHeartRateDataSource(applicationContext, address))
+            },
             scope = containerScope,
             wanted = strapWanted(
                 foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
@@ -448,9 +487,30 @@ class AppContainer(private val applicationContext: Context) {
                 // bpm, so touching it while building this one loops forever (a crash on launch).
                 rideActive = flow { emitAll(rideSessionManager.keepAwake) },
             ),
-            fallbackSourceFactory = { DirConHeartRateDataSource(scope = containerScope) },
+            fallbackSourceFactory = { bridgeHeartRateSource },
         )
     }
+
+    /** Mirrors paired BLE chest-strap BPM into [bridgeHeartRateSource] and clears on disconnect/stop. */
+    private fun mirroringStrapSource(delegate: ManagedHeartRateDataSource): ManagedHeartRateDataSource =
+        object : ManagedHeartRateDataSource by delegate {
+            private var mirrorJob: kotlinx.coroutines.Job? = null
+            override fun start() {
+                delegate.start()
+                mirrorJob?.cancel()
+                mirrorJob = containerScope.launch {
+                    combine(delegate.connectionState, delegate.bpm) { state, bpm ->
+                        if (state == ConnectionState.Connected) bpm else null
+                    }.distinctUntilChanged().collect { bridgeHeartRateSource.updatePairedStrapBpm(it) }
+                }
+            }
+            override fun stop() {
+                mirrorJob?.cancel()
+                mirrorJob = null
+                bridgeHeartRateSource.updatePairedStrapBpm(null)
+                delegate.stop()
+            }
+        }
 
     /**
      * Mini-games (#32): the app-scoped side of the Godot bridge. One per process, like the

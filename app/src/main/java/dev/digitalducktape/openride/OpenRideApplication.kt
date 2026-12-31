@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Owns the process-wide [AppContainer], so every activity shares one database, one sensor
@@ -29,6 +30,9 @@ class OpenRideApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) {
+            Timber.plant(Timber.DebugTree())
+        }
 
         // Rolling automatic backup + silent restore-on-empty (see AutoBackupManager) so an
         // app update or reinstall never silently loses profiles and ride history. Once per
@@ -45,9 +49,9 @@ class OpenRideApplication : Application() {
         }
 
         // PRD P1-4, T17: eagerly construct (the container property is `by lazy`) so the
-        // heart-rate manager starts observing the active profile's paired strap from launch,
-        // rather than only whenever a screen happens to reference it first.
+        // heart-rate manager and embedded BLE/DirCon bike bridge start observing from launch.
         appContainer.heartRateManager
+        appContainer.bikeBridge
 
         // #85: app_open once per process on the first foreground with consent (the process can
         // start in the games host, so this is not MainActivity's job).
