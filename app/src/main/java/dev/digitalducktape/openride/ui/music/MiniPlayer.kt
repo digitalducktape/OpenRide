@@ -579,7 +579,7 @@ internal fun NowPlayingDockedCard(
         }
     }
     val cardAlpha by animateFloatAsState(
-        targetValue = if (awake) 1f else 0.58f,
+        targetValue = if (awake) 1f else 0.72f,
         animationSpec = tween(durationMillis = if (awake) 150 else 600),
         label = "docked-music-alpha",
     )
@@ -606,7 +606,9 @@ internal fun NowPlayingDockedCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
         ) {
-            AlbumArt(playing, DockedArt)
+            if (playing.art != null || playing.artUri != null) {
+                AlbumArt(playing, DockedArt)
+            }
             Text(
                 text = playing.title,
                 style = OrType.Body.copy(fontWeight = FontWeight.Medium),
@@ -955,10 +957,10 @@ private val PanelArt = 128.dp
 private val PanelButton = 64.dp
 private val PanelIcon = 40.dp
 
-/** Docked bottom-left FTP music strip: 280 × 72 dp, 56 dp art & buttons, no marquee. */
+/** Docked music strip: 296 × 56 dp, 48 dp art, 56 dp touch buttons, no marquee. */
 private val DockedWidth = 296.dp
-private val DockedHeight = 72.dp
-private val DockedArt = 56.dp
+private val DockedHeight = 56.dp
+private val DockedArt = 48.dp
 private val DockedButton = 56.dp
 private val DockedIcon = 28.dp
 private const val DockedAwakeMs = 4_000L

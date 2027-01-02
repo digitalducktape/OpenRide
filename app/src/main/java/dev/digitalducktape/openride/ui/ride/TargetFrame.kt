@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -140,6 +141,7 @@ internal fun TargetFrameMetric(
     modifier: Modifier = Modifier,
     inRangeCaption: String? = targetCaption,
     style: TextStyle = OrType.MetricPrimary,
+    numberHeight: Dp = 120.dp,
     clockTickKey: Int = 0,
     gentle: Boolean = false,
     stepElapsedSec: Int = Int.MAX_VALUE,
@@ -221,7 +223,7 @@ internal fun TargetFrameMetric(
                 ),
         ) {
             OrEyebrow(label)
-            Box(modifier = Modifier.height(120.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.height(numberHeight), contentAlignment = Alignment.Center) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(OrSpacing.xs),

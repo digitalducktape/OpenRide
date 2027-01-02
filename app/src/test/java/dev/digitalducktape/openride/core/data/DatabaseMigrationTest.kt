@@ -458,6 +458,7 @@ class DatabaseMigrationTest {
                 MIGRATION_13_14,
                 MIGRATION_14_15,
                 MIGRATION_15_16,
+                MIGRATION_16_17,
             )
             .allowMainThreadQueries()
             .build()
@@ -504,6 +505,7 @@ class DatabaseMigrationTest {
                 MIGRATION_13_14,
                 MIGRATION_14_15,
                 MIGRATION_15_16,
+                MIGRATION_16_17,
             )
             .allowMainThreadQueries()
             .build()
@@ -537,7 +539,7 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
             .allowMainThreadQueries()
             .build()
         try {
@@ -621,7 +623,7 @@ class DatabaseMigrationTest {
         helper = null
 
         val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
-            .addMigrations(MIGRATION_15_16)
+            .addMigrations(MIGRATION_15_16, MIGRATION_16_17)
             .allowMainThreadQueries()
             .build()
         try {
@@ -632,6 +634,56 @@ class DatabaseMigrationTest {
             assertTrue("Seeded baseline timestamp should be positive", samHistory.single().recordedAtMs > 0L)
             assertEquals(emptyList<FtpHistoryEntry>(), room.ftpHistoryDao().getForProfile(2))
             assertEquals(emptyList<FtpHistoryEntry>(), room.ftpHistoryDao().getForProfile(3))
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `migration 16 to 17 adds nullable ftpWatts snapshot column on rides`() = runTest {
+        val name = "migration-16-17.db"
+        context.deleteDatabase(name)
+        val v16 = openV1Database(name)
+        listOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+            MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+        ).forEach { it.migrate(v16) }
+        v16.version = 16
+        v16.execSQL("INSERT INTO profiles (id, name, avatarEmoji, avatarColor, ftp, uuid) VALUES (1, 'Sam', '🚴', 0, 210, 'p1')")
+        v16.execSQL(
+            "INSERT INTO rides (id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, " +
+                "avgResistance, outputKj, calories, uuid) VALUES (1, 1, 1000, 1800, 84, 98, 180, 320, 44, 324.0, 311, 'r1')",
+        )
+        helper?.close()
+        helper = null
+
+        val room = Room.databaseBuilder(context, OpenRideDatabase::class.java, name)
+            .addMigrations(MIGRATION_16_17)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = room.rideDao().getById(1)
+            assertEquals(180, migrated?.avgPower)
+            assertNull("pre-v17 rides stay null and fall back to profile FTP", migrated?.ftpWatts)
+
+            val savedId = room.rideDao().insertRide(
+                Ride(
+                    profileId = 1,
+                    startEpochMs = 2000,
+                    durationSec = 1800,
+                    avgCadence = 86,
+                    maxCadence = 102,
+                    avgPower = 195,
+                    maxPower = 350,
+                    avgResistance = 46,
+                    outputKj = 351.0,
+                    calories = 337,
+                    ftpWatts = 215,
+                ),
+            )
+            assertEquals(215, room.rideDao().getById(savedId)?.ftpWatts)
         } finally {
             room.close()
             context.deleteDatabase(name)

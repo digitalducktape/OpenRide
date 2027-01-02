@@ -2,6 +2,7 @@ package dev.digitalducktape.openride.ui.ride
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,14 +40,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.digitalducktape.openride.core.ride.FtpTestPhase
 import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.GoalCompletion
@@ -65,17 +73,15 @@ import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
 import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
 import dev.digitalducktape.openride.ui.designsystem.component.OrLabel
 import dev.digitalducktape.openride.ui.designsystem.component.OrPrimaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
-import dev.digitalducktape.openride.ui.designsystem.zoneColor
+import dev.digitalducktape.openride.ui.designsystem.zoneNumeralColor
 import dev.digitalducktape.openride.ui.music.NowPlayingDocked
-import dev.digitalducktape.openride.ui.music.NowPlayingPanel
-import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -222,7 +228,6 @@ internal fun InRideContent(
     race: TimedRace? = null,
     onRaceHiddenChange: (Boolean) -> Unit = {},
     celebrate: Boolean = false,
-    musicPanel: @Composable () -> Unit = { NowPlayingPanel() },
     dockedMusicPanel: @Composable () -> Unit = { NowPlayingDocked() },
 ) = Box(modifier.fillMaxSize().background(OrColors.Background)) {
     val showDashboard = uiState.sensorsAvailable && !uiState.isPaused
@@ -234,14 +239,19 @@ internal fun InRideContent(
     // so stopping pedaling after a finished workout causes zero layout jump.
     val showRideHeaderAndBar = showDashboard || showingGoalComplete
 
-    // Dock & shrink the left music card cleanly as 3-2-1 begins into the scored FTP block, and
-    // expand it back as 3-2-1 begins into Cooldown.
+    // Keep the workout dead-centered in every mode by placing the compact 296 x 56 dp docked music
+    // strip in one of three mutually exclusive slots:
+    //  1. Top-center header on Just Ride / paused / finished workouts (when the timer is top-left).
+    //  2. Left 296 dp pocket beside the centered 600 dp HeroPowerZoneBox on Intervals & FTP warm-up/cooldown.
+    //  3. Bottom-center pocket during the scored 20-min FTP block, between Target and Est. FTP lines.
     val cue = uiState.intervalCue
     val inScoredBlock = uiState.ftpTestLive?.inScoredBlock == true
     val inFtpCooldown = uiState.guidedWorkout is FtpTestWorkout && cue?.segment?.kind == IntervalKind.Cooldown
-    val enteringScoredCountdown = cue?.next?.scored == true && cue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
-    val exitingScoredCountdown = inScoredBlock && cue?.next?.kind == IntervalKind.Cooldown && cue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
-    val useDockedMusic = (inScoredBlock && !exitingScoredCountdown) || enteringScoredCountdown
+    val musicInHeader = uiState.sensorsAvailable && !showingGoalComplete && !inScoredBlock &&
+        (uiState.guidedWorkout == null || cue == null || uiState.isPaused)
+    val musicInZonePocket = showDashboard && !showingGoalComplete && !inScoredBlock &&
+        uiState.guidedWorkout != null && cue != null
+    val musicInScoredBottom = showDashboard && !showingGoalComplete && inScoredBlock
 
     val ftpFinishActive = ftpFinishModel != null && showDashboard && !showingGoalComplete && !inScoredBlock
     // Here, so a pause in the middle of it doesn't start it over.
@@ -323,33 +333,10 @@ internal fun InRideContent(
                 }
             }
 
-            val guided = uiState.guidedWorkout
-            if (guided != null && !countdownOwnsTop && (cue == null || cue.segment.skippable)) {
-                val pos = uiState.intervalPositionSec
-                val backLabel = if (cue == null) {
-                    "◀ ${guided.segments.lastOrNull()?.displayLabel ?: "Previous interval"}"
-                } else {
-                    "Previous interval"
+            if (musicInHeader) {
+                Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                    dockedMusicPanel()
                 }
-                val nextLabel = if (
-                    guided is FtpTestWorkout &&
-                    cue != null &&
-                    cue.next == null &&
-                    cue.segment.kind == IntervalKind.Cooldown
-                ) {
-                    "Finish ride"
-                } else {
-                    "Next interval"
-                }
-                IntervalSkipButtons(
-                    onSkip = onSkipInterval,
-                    backLabel = backLabel,
-                    backEnabled = guided.canSkipBackFrom(pos),
-                    showNext = cue != null,
-                    nextLabel = nextLabel,
-                    nextEnabled = guided.canSkipFrom(pos),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = SkipClearOfEnd),
-                )
             }
 
             if (manualPause && uiState.sensorsAvailable) {
@@ -364,6 +351,42 @@ internal fun InRideContent(
                     modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
+        }
+
+        val guided = uiState.guidedWorkout
+        val canShowIntervalSkip = guided != null && (cue == null || cue.segment.skippable)
+        val intervalSkipVisible = canShowIntervalSkip && !countdownOwnsTop
+        val intervalSkipInZonePocket = showDashboard && !showingGoalComplete && !inScoredBlock && cue != null
+        val intervalSkipContent: (@Composable () -> Unit)? = if (guided != null && canShowIntervalSkip) {
+            val pos = uiState.intervalPositionSec
+            val lastSegName = guided.segments.lastOrNull()?.displayLabel
+            val backLabel = if (cue == null) lastSegName ?: "Prev" else "Prev"
+            val backDescription = if (cue == null && lastSegName != null) {
+                "Back to $lastSegName interval"
+            } else {
+                "Previous interval"
+            }
+            val isFinishStep = guided is FtpTestWorkout &&
+                cue != null &&
+                cue.next == null &&
+                cue.segment.kind == IntervalKind.Cooldown
+            val nextLabel = if (isFinishStep) "Finish ride" else "Next"
+            val nextDescription = if (isFinishStep) "Finish ride" else "Next interval"
+            {
+                IntervalSkipButtons(
+                    onSkip = onSkipInterval,
+                    backLabel = backLabel,
+                    backDescription = backDescription,
+                    backEnabled = guided.canSkipBackFrom(pos),
+                    showNext = cue != null,
+                    nextLabel = nextLabel,
+                    nextDescription = nextDescription,
+                    nextEnabled = guided.canSkipFrom(pos),
+                    isFinishAction = isFinishStep,
+                )
+            }
+        } else {
+            null
         }
 
         Row(
@@ -384,9 +407,6 @@ internal fun InRideContent(
                     modifier = Modifier.fillMaxHeight(),
                     justRide = true,
                 )
-            }
-            if (!useDockedMusic) {
-                musicPanel()
             }
             Box(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -416,8 +436,22 @@ internal fun InRideContent(
                         hideTopCue = countdownOwnsTop || ftpFinishActive,
                         showComingUp = comingUpOwnsTop,
                         reserveFinishHeader = tallCueSlot,
+                        startPocket = if (musicInZonePocket) dockedMusicPanel else null,
+                        endPocket = if (intervalSkipInZonePocket && intervalSkipContent != null) {
+                            {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = intervalSkipVisible,
+                                    enter = fadeIn(tween(200)),
+                                    exit = fadeOut(tween(200)),
+                                ) {
+                                    intervalSkipContent()
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         modifier = if (tallCueSlot) {
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = OrSpacing.md)
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = OrSpacing.xs)
                         } else {
                             Modifier
                         },
@@ -435,18 +469,30 @@ internal fun InRideContent(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .widthIn(max = 680.dp)
-                            .height(176.dp),
+                            .height(146.dp),
                     )
                 }
 
-                // Dimmed docked music strip tucked into the bottom-left pocket during the scored
-                // FTP block so the rider can still skip a track while keeping the watts centered.
+                // Fallback bottom-right interval skip buttons when PrimaryDashboard is not active
+                // (paused, sensors lost, goal complete, or finished workout).
+                if (!intervalSkipInZonePocket && intervalSkipVisible && intervalSkipContent != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = OrSpacing.sm),
+                    ) {
+                        intervalSkipContent()
+                    }
+                }
+
+                // Dimmed docked music strip centered at the bottom during the scored 20-min FTP block,
+                // tucked cleanly between Target and Est. FTP lines so watts stay dead centered.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = useDockedMusic && showDashboard && !showingGoalComplete,
+                    visible = musicInScoredBottom,
                     enter = fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 2 },
                     exit = fadeOut(tween(260)) + slideOutVertically(tween(260)) { it / 2 },
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
+                        .align(Alignment.BottomCenter)
                         .padding(bottom = OrSpacing.sm),
                 ) {
                     dockedMusicPanel()
@@ -459,7 +505,10 @@ internal fun InRideContent(
                 routeName = uiState.route?.name,
                 position = position,
                 units = uiState.units,
-                modifier = Modifier.padding(horizontal = OrSpacing.ScreenGutter, vertical = OrSpacing.md),
+                modifier = Modifier.padding(
+                    horizontal = OrSpacing.ScreenGutter,
+                    vertical = if (uiState.guidedWorkout != null) OrSpacing.sm else OrSpacing.md,
+                ),
             )
         }
 
@@ -475,8 +524,13 @@ internal fun InRideContent(
             )
         }
 
-        // The class's bar. The stage above already says when the ride is paused or offline.
-        RideMetricsDock(uiState = uiState, showNotices = false)
+        // Shared 298 | 660 | 298 dock grid: keep the center sparkline stable across pauses on
+        // Just Ride and non-scored Intervals so auto-pause doesn't shuffle the dock layout.
+        RideMetricsDock(
+            uiState = uiState,
+            showNotices = false,
+            primaryInHero = !showingGoalComplete && !inScoredBlock,
+        )
     }
 
     if (showDashboard && uiState.guidedWorkout != null && !showingGoalComplete && !ftpFinishActive) {
@@ -524,9 +578,6 @@ internal fun ShowSummaryWhenFinished(sessionState: RideSessionState, onRideEnded
     LaunchedEffect(finished.ride.id) { onRideEnded(finished.ride.id) }
 }
 
-/** Keeps Back and Skip a good hand's width from Pause and End. */
-private val SkipClearOfEnd = 280.dp
-
 /** The goal's progress as a hairline along the top edge, in the rider's colour. */
 @Composable
 internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
@@ -547,28 +598,34 @@ private fun PrimaryDashboard(
     hideTopCue: Boolean = false,
     showComingUp: Boolean = false,
     reserveFinishHeader: Boolean = false,
+    startPocket: (@Composable () -> Unit)? = null,
+    endPocket: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val zone = uiState.currentZone
     val cue = uiState.intervalCue
     val cueSegment = cue?.segment
+    val isPlainJustRide = cueSegment == null
+    val live = uiState.sensorsAvailable
+    val ftp = uiState.ftp?.takeIf { it > 0 }
     val cadenceRange = cueSegment?.effectiveCadence
     val stepElapsedSec = cueSegment?.let { (uiState.intervalPositionSec - it.startSec).coerceAtLeast(0) } ?: Int.MAX_VALUE
-    val metricTopInset = if (cueSegment != null && uiState.sensorsAvailable) OrSpacing.sm else 0.dp
+    val metricTopInset = if (cueSegment != null && live) OrSpacing.sm else 0.dp
     val workout = uiState.guidedWorkout
     val showEffortSlot = cue != null && workout != null && !reserveFinishHeader
     val showCooldownCueSlot = cue != null && workout != null && reserveFinishHeader
+    val guidedNumberHeight = if (showCooldownCueSlot) 80.dp else 90.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (showEffortSlot || showCooldownCueSlot) OrSpacing.md else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (showEffortSlot) OrSpacing.xs else 0.dp),
     ) {
         if (showEffortSlot || showCooldownCueSlot) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (showCooldownCueSlot) 156.dp else 64.dp),
+                    .height(if (showCooldownCueSlot) 144.dp else 52.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!hideTopCue) {
@@ -581,31 +638,55 @@ private fun PrimaryDashboard(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            TargetFrameMetric(
-                label = "Cadence (RPM)",
-                value = uiState.metrics.cadenceRpm,
-                target = cadenceRange?.takeIf { uiState.sensorsAvailable },
-                targetCaption = cadenceRange?.let { "Aim ${IntervalLabels.cadence(it)}" },
-                inRangeCaption = cadenceRange?.let { "✓ ${IntervalLabels.cadence(it)}" },
-                clockTickKey = uiState.elapsedSec,
-                gentle = cueSegment?.gentleCadence == true,
-                stepElapsedSec = stepElapsedSec,
-                modifier = Modifier.weight(1f),
-            )
+            if (isPlainJustRide) {
+                HeroFlankedMetric(
+                    label = "Cadence (RPM)",
+                    value = uiState.metrics.cadenceRpm.toString(),
+                    avg = uiState.aggregates.avgCadence.toString(),
+                    avgTrend = VideoHudLabels.trend(live, uiState.metrics.cadenceRpm, uiState.aggregates.avgCadence),
+                    best = uiState.aggregates.maxCadence.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                TargetFrameMetric(
+                    label = "Cadence (RPM)",
+                    value = uiState.metrics.cadenceRpm,
+                    target = cadenceRange?.takeIf { live },
+                    targetCaption = cadenceRange?.let { "Aim ${IntervalLabels.cadence(it)}" },
+                    inRangeCaption = cadenceRange?.let { "✓ ${IntervalLabels.cadence(it)}" },
+                    numberHeight = guidedNumberHeight,
+                    clockTickKey = uiState.elapsedSec,
+                    gentle = cueSegment?.gentleCadence == true,
+                    stepElapsedSec = stepElapsedSec,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Column(
                 modifier = Modifier.weight(1.6f).padding(top = metricTopInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PrimaryMetric(
-                    label = "Output (W)",
-                    value = uiState.metrics.powerWatts.toString(),
-                    style = OrType.MetricHero,
-                    color = zone?.let { zoneColor(it) } ?: OrColors.OnBackground,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (zone != null) {
-                    ZoneChip(zone)
-                } else if (uiState.ftp == null) {
+                if (isPlainJustRide) {
+                    HeroFlankedMetric(
+                        label = "Output (W)",
+                        value = uiState.metrics.powerWatts.toString(),
+                        avg = uiState.aggregates.avgPower.toString(),
+                        avgTrend = VideoHudLabels.trend(live, uiState.metrics.powerWatts, uiState.aggregates.avgPower),
+                        best = uiState.aggregates.maxPower.toString(),
+                        style = OrType.MetricHero,
+                        valueColor = zoneNumeralColor(zone),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    PrimaryMetric(
+                        label = "Output (W)",
+                        value = uiState.metrics.powerWatts.toString(),
+                        style = if (showCooldownCueSlot) OrType.MetricPrimary else OrType.MetricHero.copy(fontSize = 84.sp, lineHeight = 88.sp),
+                        color = zoneNumeralColor(zone),
+                        numberHeight = guidedNumberHeight,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (uiState.ftp == null) {
                     Text(
                         text = "Set an FTP in your profile to see power zones",
                         style = OrType.Body,
@@ -613,27 +694,34 @@ private fun PrimaryDashboard(
                         textAlign = TextAlign.Center,
                     )
                 }
-                if ((uiState.ftp ?: 0) > 0) {
-                    PowerZoneGauge(
-                        zone = zone,
-                        powerWatts = uiState.metrics.powerWatts,
-                        ftpWatts = uiState.ftp,
-                        modifier = Modifier.padding(top = OrSpacing.sm).width(280.dp),
-                        segmentHeight = 6.dp,
-                        gap = OrSpacing.xs,
-                    )
-                }
             }
             Column(
                 modifier = Modifier.weight(1f).padding(top = metricTopInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PrimaryMetric(
-                    label = "Resistance (%)",
-                    value = uiState.metrics.resistancePercent.toString(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                val maxRes = cueSegment?.maxResistancePct?.takeIf { uiState.sensorsAvailable }
+                if (isPlainJustRide) {
+                    val bestResistance = maxOf(
+                        uiState.aggregates.maxResistance,
+                        uiState.aggregates.avgResistance,
+                        if (live) uiState.metrics.resistancePercent else 0,
+                    )
+                    HeroFlankedMetric(
+                        label = "Resistance (%)",
+                        value = uiState.metrics.resistancePercent.toString(),
+                        avg = uiState.aggregates.avgResistance.toString(),
+                        avgTrend = VideoHudLabels.trend(live, uiState.metrics.resistancePercent, uiState.aggregates.avgResistance),
+                        best = bestResistance.toString(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    PrimaryMetric(
+                        label = "Resistance (%)",
+                        value = uiState.metrics.resistancePercent.toString(),
+                        numberHeight = guidedNumberHeight,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val maxRes = cueSegment?.maxResistancePct?.takeIf { live }
                 if (maxRes != null) {
                     val overCap = uiState.metrics.resistancePercent > maxRes
                     Text(
@@ -646,6 +734,197 @@ private fun PrimaryDashboard(
                 }
             }
         }
+        val compactBox = showEffortSlot || showCooldownCueSlot
+        if (ftp != null || startPocket != null || endPocket != null) {
+            // Unified Hero FTP meter across Just Ride and Intervals: fixed 600 dp box dead center,
+            // leaving symmetric 296 dp left (docked music) and right (Prev/Next interval) pockets.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (compactBox) OrSpacing.xs else OrSpacing.sm),
+            ) {
+                if (startPocket != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterStart).widthIn(max = 296.dp)) {
+                        startPocket()
+                    }
+                }
+                if (ftp != null) {
+                    HeroPowerZoneBox(
+                        zone = zone,
+                        powerWatts = uiState.metrics.powerWatts,
+                        ftpWatts = ftp,
+                        compactVertical = compactBox,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    Spacer(Modifier.height(56.dp).align(Alignment.Center))
+                }
+                if (endPocket != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = 296.dp)) {
+                        endPocket()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroFlankedMetric(
+    label: String,
+    value: String,
+    avg: String,
+    avgTrend: Boolean?,
+    best: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = OrType.MetricPrimary,
+    valueColor: Color = OrColors.OnBackground,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        OrEyebrow(label, color = OrColors.OnBackground.copy(alpha = 0.85f))
+        Box(modifier = Modifier.height(120.dp), contentAlignment = Alignment.Center) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+            ) {
+                HeroFlankStat(label = "AVG", value = avg, trend = avgTrend, reserveTrendSlot = true)
+                Text(text = value, style = style, color = valueColor, maxLines = 1)
+                HeroFlankStat(label = "BEST", value = best, trend = null, reserveTrendSlot = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroFlankStat(
+    label: String,
+    value: String,
+    trend: Boolean?,
+    reserveTrendSlot: Boolean,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(bottom = 12.dp),
+    ) {
+        OrEyebrow(label, color = OrColors.OnSurfaceMuted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (trend != null) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = if (trend) "above average" else "below average",
+                    tint = if (trend) OrColors.Success else OrColors.OnSurfaceMuted,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(if (trend) 180f else 0f),
+                )
+            } else if (reserveTrendSlot) {
+                Spacer(Modifier.size(22.dp))
+            }
+            Text(
+                text = value,
+                style = OrType.MetricFlank,
+                color = OrColors.OnBackground,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Fixed-width (600 dp) Hero power-zone readout shared by Just Ride and Intervals:
+ * - Left (`120 dp`, centered): `ZONE` / bold zone numeral / zone word underneath (never squishes bar).
+ * - Center (`weight(1f)` = locked `308 dp`): 16 dp cumulative 7-segment [PowerZoneGauge] with `1..7`
+ *   inside the segments and exact Coggan watt thresholds centered on the 6 boundary lines below.
+ * - Right (`84 dp`, centered): `FTP` / bold tabular `%` (capped at `999%`) + matching bottom spacer.
+ */
+@Composable
+private fun HeroPowerZoneBox(
+    zone: PowerZone?,
+    powerWatts: Int,
+    ftpWatts: Int,
+    modifier: Modifier = Modifier,
+    compactVertical: Boolean = false,
+) {
+    val pctFtp = ((powerWatts.toDouble() / ftpWatts.toDouble()) * 100.0).roundToInt().coerceIn(0, 999)
+    val eyebrowStyle = OrType.Eyebrow.copy(
+        fontSize = 14.sp,
+        lineHeight = if (compactVertical) 16.sp else 18.sp,
+        letterSpacing = 1.4.sp,
+    )
+    val bigNumStyle = OrType.MetricFlank.copy(
+        fontSize = if (compactVertical) 24.sp else 30.sp,
+        lineHeight = if (compactVertical) 26.sp else 32.sp,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+    )
+    val labelLineHeight = if (compactVertical) 16.sp else 18.sp
+    Row(
+        modifier = modifier
+            .width(600.dp)
+            .background(OrColors.Surface, OrShapes.Small)
+            .padding(horizontal = 20.dp, vertical = if (compactVertical) 4.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.width(128.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compactVertical) 0.dp else 2.dp),
+        ) {
+            Text(text = "ZONE", style = eyebrowStyle, color = OrColors.OnSurfaceMuted, maxLines = 1)
+            Text(
+                text = zone?.number?.toString() ?: "-",
+                style = bigNumStyle,
+                color = zoneNumeralColor(zone),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = zone?.label ?: "",
+                style = OrType.Caption.copy(
+                    fontSize = if (compactVertical) 14.sp else 15.sp,
+                    lineHeight = labelLineHeight,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = OrColors.OnBackground,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(if (compactVertical) 6.dp else 12.dp))
+            PowerZoneGauge(
+                zone = zone,
+                powerWatts = powerWatts,
+                ftpWatts = ftpWatts,
+                modifier = Modifier.fillMaxWidth(),
+                segmentHeight = if (compactVertical) 14.dp else 16.dp,
+                gap = 2.dp,
+                inactiveSegmentAlpha = 0.35f,
+                showZoneNumbers = true,
+                showBoundaryWatts = true,
+                uniformSegmentHeight = true,
+                showMatchstick = false,
+            )
+        }
+        Column(
+            modifier = Modifier.width(96.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compactVertical) 0.dp else 2.dp),
+        ) {
+            Text(text = "FTP", style = eyebrowStyle, color = OrColors.OnSurfaceMuted, maxLines = 1)
+            Text(
+                text = "$pctFtp%",
+                style = bigNumStyle,
+                color = OrColors.OnBackground,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(Modifier.height(if (compactVertical) 16.dp else 18.dp))
+        }
     }
 }
 
@@ -656,10 +935,11 @@ private fun PrimaryMetric(
     modifier: Modifier = Modifier,
     style: TextStyle = OrType.MetricPrimary,
     color: Color = OrColors.OnBackground,
+    numberHeight: Dp = 120.dp,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         OrEyebrow(label)
-        Box(modifier = Modifier.height(120.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.height(numberHeight), contentAlignment = Alignment.Center) {
             Text(text = value, style = style, color = color, maxLines = 1)
         }
     }
@@ -734,28 +1014,6 @@ private fun SensorConnectionLostStage(uiState: InRideUiState) {
             color = OrColors.OnBackground,
         )
         Text("Reconnecting to the sensors…", style = OrType.Body, color = OrColors.OnSurfaceMuted)
-    }
-}
-
-/**
- * The current zone: its colour as a swatch and its name in text colour, since zones 1, 2 and 7
- * are too dark to read as text on the ground (see [dev.digitalducktape.openride.ui.designsystem.OrZoneColors]).
- */
-@Composable
-private fun ZoneChip(zone: PowerZone, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .background(OrColors.Surface, OrShapes.Pill)
-            .padding(horizontal = OrSpacing.md, vertical = OrSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm + OrSpacing.xs),
-    ) {
-        Box(Modifier.size(OrSpacing.md).background(zoneColor(zone), CircleShape))
-        Text(
-            text = "Zone ${zone.number} · ${zone.label}",
-            style = OrType.Subtitle,
-            color = OrColors.OnBackground,
-        )
     }
 }
 

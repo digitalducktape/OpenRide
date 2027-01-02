@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.digitalducktape.openride.core.ride.LiveAggregates
+import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
@@ -77,14 +80,17 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrSwitch
 import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
+import dev.digitalducktape.openride.ui.designsystem.zoneNumeralColor
 import dev.digitalducktape.openride.ui.ride.HrZoneGauge
 import dev.digitalducktape.openride.ui.ride.InRideUiState
 import dev.digitalducktape.openride.ui.ride.IntervalBlocks
 import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.PowerZoneGauge
+import dev.digitalducktape.openride.ui.ride.TIMER_ACCENT_WINDOW_SEC
 import dev.digitalducktape.openride.ui.ride.intervalColor
 import dev.digitalducktape.openride.ui.ride.spaceOnly
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
+import kotlin.math.roundToInt
 
 /**
  * What the floating card's buttons do. The card knows nothing about where it lives: the
@@ -172,23 +178,49 @@ fun FloatingRideSavedCard(onOpenApp: (() -> Unit)?, onDismiss: () -> Unit, modif
 // --- Type scale ---------------------------------------------------------------------------------
 // One hierarchy across the three views: a big number, a smaller unit beside it, a quiet label.
 
-private val PrimaryValue = TextStyle(fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
-private val RowValue = TextStyle(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+private val PrimaryValue = TextStyle(fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+private val CompactHeroValue = TextStyle(
+    fontSize = 36.sp,
+    lineHeight = 38.sp,
+    fontWeight = FontWeight.Bold,
+    fontFeatureSettings = "tnum",
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+private val CompactSecondaryValue = TextStyle(
+    fontSize = 26.sp,
+    lineHeight = 30.sp,
+    fontWeight = FontWeight.Bold,
+    fontFeatureSettings = "tnum",
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+private val CompactEyebrow = TextStyle(
+    fontSize = 12.sp,
+    lineHeight = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+    letterSpacing = 0.6.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+private val CompactUnit = TextStyle(
+    fontSize = 12.sp,
+    lineHeight = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
 private val Unit_ = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
 private val Label = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-private val Clock = TextStyle(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-private val BubbleHero = TextStyle(fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-private val BubbleValue = TextStyle(fontSize = 20.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+private val Clock = TextStyle(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+private val BubbleHero = TextStyle(fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+private val BubbleValue = TextStyle(fontSize = 20.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
 private val BubbleUnit = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
 
-private val CardColor = Color(0xFF181C22) // OrColors.Surface
+private val CardColor = OrColors.Background // Exact match to the docked RideMetricsDock surface (#121519)
 
 /** The card is see-through; false outside a card (the "Ride saved" card). */
 private val LocalSeeThrough = staticCompositionLocalOf { false }
 
-/** The card's fill: nearly opaque so it reads over bright video, or translucent, so the video shows through. */
-private const val SolidAlpha = 0.94f
-private const val SeeThroughAlpha = 0.68f
+/** The card's fill: solid so it reads cleanly over any app, or translucent so video shows through. */
+private const val SolidAlpha = 0.98f
+private const val SeeThroughAlpha = 0.72f
 
 @Composable
 private fun cardAlpha(): Float = if (LocalSeeThrough.current) SeeThroughAlpha else SolidAlpha
@@ -203,9 +235,9 @@ private fun TextStyle.onCard(): TextStyle =
 
 @Composable
 private fun Modifier.cardSurface(): Modifier {
-    // The outline fades with the fill, so a see-through card is mostly numbers over the video.
-    val outline = OrColors.Outline.copy(alpha = if (LocalSeeThrough.current) 0.5f else 1f)
-    return clip(OrShapes.Large).background(CardColor.copy(alpha = cardAlpha())).border(1.dp, outline, OrShapes.Large)
+    // Same sleek rounded-rectangle surface and hairline border as the docked metrics bar, just lifted free.
+    val outline = Color.White.copy(alpha = if (LocalSeeThrough.current) 0.22f else 0.14f)
+    return clip(OrShapes.Medium).background(CardColor.copy(alpha = cardAlpha())).border(1.dp, outline, OrShapes.Medium)
 }
 
 /**
@@ -273,24 +305,55 @@ private fun BubbleQuarter(value: String, unit: String, modifier: Modifier) {
 @Composable
 private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: FloatingMetricsActions, modifier: Modifier) {
     val metrics = FloatingMetricsLabels.compact(ride, row)
+    val status = FloatingMetricsLabels.status(ride)
+    val interval = FloatingMetricsLabels.interval(ride)
+    val cue = ride.intervalCue
     Row(
-        modifier = modifier.cardSurface().padding(start = OrSpacing.lg, end = OrSpacing.xs, top = OrSpacing.sm, bottom = OrSpacing.sm),
+        modifier = modifier
+            .cardSurface()
+            .padding(start = OrSpacing.md, end = OrSpacing.xs, top = OrSpacing.sm, bottom = OrSpacing.sm),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
-        // A guided workout's countdown takes the clock's place, so the row stays as wide as it was.
-        val interval = FloatingMetricsLabels.interval(ride)
-        Stat(
-            value = interval?.first ?: FloatingMetricsLabels.time(ride),
-            unit = null,
-            label = FloatingMetricsLabels.status(ride) ?: interval?.second ?: if (ride.guidedWorkout != null) "Workout done" else "Time",
-            valueStyle = RowValue,
-            valueColor = ride.intervalCue?.let { intervalColor(it.segment.kind) } ?: OrColors.OnBackground,
-            labelColor = if (FloatingMetricsLabels.status(ride) != null) OrColors.Warning else cardLabelColor(),
-        )
-        metrics.forEach { metric ->
-            MetricStat(metric, ride, RowValue, Modifier.width(IntrinsicSize.Max))
+        // A guided workout's countdown takes the clock's place, so the strip stays compact.
+        val clockLabel = status ?: interval?.second ?: if (ride.guidedWorkout != null) "Workout done" else "TIME"
+        val clockColor = if (cue != null && cue.remainingSec in 1..TIMER_ACCENT_WINDOW_SEC) {
+            intervalColor(cue.segment.kind)
+        } else {
+            OrColors.OnBackground
         }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(Modifier.height(CompactEyebrowHeight), contentAlignment = Alignment.Center) {
+                Text(
+                    text = clockLabel,
+                    style = CompactEyebrow.onCard(),
+                    color = if (status != null) OrColors.Warning else cardLabelColor(),
+                    maxLines = 1,
+                )
+            }
+            Box(Modifier.height(CompactValueHeight), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    text = interval?.first ?: FloatingMetricsLabels.time(ride),
+                    style = CompactSecondaryValue.onCard(),
+                    color = clockColor,
+                    maxLines = 1,
+                )
+            }
+        }
+        CompactDivider(Modifier.align(Alignment.CenterVertically))
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            metrics.forEachIndexed { idx, metric ->
+                if (idx > 0) CompactDivider(Modifier.align(Alignment.CenterVertically))
+                CompactMetricCell(metric, ride)
+            }
+        }
+        CompactDivider(Modifier.align(Alignment.CenterVertically))
         Box(Modifier.align(Alignment.CenterVertically)) {
             Controls {
                 PauseResumeIcon(ride, actions.onPauseResume)
@@ -298,6 +361,166 @@ private fun Compact(ride: InRideUiState, row: List<FloatingMetricId>, actions: F
             }
         }
     }
+}
+
+private val CompactEyebrowHeight = 16.dp
+private val CompactValueHeight = 38.dp
+
+@Composable
+private fun CompactDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .width(1.dp)
+            .height(40.dp)
+            .background(Color.White.copy(alpha = if (LocalSeeThrough.current) 0.22f else 0.14f)),
+    )
+}
+
+@Composable
+private fun CompactMetricCell(metric: FloatingMetric, ride: InRideUiState) {
+    val isOutput = metric.id == FloatingMetricId.Output
+    val isHr = metric.id == FloatingMetricId.HeartRate
+    val showPowerGauge = isOutput && ride.hasFtp
+    val showHrGauge = isHr && ride.hasHeartRateZones
+    val valueStyle = if (isOutput) CompactHeroValue else CompactSecondaryValue
+    val valueColor = metricColor(metric.id, ride)
+    val showInlineUnit = metric.id == FloatingMetricId.Speed ||
+        metric.id == FloatingMetricId.Distance ||
+        metric.id == FloatingMetricId.TotalOutput
+    val minCellWidth = when {
+        isOutput -> 94.dp
+        isHr -> 82.dp
+        else -> 0.dp
+    }
+    Column(
+        modifier = Modifier
+            .width(IntrinsicSize.Max)
+            .widthIn(min = minCellWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.height(CompactEyebrowHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (isHr) {
+                val heartTint = when {
+                    !ride.heartRateConnected -> OrColors.Warning
+                    ride.currentHrZone != null -> hrZoneColor(ride.currentHrZone)
+                    else -> Color(0xFFFF6B81)
+                }
+                Icon(
+                    imageVector = OrIcons.Heart,
+                    contentDescription = null,
+                    tint = heartTint,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+            Text(
+                text = compactLabel(metric.id),
+                style = CompactEyebrow.onCard(),
+                color = cardLabelColor(),
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (isOutput) {
+                ride.currentZone?.let { zone -> CompactZoneBadge(zone.number, zoneColor(zone)) }
+            } else if (isHr) {
+                ride.currentHrZone?.let { zone -> CompactZoneBadge(zone.number, hrZoneColor(zone)) }
+            }
+        }
+        Box(
+            modifier = Modifier.height(CompactValueHeight),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            if (isOutput || isHr) {
+                Text(
+                    text = "888",
+                    style = valueStyle,
+                    color = valueColor,
+                    maxLines = 1,
+                    modifier = Modifier.spaceOnly(),
+                )
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = metric.value,
+                    style = valueStyle.onCard(),
+                    color = valueColor,
+                    maxLines = 1,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                if (showInlineUnit) {
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = metric.unit,
+                        style = CompactUnit.onCard(),
+                        color = cardLabelColor(),
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
+            }
+        }
+        if (showPowerGauge) {
+            PowerZoneGauge(
+                zone = ride.currentZone,
+                powerWatts = ride.metrics.powerWatts.takeIf { ride.sensorsAvailable },
+                ftpWatts = ride.ftp,
+                modifier = Modifier.fillMaxWidth(),
+                segmentHeight = 7.dp,
+                gap = 2.dp,
+                headroom = 0.dp,
+                trackBackground = Color.Transparent,
+                inactiveSegmentAlpha = 0.35f,
+                showMatchstick = false,
+            )
+        } else if (showHrGauge) {
+            HrZoneGauge(
+                zone = ride.currentHrZone,
+                bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
+                maxHeartRateBpm = ride.maxHeartRateBpm,
+                modifier = Modifier.fillMaxWidth(),
+                segmentHeight = 7.dp,
+                gap = 2.dp,
+                headroom = 0.dp,
+                trackBackground = Color.Transparent,
+                inactiveSegmentAlpha = 0.35f,
+                showThermometer = false,
+            )
+        }
+    }
+}
+
+private fun compactLabel(id: FloatingMetricId): String = when (id) {
+    FloatingMetricId.Cadence -> "CAD"
+    FloatingMetricId.Output -> "OUTPUT"
+    FloatingMetricId.Resistance -> "RES %"
+    FloatingMetricId.HeartRate -> "HR"
+    FloatingMetricId.Speed -> "SPEED"
+    FloatingMetricId.Distance -> "DIST"
+    FloatingMetricId.TotalOutput -> "TOTAL"
+}
+
+@Composable
+private fun CompactZoneBadge(number: Int, color: Color) {
+    Text(
+        text = "Z$number",
+        style = CompactEyebrow.copy(
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.sp,
+        ),
+        color = OrColors.OnBackground,
+        maxLines = 1,
+        modifier = Modifier
+            .background(color.copy(alpha = 0.24f), OrShapes.Pill)
+            .border(1.dp, color, OrShapes.Pill)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .clearAndSetSemantics {}, // The gauge announces this zone, so TalkBack only reads it once.
+    )
 }
 
 @Composable
@@ -326,7 +549,11 @@ private fun Expanded(
                 Text(
                     interval?.first ?: FloatingMetricsLabels.time(ride),
                     style = Clock.onCard(),
-                    color = cue?.let { intervalColor(it.segment.kind) } ?: OrColors.OnBackground,
+                    color = if (cue != null && cue.remainingSec in 1..TIMER_ACCENT_WINDOW_SEC) {
+                        intervalColor(cue.segment.kind)
+                    } else {
+                        OrColors.OnBackground
+                    },
                 )
                 Spacer(Modifier.width(OrSpacing.md))
                 when {
@@ -373,12 +600,26 @@ private fun Expanded(
                         valueStyle = PrimaryValue,
                         modifier = Modifier.weight(1f),
                         swatch = graphSwatch(metric.id, ride),
+                        includePowerGauge = false,
                     )
                 }
             }
 
+            // Full-width labeled Power Zone meter (1-7 + exact watt boundary lines) when FTP is set.
+            val ftp = ride.ftp?.takeIf { it > 0 }
+            if (ftp != null) {
+                Spacer(Modifier.height(OrSpacing.sm))
+                ExpandedPowerZoneBar(ride = ride, ftpWatts = ftp, modifier = Modifier.fillMaxWidth())
+            }
+
             Spacer(Modifier.height(OrSpacing.md))
-            LiveGraph(state.powerHistory, state.cadenceHistory, graphPowerColor(ride), Modifier.fillMaxWidth())
+            LiveGraph(
+                power = state.powerHistory,
+                cadence = state.cadenceHistory,
+                powerColor = graphPowerColor(ride),
+                ftpWatts = ftp,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             // More stats: folded away by default; the rider opens it once and it stays open.
             Row(
@@ -411,7 +652,7 @@ private fun Expanded(
                     })
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
                     OrSecondaryButton(
                         text = if (ride.isPaused) "Resume" else "Pause",
                         icon = if (ride.isPaused) OrIcons.Play else OrIcons.Pause,
@@ -516,9 +757,21 @@ private fun MetricStat(
     valueStyle: TextStyle,
     modifier: Modifier,
     swatch: Color? = null,
+    includePowerGauge: Boolean = true,
 ) {
-    val powerGauge = metric.id == FloatingMetricId.Output && ride.hasFtp
+    val powerGauge = includePowerGauge && metric.id == FloatingMetricId.Output && ride.hasFtp
     val hrGauge = metric.id == FloatingMetricId.HeartRate && ride.hasHeartRateZones
+    val powerZone = ride.currentZone
+    val hrZone = ride.currentHrZone
+    val labelBadge: (@Composable () -> Unit)? = when {
+        metric.id == FloatingMetricId.Output && powerZone != null -> ({
+            CompactZoneBadge(powerZone.number, zoneColor(powerZone))
+        })
+        metric.id == FloatingMetricId.HeartRate && hrZone != null -> ({
+            CompactZoneBadge(hrZone.number, hrZoneColor(hrZone))
+        })
+        else -> null
+    }
     Stat(
         value = metric.value,
         unit = metric.unit,
@@ -527,6 +780,7 @@ private fun MetricStat(
         modifier = modifier,
         valueColor = metricColor(metric.id, ride),
         swatch = swatch,
+        labelBadge = labelBadge,
         // Reserve the normal three-digit width even without zones, so the rail does not
         // resize at 99/100 watts or when the HR signal changes digits.
         minimumValue = if (metric.id == FloatingMetricId.Output || metric.id == FloatingMetricId.HeartRate) "888" else null,
@@ -549,6 +803,7 @@ private fun Stat(
     valueColor: Color = OrColors.OnBackground,
     labelColor: Color = cardLabelColor(),
     swatch: Color? = null,
+    labelBadge: (@Composable () -> Unit)? = null,
     minimumValue: String? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -559,16 +814,94 @@ private fun Stat(
             }
             StatValue(value, unit, valueStyle, valueColor)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             if (swatch != null) {
                 Box(Modifier.size(width = 12.dp, height = 3.dp).background(swatch, CircleShape))
-                Spacer(Modifier.width(6.dp))
             }
             Text(label, style = Label.onCard(), color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            labelBadge?.invoke()
         }
         if (footer != null) {
             Spacer(Modifier.height(OrSpacing.xs))
             footer()
+        }
+    }
+}
+
+/** Full-width labeled FTP meter inside the Expanded floating card (~340 dp bar with 1–7 + watt boundaries). */
+@Composable
+private fun ExpandedPowerZoneBar(
+    ride: InRideUiState,
+    ftpWatts: Int,
+    modifier: Modifier = Modifier,
+) {
+    val zone = if (ride.sensorsAvailable) ride.currentZone else null
+    val pctFtp = if (ride.sensorsAvailable) {
+        ((ride.metrics.powerWatts.toDouble() / ftpWatts.toDouble()) * 100.0).roundToInt().coerceIn(0, 999)
+    } else {
+        null
+    }
+    Row(
+        modifier = modifier
+            .background(OrColors.Surface.copy(alpha = if (LocalSeeThrough.current) 0.55f else 1f), OrShapes.Small)
+            .padding(horizontal = OrSpacing.md, vertical = OrSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+    ) {
+        Column(
+            modifier = Modifier.width(96.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "ZONE ${zone?.number ?: "-"}",
+                style = CompactEyebrow.copy(fontWeight = FontWeight.Bold).onCard(),
+                color = OrColors.OnBackground,
+                maxLines = 1,
+            )
+            Text(
+                text = zone?.label ?: "Offline",
+                style = CompactEyebrow.copy(fontSize = 12.sp, letterSpacing = 0.sp).onCard(),
+                color = cardLabelColor(),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        PowerZoneGauge(
+            zone = zone,
+            powerWatts = ride.metrics.powerWatts.takeIf { ride.sensorsAvailable },
+            ftpWatts = ftpWatts,
+            modifier = Modifier.weight(1f),
+            segmentHeight = 14.dp,
+            gap = 2.dp,
+            headroom = 0.dp,
+            trackBackground = Color.Transparent,
+            inactiveSegmentAlpha = 0.35f,
+            showZoneNumbers = true,
+            showBoundaryWatts = true,
+            uniformSegmentHeight = true,
+            showMatchstick = false,
+        )
+        Column(
+            modifier = Modifier.width(60.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "FTP",
+                style = CompactEyebrow.copy(fontSize = 12.sp).onCard(),
+                color = cardLabelColor(),
+                maxLines = 1,
+            )
+            Text(
+                text = pctFtp?.let { "$it%" } ?: "--",
+                style = Label.copy(fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum").onCard(),
+                color = OrColors.OnBackground,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -586,59 +919,36 @@ private fun StatValue(value: String, unit: String?, style: TextStyle, color: Col
 
 private val InRideUiState.hasFtp: Boolean get() = ftp != null && ftp > 0
 
-// Shared gauges draw their own white position marker and the dock's peak animations. This fixed
-// headroom keeps the flame and thermometer clear of labels without moving the baseline on a sprint.
-private val GaugeHeadroom = 32.dp
-
 @Composable
 private fun FloatingPowerGauge(ride: InRideUiState) {
-    Box(Modifier.fillMaxWidth()) {
-        PowerZoneGauge(
-            zone = ride.currentZone,
-            powerWatts = ride.metrics.powerWatts.takeIf { ride.sensorsAvailable },
-            ftpWatts = ride.ftp,
-            modifier = Modifier.fillMaxWidth(),
-            segmentHeight = 6.dp,
-            gap = 2.dp,
-            headroom = GaugeHeadroom,
-            trackBackground = OrColors.Background,
-            inactiveSegmentAlpha = 1f,
-        )
-        ride.currentZone?.let { zone -> ZoneMarker(zone.number, zoneColor(zone), Modifier.align(Alignment.TopCenter)) }
-    }
+    PowerZoneGauge(
+        zone = ride.currentZone,
+        powerWatts = ride.metrics.powerWatts.takeIf { ride.sensorsAvailable },
+        ftpWatts = ride.ftp,
+        modifier = Modifier.fillMaxWidth(),
+        segmentHeight = 7.dp,
+        gap = 2.dp,
+        headroom = 0.dp,
+        trackBackground = Color.Transparent,
+        inactiveSegmentAlpha = 0.35f,
+        showMatchstick = false,
+    )
 }
 
 @Composable
 private fun FloatingHrGauge(ride: InRideUiState) {
-    Box(Modifier.fillMaxWidth()) {
-        HrZoneGauge(
-            zone = ride.currentHrZone,
-            bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
-            maxHeartRateBpm = ride.maxHeartRateBpm,
-            modifier = Modifier.fillMaxWidth(),
-            segmentHeight = 6.dp,
-            gap = 2.dp,
-            headroom = GaugeHeadroom,
-            trackBackground = OrColors.Background,
-            inactiveSegmentAlpha = 1f,
-        )
-        ride.currentHrZone?.let { zone -> ZoneMarker(zone.number, hrZoneColor(zone), Modifier.align(Alignment.TopCenter)) }
-    }
-}
-
-/** The same neutral-text, dark-backed zone marker centered over either gauge. */
-@Composable
-private fun ZoneMarker(number: Int, color: Color, modifier: Modifier) {
-    Row(
-        modifier.background(OrColors.Background, OrShapes.Pill)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            .clearAndSetSemantics {}, // The gauge announces this zone, so TalkBack only reads it once.
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(Modifier.size(6.dp).background(color, CircleShape))
-        Text("Z$number", style = Label.copy(fontWeight = FontWeight.SemiBold), color = OrColors.OnBackground, maxLines = 1)
-    }
+    HrZoneGauge(
+        zone = ride.currentHrZone,
+        bpm = ride.heartRateBpm?.takeIf { ride.heartRateConnected },
+        maxHeartRateBpm = ride.maxHeartRateBpm,
+        modifier = Modifier.fillMaxWidth(),
+        segmentHeight = 7.dp,
+        gap = 2.dp,
+        headroom = 0.dp,
+        trackBackground = Color.Transparent,
+        inactiveSegmentAlpha = 0.35f,
+        showThermometer = false,
+    )
 }
 
 /** A short status or zone tag beside the clock. */
@@ -695,7 +1005,11 @@ private fun CardIcon(icon: ImageVector, description: String, onClick: () -> Unit
 private fun Controls(content: @Composable () -> Unit) {
     val scrim = if (LocalSeeThrough.current) Modifier.background(CardColor.copy(alpha = ScrimAlpha), OrShapes.Pill)
     else Modifier
-    Row(scrim, verticalAlignment = Alignment.CenterVertically) { content() }
+    Row(
+        scrim,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) { content() }
 }
 
 /** A dark backing for a button on a see-through card; nothing on a solid one. */
@@ -713,19 +1027,17 @@ private fun metricColor(id: FloatingMetricId, ride: InRideUiState): Color = when
     else -> OrColors.OnBackground
 }
 
-/** Heart rate in its zone's colour, plain text without a max HR (white on a see-through card). */
+/** Heart rate stays crisp white so Output is the single zone-colored numeral; heart/pill/gauge carry HR zone color. */
 @Composable
-private fun heartRateColor(ride: InRideUiState): Color =
-    if (LocalSeeThrough.current) OrColors.OnBackground
-    else ride.currentHrZone?.let { hrZoneColor(it) } ?: OrColors.OnBackground
+private fun heartRateColor(ride: InRideUiState): Color = OrColors.OnBackground
 
-/** Output in its zone's colour, plain text without an FTP (white on a see-through card). */
+/** Output in its zone's colour (Z1 stays white for contrast), plain white without an FTP or on a see-through card. */
 @Composable
 private fun outputColor(ride: InRideUiState): Color =
     // Over video a zone colour can match what's behind it, so a see-through card keeps the number
     // white and leaves the zone to the ring, gauge, graph and tag.
     if (LocalSeeThrough.current) OrColors.OnBackground
-    else ride.currentZone?.let { zoneColor(it) } ?: OrColors.OnBackground
+    else zoneNumeralColor(ride.currentZone)
 
 /** The output line takes the zone's colour, or the rider's accent without an FTP. */
 @Composable
@@ -749,30 +1061,71 @@ private fun graphSwatch(id: FloatingMetricId, ride: InRideUiState): Color? = whe
  * numbers above say which line is which.
  */
 @Composable
-private fun LiveGraph(power: List<Int>, cadence: List<Int>, powerColor: Color, modifier: Modifier) {
+private fun LiveGraph(
+    power: List<Int>,
+    cadence: List<Int>,
+    powerColor: Color,
+    ftpWatts: Int?,
+    modifier: Modifier,
+) {
     val baseline = OrColors.Divider
     val seeThrough = LocalSeeThrough.current
     Canvas(modifier.height(GraphHeight).clearAndSetGraphSemantics()) {
         drawLine(baseline, start = Offset(0f, size.height), end = Offset(size.width, size.height))
         val step = size.width / (FloatingMetricsState.HISTORY_SECONDS - 1)
-        // From zero to a little above the minute's peak, so steady riding sits below the top
-        // and the two lines part; cadence's scale reaches at least 120 rpm.
-        fun line(history: List<Int>, color: Color, width: Float, floorPeak: Int) {
-            if (history.size < 2) return
-            val peak = (maxOf(history.max(), floorPeak) * 1.25f).coerceAtLeast(1f)
+        val powerPeak = (maxOf(power.maxOrNull() ?: 0, ftpWatts ?: 0) * 1.25f).coerceAtLeast(1f)
+        if (ftpWatts != null && ftpWatts > 0) {
+            val ftpY = (size.height - (ftpWatts.toFloat() / powerPeak) * size.height).coerceIn(2.dp.toPx(), size.height - 2.dp.toPx())
+            drawLine(
+                color = Color.White.copy(alpha = 0.38f),
+                start = Offset(0f, ftpY),
+                end = Offset(size.width, ftpY),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+            )
+        }
+        // Cadence on its own scale (at least 120 rpm).
+        if (cadence.size >= 2) {
+            val peak = (maxOf(cadence.max(), 120) * 1.25f).coerceAtLeast(1f)
             val path = Path()
-            history.forEachIndexed { i, value ->
+            cadence.forEachIndexed { i, value ->
                 val x = i * step
                 val y = size.height - (value.toFloat() / peak) * size.height
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             if (seeThrough) {
-                drawPath(path, OrColors.Background, style = Stroke(width = width + 2.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(path, OrColors.Background, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
             }
-            drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round))
+            drawPath(path, CadenceLine, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
         }
-        line(cadence, CadenceLine, 2.dp.toPx(), floorPeak = 120)
-        line(power, powerColor, 3.dp.toPx(), floorPeak = 0)
+        // Output trace: zone-colored by segment when FTP is set (matching the docked sparkline).
+        if (power.size >= 2) {
+            val strokePx = 3.dp.toPx()
+            if (ftpWatts != null && ftpWatts > 0) {
+                for (i in 1 until power.size) {
+                    val x0 = (i - 1) * step
+                    val y0 = size.height - (power[i - 1].toFloat() / powerPeak) * size.height
+                    val x1 = i * step
+                    val y1 = size.height - (power[i].toFloat() / powerPeak) * size.height
+                    val segColor = zoneColor(PowerZone.forPower(power[i - 1], ftpWatts))
+                    if (seeThrough) {
+                        drawLine(OrColors.Background, Offset(x0, y0), Offset(x1, y1), strokeWidth = strokePx + 2.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                    drawLine(segColor, Offset(x0, y0), Offset(x1, y1), strokeWidth = strokePx, cap = StrokeCap.Round)
+                }
+            } else {
+                val path = Path()
+                power.forEachIndexed { i, value ->
+                    val x = i * step
+                    val y = size.height - (value.toFloat() / powerPeak) * size.height
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                if (seeThrough) {
+                    drawPath(path, OrColors.Background, style = Stroke(width = strokePx + 2.dp.toPx(), cap = StrokeCap.Round))
+                }
+                drawPath(path, powerColor, style = Stroke(width = strokePx, cap = StrokeCap.Round))
+            }
+        }
     }
 }
 

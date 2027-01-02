@@ -88,4 +88,6 @@ data class Ride(
     val ftpTestStatus: FtpTestStatus? = null,
     /** Versioned JSON snapshot of a guided workout (intervals or FTP test) for History silhouettes & Ride again. */
     val workoutJson: String? = null,
+    /** Snapshot of the rider's FTP in watts when this ride was recorded, so historical power-zone summaries stay accurate. */
+    val ftpWatts: Int? = null,
 )

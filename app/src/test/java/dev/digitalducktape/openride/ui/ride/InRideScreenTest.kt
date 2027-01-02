@@ -16,11 +16,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.FtpTestLiveState
+import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
+import kotlin.math.abs
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RaceStandings
 import dev.digitalducktape.openride.core.ride.Racer
@@ -55,7 +59,7 @@ class InRideScreenTest {
             elapsedSec = 615,
             sessionState = RideSessionState.Active,
             metrics = BikeMetrics(cadenceRpm = 84, resistancePercent = 47, powerWatts = 179, speedMph = 19.2),
-            aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = 195, avgResistance = 44, outputKj = 103.32),
+            aggregates = LiveAggregates(avgCadence = 81, maxCadence = 90, avgPower = 168, maxPower = 195, avgResistance = 44, maxResistance = 52, outputKj = 103.32),
             distanceMiles = 3.25,
             ftp = 200,
             heartRateBpm = 144,
@@ -76,19 +80,20 @@ class InRideScreenTest {
         }
 
         compose.onNodeWithText("10:15").assertIsDisplayed()
-        compose.onNodeWithText("Zone 3 · Tempo").assertIsDisplayed()
+        compose.onNodeWithText("Tempo").assertIsDisplayed()
+        compose.onNodeWithText("90%").assertIsDisplayed()
         compose.onNodeWithText("OUTPUT (W)").assertIsDisplayed()
         compose.onNodeWithText("CADENCE (RPM)").assertIsDisplayed()
         compose.onNodeWithText("144").assertIsDisplayed()
         compose.onNodeWithText("RESISTANCE (%)").assertIsDisplayed()
-        // Large in the middle, and again in the bar it shares with classes.
-        for (value in listOf("179", "84", "47")) compose.onAllNodesWithText(value).assertCountEquals(2)
+        // Each primary metric appears once in the hero, without duplication in the bottom bar.
+        for (value in listOf("179", "84", "47")) compose.onAllNodesWithText(value).assertCountEquals(1)
         compose.onNodeWithText("168").assertIsDisplayed()
         compose.onNodeWithText("3.25").assertIsDisplayed()
         compose.onNodeWithText("103").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Power zone 3, Tempo").assertCountEquals(2)
+        compose.onAllNodesWithContentDescription("Power zone 3, Tempo").assertCountEquals(1)
         compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric").assertIsDisplayed()
-        compose.onNodeWithText("CADENCE · RPM").performClick()
+        compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric").performClick()
         compose.onNodeWithContentDescription("Effort graph showing Cadence, tap to switch metric").assertIsDisplayed()
 
         compose.onNodeWithText("Pause").performClick()
@@ -114,8 +119,7 @@ class InRideScreenTest {
             OpenRideTheme {
                 InRideContent(
                     state, onPauseResume = {}, onEndRide = {}, onStayPaused = {},
-                    // The real panel reserves 392 dp × (128 dp art + two 16 dp insets).
-                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                    dockedMusicPanel = { Box(Modifier.size(320.dp, 64.dp).testTag("music")) },
                 )
             }
         }
@@ -123,15 +127,15 @@ class InRideScreenTest {
         val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val route = compose.onNodeWithText("+3.5% grade  •  2.00 mi to go")
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        for (label in listOf("CADENCE (RPM)", "OUTPUT (W)", "RESISTANCE (%)", "Zone 3 · Tempo")) {
+        for (label in listOf("CADENCE (RPM)", "OUTPUT (W)", "RESISTANCE (%)", "Tempo")) {
             val metric = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("$label is to the right of music", metric.left >= music.right)
+            assertTrue("$label is below docked music", metric.top >= music.bottom)
             assertTrue("$label is above the route", metric.bottom <= route.top)
         }
     }
 
     @Test
-    fun `an interval workout fits beside the music and a route, with Back and Skip clear of End`() {
+    fun `an interval workout stays centered with music in the left pocket and skip buttons in the right pocket`() {
         val skips = mutableListOf<Boolean>()
         val state = InRideUiState(
             elapsedSec = 1_075,
@@ -150,38 +154,98 @@ class InRideScreenTest {
             OpenRideTheme {
                 InRideContent(
                     state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, onSkipInterval = { skips += it },
-                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                    dockedMusicPanel = { Box(Modifier.size(296.dp, 56.dp).testTag("music")) },
                 )
             }
         }
         fun bounds(text: String) = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
+        val rootCenter = compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x
         val header = bounds("ELAPSED 17:55")
         bounds("3:05")
         bounds("Hard 2 of 4")
         val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("the music is below the countdown", music.top >= header.bottom)
         val route = bounds("+3.5% grade  •  2.00 mi to go")
-        for (label in listOf("✓ 90–105", "CADENCE (RPM)", "RESISTANCE (%)", "Zone 3 · Tempo")) {
+        val zoneGauge = compose.onNode(hasContentDescription("Power zone 3, Tempo")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Output stays dead centered", abs(bounds("OUTPUT (W)").center.x - rootCenter) <= 2f)
+        assertTrue("Zone gauge stays centered", abs(zoneGauge.center.x - rootCenter) <= 30f)
+
+        for (label in listOf("✓ 90–105", "CADENCE (RPM)", "RESISTANCE (%)", "Tempo")) {
             val metric = bounds(label)
-            assertTrue("$label is to the right of music", metric.left >= music.right)
             assertTrue("$label is above the route", metric.bottom <= route.top)
             assertTrue("$label is below the countdown", metric.top >= header.bottom)
         }
+        assertTrue("music sits in left pocket left of zone box", music.right <= zoneGauge.left)
+        assertTrue("music clears cadence target above", music.top >= bounds("✓ 90–105").bottom)
+        assertTrue("music stays above route", music.bottom <= route.top)
+
         val blocks = compose.onNode(hasContentDescription("4 rounds, 45 min. Now Hard 2 of 4")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("the workout is below the route", blocks.top >= route.bottom)
-        assertTrue("the workout is above the bar", blocks.bottom <= bounds("CADENCE · RPM").top)
-        val back = bounds("Previous interval")
-        val skip = bounds("Next interval")
-        assertTrue("Back clears the countdown's text", back.left > bounds("Next: 3 min recovery").right)
-        assertTrue("Effort pill sits to the right of music", bounds("8–9 / 10").left >= music.right)
-        assertTrue("Back and Skip are above the metrics", back.bottom <= bounds("CADENCE (RPM)").top)
+        assertTrue("the workout is above the bar", blocks.bottom <= bounds("SPEED").top)
+        compose.onNodeWithText("INTERVAL").assertIsDisplayed()
+        val back = compose.onNodeWithContentDescription("Previous interval").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val skip = compose.onNodeWithContentDescription("Next interval").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val end = bounds("End")
-        assertTrue("Skip is well to the left of End", skip.right < end.left - end.width)
+        assertTrue("Prev sits right of zone box", back.left >= zoneGauge.right)
+        assertTrue("Skip sits below Resistance", skip.top >= bounds("RESISTANCE (%)").bottom)
+        assertTrue("Skip is well below End", skip.top >= end.bottom + end.height * 2f)
+        assertTrue("Skip stays above route", skip.bottom <= route.top)
 
-        compose.onNodeWithText("Previous interval").performClick()
-        compose.onNodeWithText("Next interval").performClick()
+        compose.onNodeWithContentDescription("Previous interval").performClick()
+        compose.onNodeWithContentDescription("Next interval").performClick()
         assertEquals(listOf(false, true), skips)
+    }
+
+    @Test
+    fun `scored FTP test centers docked music between status lines above a route`() {
+        val test = FtpTestWorkout(targetFtpWatts = 215)
+        val scoredStart = checkNotNull(test.scoredSegment).startSec
+        val state = InRideUiState(
+            elapsedSec = scoredStart + 600,
+            goal = RideGoal.FtpTest(test),
+            sessionState = RideSessionState.Active,
+            metrics = BikeMetrics(90, 47, 232, 21.4),
+            ftp = 215,
+            routePosition = RoutePosition(
+                distanceAlongMeters = 1_609.34,
+                totalDistanceMeters = 4_828.02,
+                elevationMeters = 120.0,
+                gradePercent = 3.5,
+            ),
+            ftpTestLive = FtpTestLiveState(
+                inScoredBlock = true,
+                scoredElapsedSec = 600,
+                scoredDurationSec = 1200,
+                scoredAvgWatts = 229,
+                live3sWatts = 232,
+                targetWatts = 226,
+                currentProfileFtp = 215,
+                projectedFtpWatts = 218,
+                pacingPrompt = "",
+                manualPauseExceeded = false,
+                tooHotWarningActive = false,
+                completedOutcome = null,
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {},
+                    dockedMusicPanel = { Box(Modifier.size(296.dp, 56.dp).testTag("music")) },
+                )
+            }
+        }
+        val rootCenter = compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val route = compose.onNodeWithText("+3.5% grade  •  2.00 mi to go").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val target = compose.onNodeWithText("Target 226 W · on track").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val estFtp = compose.onNodeWithText("Est. FTP ≈ 218 W (+3 W)").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        assertTrue("music is centered horizontally", abs(music.center.x - rootCenter) <= 2f)
+        assertTrue("music sits between target and Est. FTP lines", music.left >= target.right && music.right <= estFtp.left)
+        assertTrue("music stays above route", music.bottom <= route.top)
+        assertTrue("target stays above route", target.bottom <= route.top)
+        assertTrue("Est. FTP stays above route", estFtp.bottom <= route.top)
     }
 
     @Test
@@ -299,7 +363,7 @@ class InRideScreenTest {
         compose.onNodeWithText("SENSOR CONNECTION LOST").assertIsDisplayed()
         compose.onNodeWithText("3:05").assertIsDisplayed()
         compose.onNodeWithText("Hard 2 of 4").assertIsDisplayed()
-        compose.onNodeWithText("Next interval").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next interval").assertIsDisplayed()
     }
 
     @Test
@@ -329,5 +393,35 @@ class InRideScreenTest {
         race = race(finished = true)
         compose.onNodeWithText("New personal record!").assertIsDisplayed()
         compose.onNodeWithText("104 kJ · 4 kJ more than your best 25 min Just Ride").assertIsDisplayed()
+    }
+
+    @Test
+    fun `HeroPowerZoneBox keeps bar bounds identical from Active Recovery 0 pct to Neuromuscular 999 pct`() {
+        var state by mutableStateOf(
+            InRideUiState(
+                elapsedSec = 600,
+                sessionState = RideSessionState.Active,
+                metrics = BikeMetrics(cadenceRpm = 70, resistancePercent = 25, powerWatts = 0, speedMph = 0.0),
+                ftp = 200,
+            ),
+        )
+        compose.setContent {
+            OpenRideTheme {
+                InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {})
+            }
+        }
+        compose.onNodeWithText("Active Recovery").assertIsDisplayed()
+        compose.onNodeWithText("0%").assertIsDisplayed()
+        val z1Bounds = compose.onNode(hasContentDescription("Power zone 1, Active Recovery")).fetchSemanticsNode().boundsInRoot
+
+        state = state.copy(metrics = state.metrics.copy(powerWatts = 1999))
+        compose.waitForIdle()
+        compose.onNodeWithText("Neuromuscular").assertIsDisplayed()
+        compose.onNodeWithText("999%").assertIsDisplayed()
+        val z7Bounds = compose.onNode(hasContentDescription("Power zone 7, Neuromuscular")).fetchSemanticsNode().boundsInRoot
+
+        assertEquals(z1Bounds.left, z7Bounds.left, 0.5f)
+        assertEquals(z1Bounds.right, z7Bounds.right, 0.5f)
+        assertEquals(z1Bounds.width, z7Bounds.width, 0.5f)
     }
 }

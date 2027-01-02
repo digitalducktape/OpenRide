@@ -78,6 +78,8 @@ data class RideBackup(
     val ftpTestScoredAvgWatts: Int? = null,
     val ftpTestStatus: String? = null,
     val workoutJson: String? = null,
+    /** Added with schema 17; absent from older backups. */
+    val ftpWatts: Int? = null,
 )
 
 @Serializable
@@ -109,13 +111,13 @@ fun ProfileBackup.toEntity() = Profile(
 fun Ride.toBackup() = RideBackup(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid, maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
-    ftpTestScoredAvgWatts, ftpTestStatus?.name, workoutJson,
+    ftpTestScoredAvgWatts, ftpTestStatus?.name, workoutJson, ftpWatts,
 )
 fun RideBackup.toEntity() = Ride(
     id, profileId, startEpochMs, durationSec, avgCadence, maxCadence, avgPower, maxPower, avgResistance, outputKj, calories, videoId, gamePlan,
     uuid ?: UUID.randomUUID().toString(),
     maxHeartRateBpm, classTitle, classCreator, classLengthSec, classFinished, classOutputKj, goalSec, goalKj, countsForPr, distanceMiles,
-    ftpTestScoredAvgWatts, ftpTestStatus?.let { raw -> FtpTestStatus.entries.firstOrNull { it.name == raw } }, workoutJson,
+    ftpTestScoredAvgWatts, ftpTestStatus?.let { raw -> FtpTestStatus.entries.firstOrNull { it.name == raw } }, workoutJson, ftpWatts,
 )
 
 /** A mini-games segment result (#35). */

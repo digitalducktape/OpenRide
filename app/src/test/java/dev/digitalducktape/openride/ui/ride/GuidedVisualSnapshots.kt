@@ -431,8 +431,7 @@ class GuidedVisualSnapshots {
                         )
                     }
                     1 -> {
-                        val samples = List(270) { idx ->
-                            val t = idx * 10
+                        val samples = List(2700) { t ->
                             val baseW = when {
                                 t < 600 -> 135
                                 t in 600 until 840 -> 254
@@ -444,13 +443,13 @@ class GuidedVisualSnapshots {
                                 t in 1860 until 2100 -> 236
                                 else -> 108
                             }
-                            RideSample(1, t, 88, 45, baseW + (sin(idx.toDouble()) * 8).toInt(), 145)
+                            RideSample(1, t, 88, 45, baseW + (sin(t / 10.0) * 8).toInt(), 145)
                         }
                         RideSummaryScreen(
                             uiState = RideSummaryUiState(
                                 ride = Ride(
                                     id = 1, profileId = 1, startEpochMs = 1_767_000_000_000L, durationSec = 2700,
-                                    avgCadence = 88, maxCadence = 104, avgPower = 182, maxPower = 288, avgResistance = 44,
+                                    avgCadence = 88, maxCadence = 104, avgPower = 182, maxPower = samples.maxOf { it.power }, avgResistance = 44,
                                     outputKj = 491.0, calories = 472, workoutJson = intervalRec.encode(),
                                 ),
                                 samples = samples,
@@ -460,21 +459,20 @@ class GuidedVisualSnapshots {
                         )
                     }
                     2 -> {
-                        val samples = List(234) { idx ->
-                            val t = idx * 10
+                        val samples = List(2340) { t ->
                             val baseW = when {
                                 t < 300 -> 125
                                 t in 300 until 360 || t in 420 until 480 || t in 540 until 600 -> 220
-                                t in 840 until 2040 -> 236
+                                t in 840 until 2040 -> 245
                                 else -> 112
                             }
-                            RideSample(2, t, 89, 46, baseW + (sin(idx.toDouble()) * 6).toInt(), 165)
+                            RideSample(2, t, 89, 46, baseW + (sin(t / 10.0) * 6).toInt(), 165)
                         }
                         RideSummaryScreen(
                             uiState = RideSummaryUiState(
                                 ride = Ride(
                                     id = 2, profileId = 1, startEpochMs = 1_798_329_600_000L, durationSec = 2340,
-                                    avgCadence = 89, maxCadence = 102, avgPower = 198, maxPower = 264, avgResistance = 46,
+                                    avgCadence = 89, maxCadence = 102, avgPower = 198, maxPower = samples.maxOf { it.power }, avgResistance = 46,
                                     outputKj = 463.0, calories = 445,
                                     ftpTestScoredAvgWatts = 245, ftpTestStatus = FtpTestStatus.VALID,
                                     workoutJson = ftpRec.encode(),
@@ -486,7 +484,7 @@ class GuidedVisualSnapshots {
                             modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
                         )
                     }
-                    else -> {
+                    3 -> {
                         val entries = listOf(
                             FtpHistoryEntry(4, 1, 1_798_329_600_000L, 224, FtpSource.TEST_20, 2, 236),
                             FtpHistoryEntry(3, 1, 1_793_491_200_000L, 215, FtpSource.ESTIMATE, 1),
@@ -508,6 +506,41 @@ class GuidedVisualSnapshots {
                             modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
                         )
                     }
+                    else -> {
+                        // 30-min Power Zone class at 1 Hz so PowerZonesCard + BestEffortsCard + zone-colored Output graph all show.
+                        val samples = List(1800) { t ->
+                            val base = when {
+                                t < 120 -> 105 + (t * 25 / 120)
+                                t < 240 -> 142
+                                t < 540 -> 170
+                                t < 780 -> 202
+                                t < 960 -> 136
+                                t < 1140 -> 225
+                                t < 1200 -> 278
+                                t < 1215 -> 355
+                                t < 1560 -> 168
+                                else -> 102
+                            }
+                            val ripple = (sin(t * 0.08) * 10).toInt()
+                            RideSample(3, t, 86, 44, (base + ripple).coerceAtLeast(85), 148)
+                        }
+                        RideSummaryScreen(
+                            uiState = RideSummaryUiState(
+                                ride = Ride(
+                                    id = 3, profileId = 1, startEpochMs = 1_798_329_600_000L, durationSec = 1800,
+                                    avgCadence = 86, maxCadence = 104, avgPower = 180, maxPower = 365, avgResistance = 44,
+                                    outputKj = 324.0, calories = 311, distanceMiles = 9.8,
+                                    classTitle = "30 min Power Zone Endurance Ride",
+                                    classCreator = "Indoor Cycling Studio",
+                                    ftpWatts = 200,
+                                ),
+                                samples = samples,
+                                currentFtp = 200,
+                            ),
+                            onExportTcx = {}, onExportCsv = {}, onApplyFtp = {}, onDelete = {}, onDone = {},
+                            modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
+                        )
+                    }
                 }
             }
         }
@@ -516,5 +549,6 @@ class GuidedVisualSnapshots {
         screen = 1; compose.waitForIdle(); save(dir, "summary-intervals-bands")
         screen = 2; compose.waitForIdle(); save(dir, "summary-ftp-result")
         screen = 3; compose.waitForIdle(); save(dir, "ftp-history-screen")
+        screen = 4; compose.waitForIdle(); save(dir, "summary-power-zones")
     }
 }

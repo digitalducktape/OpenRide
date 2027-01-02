@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -22,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrType
-import kotlin.math.abs
 
 /** One horizontal shaded band behind [MetricGraph] (e.g. a heart-rate zone range). */
 data class MetricZoneBand(
@@ -55,6 +55,7 @@ fun MetricGraph(
     segmentBands: List<MetricSegmentBand> = emptyList(),
     referenceLineValue: Int? = null,
     referenceLineLabel: String? = null,
+    pointColor: ((Int) -> Color)? = null,
 ) {
     if (points.size < 2) {
         Box(modifier = modifier.fillMaxWidth().heightIn(min = GraphMinHeight), contentAlignment = Alignment.Center) {
@@ -70,11 +71,13 @@ fun MetricGraph(
     val maxValue = niceCeiling(maxOf(points.maxOf { it.second }, referenceLineValue ?: 0))
     val minTSec = points.first().first
     val maxTSec = points.last().first.coerceAtLeast(minTSec + 1)
+    val usePointColor = pointColor != null && zoneBands.isEmpty() && segmentBands.isEmpty()
     val lineColor = if (zoneBands.isNotEmpty() || segmentBands.isNotEmpty()) OrColors.OnBackground else OrColors.Accent
     val accentColor = OrColors.Accent
     val onAccentColor = OrColors.OnAccent
     val gridColor = OrColors.Divider
     val labelColor = OrColors.OnSurfaceMuted
+    val scrimColor = OrColors.Background.copy(alpha = 0.88f)
 
     Canvas(modifier = modifier.fillMaxWidth().heightIn(min = GraphMinHeight)) {
         val labelPaint = android.graphics.Paint().apply {
@@ -88,12 +91,19 @@ fun MetricGraph(
             textSize = OrType.Caption.fontSize.toPx()
             isAntiAlias = true
         }
+        val labelFm = labelPaint.fontMetrics
+        val labelHeight = labelFm.descent - labelFm.ascent
+        val topInset = (labelHeight / 2f + 2.dp.toPx()).coerceAtLeast(4.dp.toPx())
         val bottomInset = OrType.Caption.lineHeight.toPx()
         val width = size.width
-        val plotHeight = size.height - bottomInset
+        val topYLabelWidth = labelPaint.measureText("$maxValue")
+        val yLabelGutter = topYLabelWidth + 14.dp.toPx()
+        val plotWidth = (width - yLabelGutter).coerceAtLeast(1f)
+        val plotBottom = size.height - bottomInset
+        val plotSpan = (plotBottom - topInset).coerceAtLeast(1f)
 
-        fun xFor(tSec: Int) = width * (tSec - minTSec).toFloat() / (maxTSec - minTSec).toFloat()
-        fun yFor(value: Int) = plotHeight - (plotHeight * value.toFloat() / maxValue.toFloat())
+        fun xFor(tSec: Int) = plotWidth * (tSec - minTSec).toFloat() / (maxTSec - minTSec).toFloat()
+        fun yFor(value: Int) = plotBottom - (plotSpan * value.toFloat() / maxValue.toFloat())
 
         val refY = referenceLineValue?.takeIf { it in 1..maxValue }?.let(::yFor)
 
@@ -106,9 +116,8 @@ fun MetricGraph(
         } else {
             null
         }
-        val topYLabelWidth = labelPaint.measureText("$maxValue")
-        val maxBandLabelRight = width - topYLabelWidth - 26.dp.toPx()
-        val bandLabelBottom = segmentLabelPaint?.let { it.textSize + 8.dp.toPx() } ?: 4.dp.toPx()
+        val maxBandLabelRight = plotWidth - 4.dp.toPx()
+        val bandLabelBottom = segmentLabelPaint?.let { topInset + it.textSize + 8.dp.toPx() } ?: (topInset + 4.dp.toPx())
         for (band in segmentBands) {
             val loT = band.startSec.coerceIn(minTSec, maxTSec)
             val hiT = band.endSec.coerceIn(minTSec, maxTSec)
@@ -118,14 +127,14 @@ fun MetricGraph(
             val bandW = (right - left).coerceAtLeast(0f)
             drawRect(
                 color = band.color.copy(alpha = band.alpha),
-                topLeft = Offset(left, 0f),
-                size = Size(bandW, plotHeight),
+                topLeft = Offset(left, topInset),
+                size = Size(bandW, plotSpan),
             )
             if (left > 0f) {
                 drawLine(
                     color = gridColor.copy(alpha = 0.7f),
-                    start = Offset(left, 0f),
-                    end = Offset(left, plotHeight),
+                    start = Offset(left, topInset),
+                    end = Offset(left, plotBottom),
                     strokeWidth = 1f,
                 )
             }
@@ -139,7 +148,7 @@ fun MetricGraph(
                     drawContext.canvas.nativeCanvas.drawText(
                         band.label,
                         drawX,
-                        segmentLabelPaint.textSize + 4.dp.toPx(),
+                        topInset + segmentLabelPaint.textSize + 4.dp.toPx(),
                         segmentLabelPaint,
                     )
                 }
@@ -156,36 +165,20 @@ fun MetricGraph(
             drawRect(
                 color = band.color.copy(alpha = ZoneBandAlpha),
                 topLeft = Offset(0f, top),
-                size = Size(width, (bottom - top).coerceAtLeast(0f)),
+                size = Size(plotWidth, (bottom - top).coerceAtLeast(0f)),
             )
         }
 
-        // Horizontal gridlines at quarters of the (nice-rounded) max, value labels right.
-        val refCollisionMarginPx = 20.dp.toPx()
+        // Horizontal gridlines at quarters of the (nice-rounded) max, stopping cleanly before Y-axis labels.
         for (step in 0..4) {
             val value = maxValue * step / 4
             val y = yFor(value)
             drawLine(
                 color = gridColor,
                 start = Offset(0f, y),
-                end = Offset(width, y),
+                end = Offset(plotWidth, y),
                 strokeWidth = 1f,
             )
-            val collidesWithRef = refY != null && abs(y - refY) < refCollisionMarginPx
-            if (step > 0 && !collidesWithRef) {
-                // Keep the top gridline label inside the canvas below y = 0 rather than clipping above it.
-                val textBaseline = if (step == 4) {
-                    y + labelPaint.textSize + 3.dp.toPx()
-                } else {
-                    y - 4.dp.toPx()
-                }
-                drawContext.canvas.nativeCanvas.drawText(
-                    "$value",
-                    width - labelPaint.measureText("$value") - 4.dp.toPx(),
-                    textBaseline,
-                    labelPaint,
-                )
-            }
         }
 
         // Elapsed-time labels along the bottom, roughly quartering the ride.
@@ -194,31 +187,87 @@ fun MetricGraph(
             val label = TimeFormat.elapsed(tSec)
             val x = when (step) {
                 0 -> 0f
-                4 -> width - labelPaint.measureText(label)
+                4 -> plotWidth - labelPaint.measureText(label)
                 else -> xFor(tSec) - labelPaint.measureText(label) / 2
             }
             drawContext.canvas.nativeCanvas.drawText(label, x, size.height, labelPaint)
         }
 
-        // Draw optional dashed reference line BEFORE the trace so the white power trace stays crisp on top,
-        // then draw the reference label pill AFTER the trace so spikes never slice through the pill text.
+        // Draw optional dashed reference line BEFORE the trace, stopping cleanly before Y-axis labels.
+        // On zone-colored graphs use neutral 60% white so yellow Z4 never clashes with the lime accent.
         if (refY != null) {
             drawLine(
-                color = accentColor,
+                color = if (usePointColor) Color.White.copy(alpha = 0.60f) else accentColor,
                 start = Offset(0f, refY),
-                end = Offset(width, refY),
+                end = Offset(plotWidth, refY),
                 strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
             )
         }
 
-        val path = Path().apply {
-            moveTo(xFor(points.first().first), yFor(points.first().second))
-            for ((tSec, value) in points.drop(1)) {
-                lineTo(xFor(tSec), yFor(value))
+        val strokeWidthPx = 3.dp.toPx()
+        val colorForValue = pointColor
+        if (colorForValue != null) {
+            for (i in 1 until points.size) {
+                val (t0, v0) = points[i - 1]
+                val (t1, v1) = points[i]
+                val p0 = Offset(xFor(t0), yFor(v0))
+                val p1 = Offset(xFor(t1), yFor(v1))
+                val c0 = colorForValue(v0)
+                val c1 = colorForValue(v1)
+                if (c0 == c1) {
+                    drawLine(
+                        color = c0,
+                        start = p0,
+                        end = p1,
+                        strokeWidth = strokeWidthPx,
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    drawLine(
+                        brush = Brush.linearGradient(colors = listOf(c0, c1), start = p0, end = p1),
+                        start = p0,
+                        end = p1,
+                        strokeWidth = strokeWidthPx,
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
+        } else {
+            val path = Path().apply {
+                moveTo(xFor(points.first().first), yFor(points.first().second))
+                for ((tSec, value) in points.drop(1)) {
+                    lineTo(xFor(tSec), yFor(value))
+                }
+            }
+            drawPath(path = path, color = lineColor, style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round))
         }
-        drawPath(path = path, color = lineColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+
+        // Right-edge Y-axis labels for every non-zero gridline (1..4), cleanly separated in the right gutter.
+        val labelPadX = 5.dp.toPx()
+        val labelPadY = 1.dp.toPx()
+        for (step in 1..4) {
+            val value = maxValue * step / 4
+            val y = yFor(value)
+            val label = "$value"
+            val textW = labelPaint.measureText(label)
+            val pillW = textW + labelPadX * 2
+            val pillH = labelHeight + labelPadY * 2
+            val pillLeft = width - pillW - 2.dp.toPx()
+            val pillTop = (y - pillH / 2f).coerceIn(0f, (plotBottom - pillH).coerceAtLeast(0f))
+            drawRoundRect(
+                color = scrimColor,
+                topLeft = Offset(pillLeft, pillTop),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                label,
+                pillLeft + labelPadX,
+                pillTop + labelPadY - labelFm.ascent,
+                labelPaint,
+            )
+        }
 
         if (refY != null && !referenceLineLabel.isNullOrBlank()) {
             val pillPaint = android.graphics.Paint().apply {
@@ -239,7 +288,7 @@ fun MetricGraph(
             val textH = fm.descent - fm.ascent
             val pillW = textW + padX * 2
             val pillH = textH + padY * 2
-            val minPillTop = if (segmentBands.isNotEmpty()) bandLabelBottom + 4.dp.toPx() else 4.dp.toPx()
+            val minPillTop = if (segmentBands.isNotEmpty()) bandLabelBottom + 4.dp.toPx() else topInset + 2.dp.toPx()
             val pillTop = (refY - pillH - 4.dp.toPx()).coerceAtLeast(minPillTop)
             val pillLeft = 6.dp.toPx()
             drawRoundRect(

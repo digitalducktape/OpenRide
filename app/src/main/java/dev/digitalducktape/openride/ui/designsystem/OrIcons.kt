@@ -1,6 +1,7 @@
 package dev.digitalducktape.openride.ui.designsystem
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
@@ -42,6 +43,8 @@ object OrIcons {
     /** The bin: deleting a ride from its detail screen. */
     val Delete: ImageVector = Icons.Filled.Delete
     val Chevron: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight
+    val ChevronLeft: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft
+    val Flag: ImageVector = materialGlyph("Flag", "M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z")
 
     // Music transport (the mini player). Core has only Play, so the other three are Material's
     // own path data (Apache-2.0), copied rather than pulling in the extended set.

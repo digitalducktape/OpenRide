@@ -103,6 +103,7 @@ class RideSessionManager(
     private val rideTracker: RideTelemetryTracker? = null,
     private val onRideSaved: suspend (Ride) -> Unit = {},
     private val maxHeartRateBpm: suspend (profileId: Long, rideStartEpochMs: Long) -> Int? = { _, _ -> null },
+    private val ftpWattsSnapshot: suspend (profileId: Long) -> Int? = { null },
     private val onLifecycleEvent: RideLifecycleSink = RideLifecycleSink { _, _ -> },
     private val onClassEnded: (elapsedSec: Long, finished: Boolean) -> Unit = { _, _ -> },
     /** Monotonic elapsed-realtime clock for pause budgets so NTP/wall-clock jumps can't corrupt them. */
@@ -277,6 +278,9 @@ class RideSessionManager(
     private var currentLifecycleRideId: Int = 0
     private var tickerJob: Job? = null
     private var resumeWatcherJob: Job? = null
+    @Volatile
+    private var startFtpWatts: Int? = null
+    private var ftpSnapshotJob: Job? = null
     // Freewheel tracking for the current Active stretch (reset on every entry into Active).
     private var zeroCadenceStreak: Int = 0
     private var hasPedaledThisStretch: Boolean = false
@@ -291,6 +295,7 @@ class RideSessionManager(
     private var sumResistance: Long = 0
     private var maxCadenceSeen: Int = 0
     private var maxPowerSeen: Int = 0
+    private var maxResistanceSeen: Int = 0
 
     private var classEffort = ClassEffort()
     private var lastClassPositionSec: Double? = null
@@ -357,6 +362,7 @@ class RideSessionManager(
         sumResistance = 0
         maxCadenceSeen = 0
         maxPowerSeen = 0
+        maxResistanceSeen = 0
         classEffort = ClassEffort()
         lastClassPositionSec = null
         _elapsedSec.value = 0
@@ -364,6 +370,17 @@ class RideSessionManager(
         resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        startFtpWatts = null
+        ftpSnapshotJob?.cancel()
+        ftpSnapshotJob = scope.launch {
+            startFtpWatts = try {
+                ftpWattsSnapshot(profileId)?.takeIf { it > 0 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         autoPauseAllowed = true
         recordCelebrated = false
         ftpFinishCelebrated = false
@@ -837,6 +854,15 @@ class RideSessionManager(
         } catch (e: Exception) {
             null
         }
+        // Wait briefly for the ride-start FTP snapshot (if still in flight), then fall back if unavailable.
+        ftpSnapshotJob?.join()
+        val rideFtpWatts = startFtpWatts ?: try {
+            ftpWattsSnapshot(profileId)?.takeIf { it > 0 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
         val playback = videoId?.let(classPlayback::bookmark)
         // The player knows the length best; the catalog's stands in until it has reported one.
@@ -868,6 +894,7 @@ class RideSessionManager(
             ftpTestScoredAvgWatts = ftpOutcome?.scoredAvgWatts,
             ftpTestStatus = ftpOutcome?.status,
             workoutJson = workoutJson,
+            ftpWatts = rideFtpWatts,
         )
 
         val rideId = rideRepository.saveRide(ride, savedSamples)
@@ -909,6 +936,9 @@ class RideSessionManager(
         tickerJob = null
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
+        ftpSnapshotJob?.cancel()
+        ftpSnapshotJob = null
+        startFtpWatts = null
         cancelGoalCompletionLocked()
         _autoPaused.value = false
         _isRideActive.value = false
@@ -919,6 +949,17 @@ class RideSessionManager(
         resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        startFtpWatts = null
+        ftpSnapshotJob?.cancel()
+        ftpSnapshotJob = scope.launch {
+            startFtpWatts = try {
+                ftpWattsSnapshot(profileId)?.takeIf { it > 0 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
@@ -998,6 +1039,9 @@ class RideSessionManager(
         saveInFlight = null
         resumeWatcherJob?.cancel()
         resumeWatcherJob = null
+        ftpSnapshotJob?.cancel()
+        ftpSnapshotJob = null
+        startFtpWatts = null
         cancelGoalCompletionLocked()
         _autoPaused.value = false
         resetFreewheelTracking()
@@ -1006,6 +1050,17 @@ class RideSessionManager(
         resetFtpTestTracking()
         _distanceMiles.value = 0.0
         _liveAggregates.value = LiveAggregates()
+        startFtpWatts = null
+        ftpSnapshotJob?.cancel()
+        ftpSnapshotJob = scope.launch {
+            startFtpWatts = try {
+                ftpWattsSnapshot(profileId)?.takeIf { it > 0 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         _recentSamples.value = emptyList()
         sampleBuffer.clear()
         _goal.value = RideGoal.None
@@ -1050,6 +1105,7 @@ class RideSessionManager(
                     classEffort.add(classSec, metrics.powerWatts)
                     maxCadenceSeen = max(maxCadenceSeen, metrics.cadenceRpm)
                     maxPowerSeen = max(maxPowerSeen, metrics.powerWatts)
+                    maxResistanceSeen = max(maxResistanceSeen, metrics.resistancePercent)
 
                     _liveAggregates.value = LiveAggregates(
                         avgCadence = (sumCadence / n).toInt(),
@@ -1057,6 +1113,7 @@ class RideSessionManager(
                         avgPower = (sumPower / n).toInt(),
                         maxPower = maxPowerSeen,
                         avgResistance = (sumResistance / n).toInt(),
+                        maxResistance = maxResistanceSeen,
                         // Each 1 Hz power sample represents one second of energy.
                         outputKj = sumPower / 1000.0,
                         classSec = classEffort.second,
@@ -1268,7 +1325,6 @@ class RideSessionManager(
         const val PAUSE_AWAKE_GRACE_MS = 2 * 60_000L
         /** Rolling window length (seconds at 1 Hz) exposed via [recentSamples] for live charts. */
         const val RECENT_SAMPLE_WINDOW_SEC = 150
-        private const val KCAL_PER_KJ = 0.96
         private const val SECONDS_PER_HOUR = 3600.0
     }
 }

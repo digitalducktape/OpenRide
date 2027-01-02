@@ -10,7 +10,7 @@ import dev.digitalducktape.openride.core.content.ContentSourceDao
 
 @Database(
     entities = [Profile::class, Ride::class, RideSample::class, ContentSource::class, GameResult::class, FtpHistoryEntry::class],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 @TypeConverters(FtpTypeConverters::class)
@@ -292,5 +292,16 @@ val MIGRATION_15_16 = object : androidx.room.migration.Migration(15, 16) {
                 "SELECT `id`, CAST(strftime('%s', 'now') AS INTEGER) * 1000, `ftp`, 'BASELINE', NULL, NULL " +
                 "FROM `profiles` WHERE `ftp` IS NOT NULL AND `ftp` > 0",
         )
+    }
+}
+
+/**
+ * Snapshots the rider's FTP in watts on [Ride.ftpWatts] at ride save time so historical power-zone
+ * breakdowns don't rewrite when FTP changes later. Nullable with no backfill: older rides fall back
+ * to the rider's current FTP when viewing the summary.
+ */
+val MIGRATION_16_17 = object : androidx.room.migration.Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN ftpWatts INTEGER")
     }
 }

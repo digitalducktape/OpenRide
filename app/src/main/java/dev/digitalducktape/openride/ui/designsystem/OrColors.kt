@@ -111,7 +111,7 @@ val OrColorPairs: List<OrColorPair> = listOf(
         OrColors.DefaultAccent.copy(alpha = 0.3f).compositeOver(OrColors.SurfaceRaised),
         TEXT,
     ),
-    // The ride's output reading in its zone's colour: 72 sp and up, so large text.
+    // The ride's output reading in its zone's colour: 36 sp bold and up, so large text.
     *OrZoneColors.mapIndexed { i, zone ->
         listOf(
             OrColorPair("zone ${i + 1} numerals on background", zone, OrColors.Background, LARGE),

@@ -148,4 +148,27 @@ class BackupSnapshotTest {
         val sample = RideSample(rideId = 4, tSec = 60, cadence = 85, resistance = 45, power = 150, classSec = 52)
         assertEquals(sample, sample.toBackup().toEntity())
     }
+
+    @Test
+    fun `ride ftpWatts round-trips and legacy v16 backup JSON decodes ftpWatts as null`() {
+        val ride = Ride(
+            id = 7, profileId = 1, startEpochMs = 1_700_000_000_000L, durationSec = 1800,
+            avgCadence = 88, maxCadence = 104, avgPower = 185, maxPower = 310, avgResistance = 45,
+            outputKj = 333.0, calories = 320, ftpWatts = 215,
+        )
+        assertEquals(ride, ride.toBackup().toEntity())
+        assertEquals(215, ride.toBackup().toEntity().ftpWatts)
+
+        val legacyV16Json = """
+            {
+              "version": 1,
+              "exportedAtEpochMs": 456,
+              "profiles": [{"id":1,"name":"Rider","avatarEmoji":"🚴","avatarColor":0,"weightKg":null,"ftp":200}],
+              "rides": [{"id":1,"profileId":1,"startEpochMs":0,"durationSec":60,"avgCadence":80,"maxCadence":90,"avgPower":150,"maxPower":200,"avgResistance":40,"outputKj":9.0,"calories":9}],
+              "samples": []
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(BackupSnapshot.serializer(), legacyV16Json)
+        assertEquals(null, parsed.rides.single().toEntity().ftpWatts)
+    }
 }

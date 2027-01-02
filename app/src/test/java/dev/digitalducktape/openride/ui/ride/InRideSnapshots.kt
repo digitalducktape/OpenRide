@@ -154,7 +154,7 @@ class InRideSnapshots {
             OpenRideTheme {
                 InRideContent(
                     state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
-                    musicPanel = { MusicStandIn() },
+                    dockedMusicPanel = { MusicStandIn() },
                 )
             }
         }
@@ -190,7 +190,7 @@ class InRideSnapshots {
                     if (race.finished) ride().copy(elapsedSec = 1_803) else ride(),
                     onPauseResume = {}, onEndRide = {}, onStayPaused = {}, modifier = Modifier.size(BikeWindow.Width, BikeWindow.Height),
                     race = race, celebrate = celebrate,
-                    musicPanel = { if (music) Box(Modifier.width(392.dp).height(160.dp).background(OrColors.Surface, OrShapes.Medium)) },
+                    dockedMusicPanel = { if (music) Box(Modifier.width(296.dp).height(56.dp).background(OrColors.Surface, OrShapes.Small)) },
                 )
             }
         }
@@ -214,21 +214,16 @@ class InRideSnapshots {
         }
     }
 
-    /** The music panel's size and look; the real one needs the running app and a music session. */
+    /** The docked music strip's size and look; the real one needs the running app and a music session. */
     @Composable
     private fun MusicStandIn() = Row(
-        Modifier.width(392.dp).background(OrColors.Surface, OrShapes.Medium).padding(OrSpacing.md),
-        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+        Modifier.width(296.dp).height(56.dp).background(OrColors.Surface, OrShapes.Small).padding(horizontal = OrSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
-        Box(Modifier.size(128.dp).background(Color(0xFF7A5CC8), OrShapes.Small))
-        Column(Modifier.weight(1f).height(128.dp)) {
-            Text("Song title", style = OrType.Title, color = OrColors.OnBackground)
-            Text("Artist", style = OrType.Subtitle, color = OrColors.OnSurfaceMuted, modifier = Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                listOf(OrIcons.SkipPrevious, OrIcons.Pause, OrIcons.SkipNext).forEach {
-                    Box(Modifier.size(64.dp), Alignment.Center) { Icon(it, null, tint = OrColors.OnBackground, modifier = Modifier.size(40.dp)) }
-                }
-            }
-        }
+        Box(Modifier.size(48.dp).background(Color(0xFF7A5CC8), OrShapes.Small))
+        Text("Song title", style = OrType.Body, color = OrColors.OnBackground, maxLines = 1, modifier = Modifier.weight(1f))
+        Icon(OrIcons.Pause, null, tint = OrColors.OnBackground, modifier = Modifier.size(28.dp))
+        Icon(OrIcons.SkipNext, null, tint = OrColors.OnBackground, modifier = Modifier.size(28.dp))
     }
 }

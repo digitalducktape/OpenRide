@@ -1435,4 +1435,48 @@ class RideSessionManagerTest {
             listOf(saved.classTitle, saved.classCreator, saved.classLengthSec, saved.classFinished, saved.classOutputKj),
         )
     }
+
+    @Test
+    fun `ride tracks maxResistance and snapshots FTP at ride start`() = runTest {
+        var profileFtp: Int? = 215
+        val manager = RideSessionManager(
+            bikeDataSource = fakeBikeDataSource,
+            rideRepository = rideRepository,
+            scope = backgroundScope,
+            ftpWattsSnapshot = { profileFtp },
+        )
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 85, resistancePercent = 42, powerWatts = 180, speedMph = 18.0)
+        advanceTimeBy(1_000L)
+        runCurrent()
+        fakeBikeDataSource.setMetrics(cadenceRpm = 90, resistancePercent = 58, powerWatts = 240, speedMph = 20.0)
+        advanceTimeBy(1_000L)
+        runCurrent()
+        // Profile FTP changes mid-ride; saved ride must keep the ride-start FTP snapshot (215 W).
+        profileFtp = 250
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 35, powerWatts = 140, speedMph = 16.0)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(58, manager.liveAggregates.value.maxResistance)
+        val saved = manager.stop()!!
+        assertEquals(215, saved.ftpWatts)
+    }
+
+    @Test
+    fun `ftpWattsSnapshot exception degrades gracefully to null without failing save`() = runTest {
+        val manager = RideSessionManager(
+            bikeDataSource = fakeBikeDataSource,
+            rideRepository = rideRepository,
+            scope = backgroundScope,
+            ftpWattsSnapshot = { error("db busy") },
+        )
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        fakeBikeDataSource.setMetrics(cadenceRpm = 80, resistancePercent = 40, powerWatts = 150, speedMph = 17.0)
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        val saved = manager.stop()!!
+        assertNull(saved.ftpWatts)
+    }
 }

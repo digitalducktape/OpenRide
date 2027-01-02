@@ -112,4 +112,32 @@ class RideSummaryUiStateTest {
         assertNull("sensors were down", compare(take(0.0), take(218.0)))
         assertNull("sensors were down before", compare(take(230.0), take(0.0)))
     }
+
+    @Test
+    fun `effectiveFtp prefers ride snapshot over current profile FTP and drives hasSideColumn`() {
+        val sampleRide = Ride(
+            id = 1, profileId = 1, startEpochMs = 0, durationSec = 60,
+            avgCadence = 85, maxCadence = 95, avgPower = 180, maxPower = 240,
+            avgResistance = 42, outputKj = 10.8, calories = 10, ftpWatts = 210,
+        )
+        val samples = List(10) { t -> dev.digitalducktape.openride.core.data.RideSample(1, t, 85, 42, 180) }
+
+        val snapshotted = RideSummaryUiState(ride = sampleRide, samples = samples, currentFtp = 240)
+        assertEquals(210, snapshotted.effectiveFtp)
+        assertEquals(210, snapshotted.powerZoneSummary?.ftpWatts)
+        assertEquals(true, snapshotted.hasSideColumn)
+
+        val fallback = RideSummaryUiState(ride = sampleRide.copy(ftpWatts = null), samples = samples, currentFtp = 240)
+        assertEquals(240, fallback.effectiveFtp)
+        assertEquals(240, fallback.powerZoneSummary?.ftpWatts)
+
+        val noFtpShortRide = RideSummaryUiState(
+            ride = sampleRide.copy(ftpWatts = null, durationSec = 3),
+            samples = samples.take(3),
+            currentFtp = null,
+        )
+        assertNull(noFtpShortRide.effectiveFtp)
+        assertNull(noFtpShortRide.powerZoneSummary)
+        assertEquals(false, noFtpShortRide.hasSideColumn)
+    }
 }
