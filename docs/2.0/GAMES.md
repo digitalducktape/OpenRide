@@ -1,6 +1,6 @@
 # Games in the OpenRide 2.0 look: design
 
-Status: specification only, written 2027-01-02. **Not part of 2.0.** the maintainer: "Keep Games out of scope, but spec them." Nothing here is built until the maintainer schedules it. Approving the 2.0 design does not approve this one.
+Status: specification only, written 2027-01-02. **Not part of 2.0.** The maintainer: "Keep Games out of scope, but spec them." Nothing here is built until the maintainer schedules it. Approving the 2.0 design does not approve this one.
 
 Tags: **[Maintainer]** is the maintainer's decision. **[Call]** is the writer's, and the maintainer can change it.
 

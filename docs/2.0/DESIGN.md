@@ -269,7 +269,7 @@ Each stage is one or more pull requests into `main`, ends with a working app, an
 
 Stage 2 also answers the open question from 1.7: nobody has reported a full real ride on that code.
 
-Testing on the bike uses a separate app beside the real one, with a copy of the maintainer's rides, until he says to replace it.
+Testing on the bike uses a separate app beside the real one, with a copy of the maintainer's rides, until the maintainer says to replace it.
 
 ### Releases
 - Betas are `2.0.0-beta.N`, published as pre-releases so nobody is offered them automatically. They keep version code 13. The final is 2.0.0 with code 14, so it updates 1.6 and every 1.7 candidate.
