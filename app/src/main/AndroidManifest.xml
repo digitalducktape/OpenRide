@@ -3,35 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Required for the Classes content layer (PRD P0-6, T9/T10): fetching per-channel
-         YouTube RSS feeds and loading thumbnails via Coil both need network access. -->
+         YouTube RSS feeds and loading thumbnails via Coil both need network access. Also permits
+         connecting to Grupetto's local DirCon server on 127.0.0.1:8081. -->
     <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- BLE heart-rate strap pairing/connection (PRD P1-4, T17). Two permission sets, split by
-         API level (see core/heartrate/BlePermissions.kt):
-
-         - API 29..30 (this project's actual target hardware, the Bike Gen 2 tablet on Android
-           10 or 11): BLUETOOTH/BLUETOOTH_ADMIN are install-time "normal" permissions here (never
-           requested at runtime); ACCESS_FINE_LOCATION is the runtime permission BLE scanning
-           needs on these levels. maxSdkVersion="30" keeps them out of the merged manifest on
-           API 31+, where they're superseded by the two permissions below.
-         - API 31+ (Android 12+): BLUETOOTH_SCAN/BLUETOOTH_CONNECT are the dedicated runtime
-           BLE permissions. `neverForLocation` on the scan permission is accurate here — this
-           app only scans for the Heart Rate Service UUID, never derives location from scan
-           results — and lets a user on 12+ grant it without also granting location. -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <!-- CoarseFineLocation is suppressed because the check does not apply here: it warns that
-         Android 12+ requires COARSE alongside FINE, but maxSdkVersion="30" already keeps FINE
-         out of the merged manifest on 31+, where BLUETOOTH_SCAN with neverForLocation is used
-         instead. Adding COARSE would request a permission this app never uses. -->
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="30"
-        tools:ignore="CoarseFineLocation" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- Opt-in in-app self-updater (PRD #22, T22): lets OpenRide hand a downloaded APK to the
          system package installer, so updating the bike's tablet doesn't mean re-running ADB.
@@ -59,23 +33,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Open-source bike sensor service (AfferFree 0.3.0+) and Grupetto's embedded AfferFree
-         provider: normal permissions allowing OpenRide to bind org.afferfree, com.spop.poverlay,
-         or com.spop.poverlay.beta when the stock affernet service denies third-party callers. -->
-    <uses-permission android:name="org.afferfree.permission.BIKE" />
-    <uses-permission android:name="com.spop.poverlay.permission.AFFERFREE" />
-    <uses-permission android:name="com.spop.poverlay.beta.permission.AFFERFREE" />
-    <!-- Peloton's workout service (a normal permission): lets OpenRide listen to its numbers. -->
-    <uses-permission android:name="com.onepeloton.permission.METRICS_SERVICE" />
-
     <!-- Companion ride lifecycle broadcast to Grupetto (user-granted dangerous permission):
          allows Grupetto's BLE bridge to notify paired watches when a ride starts, pauses, or ends. -->
     <uses-permission android:name="com.spop.poverlay.permission.PUBLISH_RIDE_LIFECYCLE" />
-
-    <!-- The built-in bike reader (DirectBikeDataSource), used only when the stock Affernet service
-         turns OpenRide away. USB host is how the Bike+ is read (with Android's own question to
-         the rider); the original Bike doesn't need it. -->
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Profile avatar photos are taken by handing ACTION_IMAGE_CAPTURE to whatever camera app
          the tablet has. Because the manifest now declares CAMERA (above), Android refuses that
@@ -94,19 +54,11 @@
         <!-- App stores, offered when the tablet has no music app yet. -->
         <package android:name="com.android.vending" />
         <package android:name="com.aurora.store" />
-        <!-- Package visibility for AfferFree providers on Android 11+ (g700 / Android 13 tablets):
-             standalone org.afferfree as well as Grupetto's embedded AfferFreeProviderService. -->
-        <intent>
-            <action android:name="org.afferfree.client.EQUIPMENT" />
-        </intent>
-        <package android:name="org.afferfree" />
+        <!-- Package visibility for Grupetto on Android 11+ tablets: lets OpenRide detect whether
+             Grupetto is installed, launch it from Settings or the offline banner, and check its
+             ride-lifecycle permission. -->
         <package android:name="com.spop.poverlay" />
         <package android:name="com.spop.poverlay.beta" />
-        <!-- The service that reads the original Bike's board, and the one that may hold it. -->
-        <package android:name="com.peloton.service.SensorData" />
-        <package android:name="com.onepeloton.affernetservice" />
-        <!-- Peloton's workout service: its numbers are the fallback on a regular Bike with the newer tablet. -->
-        <package android:name="com.onepeloton.workoutservices.app" />
     </queries>
 
     <application

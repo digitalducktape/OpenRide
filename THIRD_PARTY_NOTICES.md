@@ -12,15 +12,10 @@ OpenRide reimplements the technique from these public descriptions and from
 first-hand observation on the project owner's own bike; it does **not** copy
 source code from any of them. See `docs/INTEROP.md` for details.
 
-- **grupetto** — https://github.com/selalipop/grupetto
-  Demonstrated that live cadence/resistance/power/speed on the Bike Gen 2 are
-  reachable by binding an exported on-device system service without root and
-  independent of subscription state. **grupetto publishes no license**, so it is
-  "all rights reserved"; OpenRide therefore copies **none** of its code and
-  relies only on the (uncopyrightable) protocol facts and the general technique.
-  OpenRide's sensor binding is an independent AIDL-based reimplementation
-  (`app/src/main/aidl/com/onepeloton/affernetservice/`,
-  `app/src/main/java/dev/digitalducktape/openride/core/sensor/PelotonBikeDataSource.kt`).
+- **Grupetto** — https://github.com/doudar/grupetto
+  Standalone Peloton hardware and sensor bridge running on the bike tablet.
+  OpenRide does not bundle or copy Grupetto code; it connects over the public
+  Wahoo Direct Connect (DirCon) local TCP protocol (`127.0.0.1:8081`).
 
 - **PeloMon** — https://ihaque.org/posts/2020/12/25/pelomon-part-ib-computing-speed/
   Ivan Haque's analysis of how the Peloton head unit derives speed from power.
@@ -91,39 +86,6 @@ FreeType, zlib, libpng, HarfBuzz and others). They are listed, with their licens
 Godot's `COPYRIGHT.txt` (https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt),
 and are available at runtime from the engine itself (`Engine.get_copyright_info()` /
 `Engine.get_license_info()`).
-
-### AfferFree
-
-OpenRide's built-in bike reader is based on AfferFree v0.3.0 (https://github.com/doudar/AfferFree).
-Its board protocols and connections were ported to Kotlin, reading only, in `BikeBoardProtocol.kt`
-and `BikeBoardLink.kt` (`app/src/main/java/dev/digitalducktape/openride/core/sensor/`). OpenRide can
-listen to Peloton's workout service, ported to Kotlin from AfferFree v0.3.3 (`WorkoutMetricsLink.kt`
-in the same folder and `MetricsUpdateSource.kt`; when it is used follows v0.3.7), and
-use the AfferFree app itself when the rider has installed it, through its two interface files,
-with a source comment added (`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and
-`IMetricsListener.aidl`).
-
-> MIT License
->
-> Copyright (c) 2026 Anthony Doud
->
-> Permission is hereby granted, free of charge, to any person obtaining a copy
-> of this software and associated documentation files (the "Software"), to deal
-> in the Software without restriction, including without limitation the rights
-> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-> copies of the Software, and to permit persons to whom the Software is
-> furnished to do so, subject to the following conditions:
->
-> The above copyright notice and this permission notice shall be included in all
-> copies or substantial portions of the Software.
->
-> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-> SOFTWARE.
 
 ### MediaPipe and the BlazeFace model
 

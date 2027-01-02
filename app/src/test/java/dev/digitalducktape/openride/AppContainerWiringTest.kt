@@ -18,9 +18,9 @@ import org.junit.runner.RunWith
 class AppContainerWiringTest {
 
     @Test
-    fun `the heart-rate manager builds first, as OpenRideApplication does`() {
+    fun `the heart-rate source builds first, as OpenRideApplication does`() {
         val container = AppContainer(ApplicationProvider.getApplicationContext())
-        assertNotNull(container.heartRateManager)
+        assertNotNull(container.heartRateDataSource)
         assertNotNull(container.rideSessionManager)
     }
 
@@ -28,7 +28,7 @@ class AppContainerWiringTest {
     fun `the ride session manager builds first`() {
         val container = AppContainer(ApplicationProvider.getApplicationContext())
         assertNotNull(container.rideSessionManager)
-        assertNotNull(container.heartRateManager)
+        assertNotNull(container.heartRateDataSource)
     }
 
     @Test

@@ -43,8 +43,9 @@ class ProfileTabLabelsTest {
 
     @Test
     fun `the strap row says whether one is paired`() {
-        assertEquals("Paired", ProfileTabLabels.heartRateStrap(true))
-        assertEquals("Not paired", ProfileTabLabels.heartRateStrap(false))
+        assertEquals("Live HR · 142 bpm  •  Managed in Grupetto", ProfileTabLabels.sensorsAndHeartRate(142, grupettoInstalled = true))
+        assertEquals("Managed in Grupetto", ProfileTabLabels.sensorsAndHeartRate(null, grupettoInstalled = true))
+        assertEquals("Install Grupetto for bike & HR data", ProfileTabLabels.sensorsAndHeartRate(null, grupettoInstalled = false))
     }
 
     @Test

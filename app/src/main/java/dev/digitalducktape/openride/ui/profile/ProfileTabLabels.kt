@@ -36,8 +36,12 @@ object ProfileTabLabels {
     /** The Units row's value: what the rider reads in ("mi  •  mph  •  lb"). */
     fun units(units: UnitSystem): String = "${units.distanceUnit}  •  ${units.speedUnit}  •  ${units.weightUnit}"
 
-    /** The heart-rate row's value. */
-    fun heartRateStrap(paired: Boolean): String = if (paired) "Paired" else "Not paired"
+    /** The sensors & heart-rate row's value (managed in Grupetto over local DirCon). */
+    fun sensorsAndHeartRate(heartRateBpm: Int?, grupettoInstalled: Boolean = true): String = when {
+        heartRateBpm != null -> "Live HR · $heartRateBpm bpm  •  Managed in Grupetto"
+        grupettoInstalled -> "Managed in Grupetto"
+        else -> "Install Grupetto for bike & HR data"
+    }
 
     /** The Reset PRs row's value: what the rider keeps, or that there's nothing to reset. */
     fun resetPrs(hasPrs: Boolean): String = if (hasPrs) "Start fresh. Your rides stay" else "No PRs right now. Your next ride sets them"

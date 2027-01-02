@@ -9,6 +9,7 @@ import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideRepository
+import dev.digitalducktape.openride.core.heartrate.HeartRateDataSource
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.FakeBikeDataSource
 import dev.digitalducktape.openride.core.ride.HeartRateZone
@@ -19,6 +20,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.effectiveMaxHeartRateBpm
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.telemetry.DiscardReason
 import dev.digitalducktape.openride.core.telemetry.RideEntry
 import dev.digitalducktape.openride.core.units.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -449,5 +451,51 @@ class InRideViewModelTest {
         advanceTimeBy(61_000)
         runCurrent()
         assertTrue(stopped)
+    }
+
+    @Test
+    fun `heart rate stays visible as disconnected after mid-ride drop and resets for next ride`() = runTest {
+        val bpm = MutableStateFlow<Int?>(null)
+        val hrState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+        val hrSource = object : HeartRateDataSource {
+            override val bpm = bpm
+            override val connectionState = hrState
+        }
+        val manager = RideSessionManager(fakeBikeDataSource, rideRepository, backgroundScope, heartRateBpm = bpm)
+        val viewModel = InRideViewModel(
+            manager, fakeBikeDataSource, profileRepository, activeProfileHolder, heartRateDataSource = hrSource,
+        )
+        val values = mutableListOf<InRideUiState>()
+        backgroundScope.launch { viewModel.uiState.collect { values.add(it) } }
+        runCurrent()
+
+        // Starting a ride while HR was already Disconnected keeps the tile hidden (not stale).
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        runCurrent()
+        assertFalse(values.last().heartRateTileVisible)
+        assertEquals(ConnectionState.Unavailable, values.last().heartRateConnectionState)
+
+        // HR connects mid-ride -> tile shows live BPM.
+        bpm.value = 148
+        hrState.value = ConnectionState.Connected
+        runCurrent()
+        assertTrue(values.last().heartRateTileVisible)
+        assertEquals(148, values.last().heartRateBpm)
+
+        // HR drops mid-ride -> tile stays visible in Disconnected state with null bpm.
+        bpm.value = null
+        hrState.value = ConnectionState.Disconnected
+        runCurrent()
+        assertTrue(values.last().heartRateTileVisible)
+        assertEquals(ConnectionState.Disconnected, values.last().heartRateConnectionState)
+        assertEquals(null, values.last().heartRateBpm)
+
+        // Next ride starts without HR -> stale Disconnected does not carry over.
+        manager.discard(DiscardReason.TOO_SHORT)
+        runCurrent()
+        manager.start(profileId, entry = RideEntry.HOME_QUICK_START, route = false)
+        runCurrent()
+        assertFalse(values.last().heartRateTileVisible)
+        assertEquals(ConnectionState.Unavailable, values.last().heartRateConnectionState)
     }
 }

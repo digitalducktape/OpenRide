@@ -5,18 +5,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import dev.digitalducktape.openride.core.sensor.DirConOfflineReason
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrBanner
 import dev.digitalducktape.openride.ui.designsystem.component.OrBannerTone
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 
-/** The sensors-offline notice (issue #56): what's wrong and what to try, in one line. */
-const val SensorOfflineText = "Bike sensors aren't responding. Switch the bike off for 30 s, then check the tablet cable."
+/** Generic fallback when sensors are offline without a more specific DirCon reason (e.g. mock faults). */
+const val SensorOfflineText =
+    "Bike sensors aren't responding. Open Grupetto and check the bike connection."
 
-/** Shown when another AfferFree provider holds the board and Android denied OpenRide permission to bind it. */
-const val SensorProviderPermissionText =
-    "OpenRide can't share sensors with AfferFree or Grupetto due to Android permissions. Reinstall OpenRide (without uninstalling) to fix."
+/** Shown when neither Grupetto release nor beta is installed on the tablet. */
+const val GrupettoNotInstalledText =
+    "Bike data needs Grupetto. Install Grupetto and turn on Direct Connect."
+
+/** Shown when Grupetto is installed, but `127.0.0.1:8081` is unreachable (stopped or DirCon off). */
+const val GrupettoUnreachableText =
+    "Can't reach Grupetto. Open Grupetto and make sure Direct Connect is on."
+
+/** Shown when DirCon is connected to Grupetto, but no fresh bike readings are arriving. */
+const val GrupettoNoBikeDataText =
+    "Grupetto isn't receiving bike data. Check the bike sensor connection in Grupetto."
+
+fun sensorOfflineMessage(reason: DirConOfflineReason): String = when (reason) {
+    DirConOfflineReason.GRUPETTO_NOT_INSTALLED -> GrupettoNotInstalledText
+    DirConOfflineReason.GRUPETTO_UNREACHABLE -> GrupettoUnreachableText
+    DirConOfflineReason.BIKE_NO_DATA -> GrupettoNoBikeDataText
+    DirConOfflineReason.NONE -> SensorOfflineText
+}
 
 /**
  * The app-wide notices, under the shared top bar on every tab, so each screen is laid out to
@@ -31,6 +48,7 @@ fun AppNotices(
     onDismissUpdate: () -> Unit,
     modifier: Modifier = Modifier,
     sensorOfflineText: String = SensorOfflineText,
+    onOpenGrupetto: (() -> Unit)? = null,
 ) {
     if (!sensorsOffline && updateVersionName == null) return
     Column(
@@ -38,7 +56,11 @@ fun AppNotices(
         verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
     ) {
         if (sensorsOffline) {
-            OrBanner(text = sensorOfflineText, tone = OrBannerTone.Warning)
+            OrBanner(text = sensorOfflineText, tone = OrBannerTone.Warning) {
+                if (onOpenGrupetto != null) {
+                    OrSecondaryButton(text = "Open Grupetto", onClick = onOpenGrupetto)
+                }
+            }
         }
         if (updateVersionName != null) {
             // PRD #22/T22: nothing installs without an explicit tap on the App updates screen.

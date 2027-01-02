@@ -44,10 +44,10 @@ class OpenRideApplication : Application() {
             )
         }
 
-        // PRD P1-4, T17: eagerly construct (the container property is `by lazy`) so the
-        // heart-rate manager starts observing the active profile's paired strap from launch,
-        // rather than only whenever a screen happens to reference it first.
-        appContainer.heartRateManager
+        // Eagerly construct the shared DirCon sensor/HR source from launch so live telemetry
+        // connects before the rider enters a ride screen.
+        appContainer.bikeDataSource
+        appContainer.heartRateDataSource
 
         // #85: app_open once per process on the first foreground with consent (the process can
         // start in the games host, so this is not MainActivity's job).

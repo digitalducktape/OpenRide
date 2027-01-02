@@ -61,12 +61,8 @@ import dev.digitalducktape.openride.core.data.OpenRideDatabase
 import dev.digitalducktape.openride.core.data.ProfileHeadCalibrationStore
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.RideRepository
-import dev.digitalducktape.openride.core.heartrate.AndroidBleScanner
-import dev.digitalducktape.openride.core.heartrate.BleHeartRateDataSource
-import dev.digitalducktape.openride.core.heartrate.BleScanner
-import dev.digitalducktape.openride.core.heartrate.DirConHeartRateDataSource
-import dev.digitalducktape.openride.core.heartrate.HeartRateManager
-import dev.digitalducktape.openride.core.heartrate.strapWanted
+import dev.digitalducktape.openride.core.heartrate.HeartRateDataSource
+import dev.digitalducktape.openride.core.heartrate.NoOpHeartRateDataSource
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.profile.AvatarPhotoStore
 import dev.digitalducktape.openride.core.ride.AutoPauseSettings
@@ -108,13 +104,15 @@ import dev.digitalducktape.openride.games.session.SharedPrefsGamesSettingsStore
 import dev.digitalducktape.openride.games.session.NowPlayingFeed
 import dev.digitalducktape.openride.games.session.OtherMusicDetector
 import dev.digitalducktape.openride.core.music.NowPlayingMonitor
-import dev.digitalducktape.openride.core.sensor.AffernetBikeDataSource
 import dev.digitalducktape.openride.core.sensor.BikeDataSource
+import dev.digitalducktape.openride.core.sensor.DirConBikeClient
+import dev.digitalducktape.openride.core.sensor.DirConOfflineReason
+import dev.digitalducktape.openride.core.sensor.GrupettoCompanion
 import dev.digitalducktape.openride.core.sensor.MockBikeDataSource
+import dev.digitalducktape.openride.core.sensor.sensorLinkWanted
 import java.io.File
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.sensor.offlineFor
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -142,11 +140,10 @@ import kotlinx.coroutines.flow.stateIn
  * dependencies from one place via constructor injection.
  *
  * [bikeDataSource] is [MockBikeDataSource] by default; [BuildConfig.USE_REAL_BIKE_SENSOR]
- * (default `false`) switches it to [AffernetBikeDataSource] — the real system-service binding,
- * which races the two affernet sensor interfaces and keeps whichever one the board actually
- * feeds (Gen 2 streams over `IV1Interface`, Bike+ over `IBikeInterface`). Every other layer
- * only depends on the [BikeDataSource] interface, so this toggle is the one place the choice
- * is made.
+ * (default `false`) switches both [bikeDataSource] and [heartRateDataSource] to [dirConClient] —
+ * a single local Wahoo Direct Connect (DirCon) TCP client to Grupetto (`127.0.0.1:8081`). Every
+ * other layer only depends on [BikeDataSource] and [HeartRateDataSource], so this toggle is the
+ * one place the choice is made.
  */
 class AppContainer(private val applicationContext: Context) {
     /** Long-lived scope for singletons that need to run coroutines outside any one screen's lifecycle. */
@@ -220,43 +217,44 @@ class AppContainer(private val applicationContext: Context) {
         )
     }
 
-    val bikeDataSource: BikeDataSource by lazy {
+    /**
+     * Single shared local DirCon client feeding both bike metrics and heart rate on real-sensor
+     * builds; `null` on mock builds so unit tests and mock installs never open loopback sockets.
+     */
+    private val dirConClient: DirConBikeClient? by lazy {
         if (BuildConfig.USE_REAL_BIKE_SENSOR) {
-            AffernetBikeDataSource(
-                context = applicationContext,
+            DirConBikeClient(
                 scope = containerScope,
-                // The strap's rule fits the board too: hold it while OpenRide is in front or a ride
-                // records (or has only just paused), else Peloton's own app can't read the bike (DirectBikeDataSource).
-                boardWanted = strapWanted(
+                wanted = sensorLinkWanted(
                     foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                         .map { it.isAtLeast(Lifecycle.State.STARTED) },
-                    // Read on first collection: rideSessionManager takes this source.
+                    // Read on first collection: rideSessionManager takes this client's flows.
                     rideActive = flow { emitAll(rideSessionManager.keepAwake) },
-                    grace = 5.seconds,
                 ),
+                isGrupettoInstalled = { GrupettoCompanion.isInstalled(applicationContext) },
                 telemetry = telemetry,
             ).also { it.start() }
         } else {
-            MockBikeDataSource(scope = containerScope)
+            null
         }
+    }
+
+    val bikeDataSource: BikeDataSource by lazy {
+        dirConClient?.bike ?: MockBikeDataSource(scope = containerScope)
     }
 
     /**
      * Whether the bike's sensors count as offline, by the app's one rule (issue #56,
-     * [offlineFor]): anything but Connected, a silent board included, for 10 s. `null` until
+     * [offlineFor]): anything but Connected, a silent feed included, for 10 s. `null` until
      * that is known. The top bar, the ride screens and the games all read this, so they agree.
      */
     val sensorsOffline: StateFlow<Boolean?> by lazy {
         bikeDataSource.connectionState.offlineFor().stateIn(containerScope, SharingStarted.Eagerly, null)
     }
 
-    /**
-     * `true` when the direct USB reader yielded because an installed AfferFree/Grupetto provider
-     * holds the board and Android denied OpenRide permission to bind it.
-     */
-    val sensorProviderPermissionBlocked: StateFlow<Boolean> by lazy {
-        (bikeDataSource as? AffernetBikeDataSource)?.providerPermissionBlocked
-            ?: MutableStateFlow(false)
+    /** Why local DirCon bike telemetry is currently offline, for the actionable banner. */
+    val sensorOfflineReason: StateFlow<DirConOfflineReason> by lazy {
+        dirConClient?.offlineReason ?: MutableStateFlow(DirConOfflineReason.NONE)
     }
 
     val rideSessionManager: RideSessionManager by lazy {
@@ -264,7 +262,7 @@ class AppContainer(private val applicationContext: Context) {
             bikeDataSource = bikeDataSource,
             rideRepository = rideRepository,
             scope = containerScope,
-            heartRateBpm = heartRateManager.bpm,
+            heartRateBpm = heartRateDataSource.bpm,
             autoPauseEnabled = { autoPauseSettings.enabled.value },
             telemetry = telemetry,
             rideTracker = rideSessionTracker,
@@ -309,9 +307,9 @@ class AppContainer(private val applicationContext: Context) {
     /** Collects `ride_end`'s per-ride props (#85); the mini player marks its button presses on it. */
     val rideTelemetryTracker: RideTelemetryTracker by lazy {
         RideTelemetryTracker(
-            hrConnection = heartRateManager.connectionState,
-            strapWanted = heartRateManager.strapWanted,
-            strapSaved = heartRateManager.strapSaved,
+            hrConnection = heartRateDataSource.connectionState,
+            strapWanted = dirConClient?.wantedState ?: MutableStateFlow(true),
+            strapSaved = MutableStateFlow(false),
             sensorsOffline = sensorsOffline,
             ownMusic = ownMusicSignal,
             scope = containerScope,
@@ -423,33 +421,12 @@ class AppContainer(private val applicationContext: Context) {
         ActiveProfileHolder(applicationContext)
     }
 
-    /** BLE scanning for nearby heart-rate straps (PRD P1-4, T17), used by the pairing screen. */
-    val bleScanner: BleScanner by lazy {
-        AndroidBleScanner(applicationContext)
-    }
-
     /**
-     * Connects to whichever BLE strap is paired for the active profile and exposes a single
-     * live bpm/connection-state pair (PRD P1-4, T17). Constructed eagerly from
-     * [OpenRideApplication.onCreate] (not just whenever a screen happens to reference it first) so it
-     * starts observing the active profile the moment the app launches, same reasoning as
-     * [rideSessionManager]'s screen-on observation.
+     * Live heart rate relayed from Grupetto over the shared local DirCon connection on real
+     * builds, or [NoOpHeartRateDataSource] on mock builds.
      */
-    val heartRateManager: HeartRateManager by lazy {
-        HeartRateManager(
-            activeProfileHolder = activeProfileHolder,
-            profileRepository = profileRepository,
-            connectionFactory = { address -> BleHeartRateDataSource(applicationContext, address) },
-            scope = containerScope,
-            wanted = strapWanted(
-                foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
-                    .map { it.isAtLeast(Lifecycle.State.STARTED) },
-                // Read on first collection, not here: rideSessionManager takes this manager's
-                // bpm, so touching it while building this one loops forever (a crash on launch).
-                rideActive = flow { emitAll(rideSessionManager.keepAwake) },
-            ),
-            fallbackSourceFactory = { DirConHeartRateDataSource(scope = containerScope) },
-        )
+    val heartRateDataSource: HeartRateDataSource by lazy {
+        dirConClient?.heartRate ?: NoOpHeartRateDataSource
     }
 
     /**
@@ -461,7 +438,7 @@ class AppContainer(private val applicationContext: Context) {
         GameBridge(
             bikeDataSource = bikeDataSource,
             sensorsOffline = sensorsOffline,
-            heartRateBpm = heartRateManager.bpm,
+            heartRateBpm = heartRateDataSource.bpm,
             trackerReading = { headTracker.state.value.toTrackerReading() },
             riderMusic = { riderMusic.value },
             musicControl = {

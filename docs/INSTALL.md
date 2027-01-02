@@ -112,48 +112,22 @@ reading depends on. Per OpenPelo's own setup guidance:
   extra conservative about update checks reaching the device at all. Not required — just an
   option if you'd rather not rely solely on in-OS update toggles.
 
-## If the bike's numbers stop after a Peloton update
+## Bike sensors and heart rate (Grupetto + Direct Connect)
 
-In November 2026 Peloton started rolling out an update to the bike's own sensor service
-(`com.onepeloton.affernetservice`, seen as version 3.6.2) that refuses apps other than Peloton's.
-On it, OpenRide 1.4 and older close as soon as they open. OpenRide 1.5 opens normally, and when
-that service refuses it, OpenRide reads cadence, resistance and output from the bike itself.
+OpenRide reads live cadence, resistance, power, speed, and heart rate from
+[Grupetto](https://github.com/doudar/grupetto) over local Direct Connect (DirCon) on
+`127.0.0.1:8081`.
 
-1. Install OpenRide 1.5 or newer from a computer (section 1). An older version that closes on
-   opening can't update itself.
-2. Open OpenRide. On a Bike+, the tablet asks whether OpenRide may use a USB device: that is the
-   bike's own controller, so tap OK. It may ask again after the tablet restarts. The original Bike
-   doesn't ask.
-3. Wait about ten seconds for the green Sensors dot, then pedal. There's nothing to set.
+1. Install and open **Grupetto** on the bike tablet, and confirm live readings appear.
+2. In Grupetto, make sure **Network / Direct Connect (DirCon)** is enabled (it is on by default in
+   current builds).
+3. Pair any Bluetooth heart-rate strap or Apple Watch (via Bike Studio Watch) in **Grupetto**.
+4. Open **OpenRide** and wait a few seconds for the green **Sensors** dot.
 
-To see which service version a bike has:
-`adb shell dumpsys package com.onepeloton.affernetservice | grep versionName`
-
-If the numbers don't show, restart the tablet (hold the power button) and open OpenRide first.
-Only one app at a time can read the bike, so OpenRide lets go of it when you leave the app without
-a ride running, and Peloton's own app can use it again.
-
-This reader is new. It has shown live numbers on an original Bike (`PLTN-RB1VQ`, Android 11) with the
-update itself (3.6.2). That bike showed none at first, and neither did Peloton's own sensor service,
-until the tablet was restarted. On a Bike+ it lost readings while Grupetto was also reading the
-bike, so OpenRide now shares Grupetto's or AfferFree's connection when one of them is running. A
-tester has since ridden a Bike+ with 1.6 both ways, with Grupetto and with neither app, and the numbers
-stayed steady. It only reads: OpenRide has no way to move the Bike+
-resistance motor. It is based on [AfferFree](https://github.com/doudar/AfferFree), an independent
-open-source app that does the same job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
-
-On a regular Bike, if the board stops answering while you have a ride open in Peloton's own app, OpenRide uses
-that ride's numbers instead, so both keep working. This part hasn't been tried on a bike yet.
-
-**Regular Bike with the newer tablet** (`g700`, Android 13): OpenRide uses the numbers Peloton's own
-workout service publishes. We don't have that tablet, so please
-[tell us](https://github.com/digitalducktape/openride/issues) how it goes. If the numbers don't show,
-start a ride in Peloton's own app, then go back to OpenRide. If that doesn't help, install Grupetto
-0.0.84 or newer, then install OpenRide again over itself.
-
-**If you add AfferFree or Grupetto after OpenRide**, install OpenRide again over itself (don't
-uninstall it). Android only lets OpenRide share the sensors with an app that was there when
-OpenRide was installed. OpenRide shows a notice if it runs into this.
+If OpenRide shows a warning banner, tap **Open Grupetto** on the banner (or in **Settings →
+Sensors & heart rate**) to check the bike sensor connection or Direct Connect toggle. Because
+OpenRide connects over local TCP rather than Android Binder permissions, Grupetto and OpenRide can
+be installed or updated in either order.
 
 ## 4. In-app settings shortcuts
 
