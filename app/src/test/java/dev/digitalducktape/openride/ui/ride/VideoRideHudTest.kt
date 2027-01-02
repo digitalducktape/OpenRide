@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -254,7 +256,7 @@ class VideoRideHudTest {
         }
 
         compose.onNodeWithText("80").assertIsDisplayed()
-        compose.onNodeWithText("HR · BPM").assertDoesNotExist()
+        compose.onNodeWithText("HR").assertDoesNotExist()
     }
 
     @Test
@@ -542,17 +544,19 @@ class VideoRideHudTest {
         state = heartRateRide(138, maxHr = null)
         compose.waitForIdle()
         compose.onNodeWithText("HR · Z3").assertDoesNotExist()
-        compose.onNodeWithText("HR").assertIsDisplayed()
+        // Both the HR dock cell header and the effort graph header now show "HR".
+        compose.onAllNodesWithText("HR").assertCountEquals(2)
+        compose.onNodeWithContentDescription("Effort graph showing Heart Rate, tap to switch metric").assertIsDisplayed()
     }
 
     @Test
-    fun `RideMetricsDock keeps cadence, output and resistance together, with the graph after them`() {
+    fun `RideMetricsDock centers cadence, output and resistance with graph left and HR right`() {
         compose.setContent { OpenRideTheme { RideMetricsDock(uiState = heartRateRide(138, maxHr = 185)) } }
 
         fun left(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.left
         val graph = compose.onNodeWithContentDescription("Effort graph showing Output, tap to switch metric")
             .fetchSemanticsNode().boundsInRoot.left
-        val shown = listOf(left("CADENCE · RPM"), left("OUTPUT · WATTS"), left("RESISTANCE · %"), graph, left("HR · BPM"), left("SPEED"))
+        val shown = listOf(left("SPEED"), graph, left("CADENCE · RPM"), left("OUTPUT · WATTS"), left("RESISTANCE · %"), left("HR"), left("TOTAL"))
         assertEquals(shown.sorted(), shown)
     }
 
@@ -615,12 +619,22 @@ class VideoRideHudTest {
         compose.onNodeWithText("RESISTANCE").assertIsDisplayed()
 
         // Tap HR cell -> switches directly to Heart Rate.
-        compose.onNodeWithText("HR · BPM").performClick()
-        compose.onNodeWithText("HR").assertIsDisplayed()
+        compose.onNodeWithText("HR").performClick()
+        compose.onNodeWithContentDescription("Effort graph showing Heart Rate, tap to switch metric").assertIsDisplayed()
         compose.onNodeWithText("MAX 149").assertIsDisplayed()
 
         // Tap graph again -> wraps back to Output.
         compose.onNodeWithContentDescription("Effort graph showing Heart Rate, tap to switch metric").performClick()
         compose.onNodeWithText("OUTPUT · Z5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `VideoHudLabels percentOfFtp caps at 999 and calories matches KCAL_PER_KJ`() {
+        assertNull(VideoHudLabels.percentOfFtp(200, null))
+        assertNull(VideoHudLabels.percentOfFtp(200, 0))
+        assertEquals(100, VideoHudLabels.percentOfFtp(200, 200))
+        assertEquals(999, VideoHudLabels.percentOfFtp(5000, 200))
+        assertEquals(0, VideoHudLabels.percentOfFtp(-50, 200))
+        assertEquals(96, VideoHudLabels.calories(100.0))
     }
 }

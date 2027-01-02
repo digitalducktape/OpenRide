@@ -143,9 +143,7 @@ internal fun FtpTestScoredStage(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 64.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(OrSpacing.xs),
     ) {
@@ -203,22 +201,24 @@ internal fun FtpTestScoredStage(
                 horizontalArrangement = Arrangement.spacedBy(OrSpacing.xl),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = FtpTestHudLabels.targetStatusLine(live.scoredAvgWatts, live.targetWatts),
-                    style = OrType.Body,
-                    color = OrColors.OnBackground.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = FtpTestHudLabels.projectedFtpLine(live),
-                    style = OrType.Body,
-                    color = if (live.projectedFtpWatts != null) OrColors.OnBackground.copy(alpha = 0.85f) else OrColors.OnSurfaceMuted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = FtpTestHudLabels.targetStatusLine(live.scoredAvgWatts, live.targetWatts),
+                        style = OrType.Body,
+                        color = OrColors.OnBackground.copy(alpha = 0.85f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = FtpTestHudLabels.projectedFtpLine(live),
+                        style = OrType.Body,
+                        color = if (live.projectedFtpWatts != null) OrColors.OnBackground.copy(alpha = 0.85f) else OrColors.OnSurfaceMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

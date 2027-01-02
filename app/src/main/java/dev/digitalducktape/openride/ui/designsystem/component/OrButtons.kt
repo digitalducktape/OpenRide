@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.ui.designsystem.ComponentPreview
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrIcons
@@ -89,6 +90,8 @@ fun OrSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = OrSpacing.lg),
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -99,10 +102,10 @@ fun OrSecondaryButton(
             contentColor = OrColors.OnBackground,
             disabledContentColor = OrColors.OnSurfaceMuted,
         ),
-        contentPadding = PaddingValues(horizontal = OrSpacing.lg),
+        contentPadding = contentPadding,
         modifier = modifier.heightIn(min = OrSize.Button),
     ) {
-        ButtonContent(text, icon, OrType.Button, OrSize.IconInline)
+        ButtonContent(text, icon, OrType.Button, OrSize.IconInline, trailingIcon = trailingIcon)
     }
 }
 
@@ -132,12 +135,25 @@ fun OrDangerButton(
 }
 
 @Composable
-private fun ButtonContent(text: String, icon: ImageVector?, style: TextStyle, iconSize: Dp) {
+private fun ButtonContent(
+    text: String,
+    icon: ImageVector?,
+    style: TextStyle,
+    iconSize: Dp,
+    trailingIcon: ImageVector? = null,
+) {
     if (icon != null) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
-        OrLabel(text, style = style, modifier = Modifier.padding(start = OrSpacing.sm))
-    } else {
-        OrLabel(text, style = style)
+    }
+    val textModifier = when {
+        icon != null && trailingIcon != null -> Modifier.padding(horizontal = OrSpacing.xs + 2.dp)
+        icon != null -> Modifier.padding(start = OrSpacing.xs + 2.dp)
+        trailingIcon != null -> Modifier.padding(end = OrSpacing.xs + 2.dp)
+        else -> Modifier
+    }
+    OrLabel(text, style = style, modifier = textModifier)
+    if (trailingIcon != null) {
+        Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(iconSize))
     }
 }
 

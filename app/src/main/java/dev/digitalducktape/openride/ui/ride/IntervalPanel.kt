@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +62,7 @@ import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
 import dev.digitalducktape.openride.ui.designsystem.OrHeartRateZoneColors
+import dev.digitalducktape.openride.ui.designsystem.OrIcons
 import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
@@ -278,6 +282,9 @@ internal fun RecordingIndicator(
 
 private val EffortCuePillShape = RoundedCornerShape(16.dp)
 
+/** Final-seconds window where the countdown accents in the segment's color as a transition warning. */
+internal const val TIMER_ACCENT_WINDOW_SEC = 5
+
 /**
  * Prominent centered effort target pill rendered above Cadence / Output / Resistance for all
  * non-scored guided segments (Intervals + FTP warm-up/openers/settle/cooldown) so the rider's
@@ -361,8 +368,13 @@ internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue, countdownS
     val workout = uiState.guidedWorkout ?: return
     val totalLeftSec = (workout.totalSec - uiState.intervalPositionSec).coerceAtLeast(0)
     val ftpStatus = IntervalLabels.ftpHeaderStatus(uiState)
+    val timerColor = if (cue.remainingSec in 1..TIMER_ACCENT_WINDOW_SEC) {
+        intervalColor(cue.segment.kind)
+    } else {
+        OrColors.OnBackground
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-        Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricPrimary, color = intervalColor(cue.segment.kind), maxLines = 1)
+        Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricPrimary, color = timerColor, maxLines = 1)
         Column {
             Text(IntervalLabels.name(cue.segment, workout), style = OrType.ScreenTitle, color = OrColors.OnBackground, maxLines = 1)
             Text(
@@ -389,23 +401,55 @@ internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue, countdownS
 }
 
 /**
- * Steps through the workout's parts, beside the countdown it changes and well away from End. The labels say
- * "interval" because a plain Back and Skip read as the music's (bike test, 2026-12-29).
+ * Steps through the workout's parts from the right pocket of the zone-box row (right above the
+ * interval blocks, well away from End and across the screen from music). An `INTERVAL` eyebrow
+ * labels the pair while directional chevrons (`‹` / `›`, or a finish flag on the final FTP
+ * cooldown step) keep them visually distinct from music transport (`▶|`).
  */
 @Composable
 internal fun IntervalSkipButtons(
     onSkip: (forward: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    backLabel: String = "Previous interval",
+    backLabel: String = "Prev",
+    backDescription: String = "Previous interval",
     backEnabled: Boolean = true,
     showNext: Boolean = true,
-    nextLabel: String = "Next interval",
+    nextLabel: String = "Next",
+    nextDescription: String = "Next interval",
     nextEnabled: Boolean = true,
+    isFinishAction: Boolean = false,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-        OrSecondaryButton(backLabel, enabled = backEnabled, onClick = { onSkip(false) })
-        if (showNext) {
-            OrSecondaryButton(nextLabel, enabled = nextEnabled, onClick = { onSkip(true) })
+    val padding = PaddingValues(horizontal = 12.dp)
+    val buttonWidth = 140.dp
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        OrEyebrow("Interval")
+        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+            OrSecondaryButton(
+                text = backLabel,
+                icon = OrIcons.ChevronLeft,
+                enabled = backEnabled,
+                contentPadding = padding,
+                modifier = Modifier
+                    .width(buttonWidth)
+                    .semantics { contentDescription = backDescription },
+                onClick = { onSkip(false) },
+            )
+            if (showNext) {
+                OrSecondaryButton(
+                    text = nextLabel,
+                    trailingIcon = if (isFinishAction) OrIcons.Flag else OrIcons.Chevron,
+                    enabled = nextEnabled,
+                    contentPadding = padding,
+                    modifier = Modifier
+                        .width(buttonWidth)
+                        .semantics { contentDescription = nextDescription },
+                    onClick = { onSkip(true) },
+                )
+            }
         }
     }
 }

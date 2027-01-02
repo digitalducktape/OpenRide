@@ -149,8 +149,8 @@ class VideoRideHudSnapshots {
                 liveHr.copy(
                     elapsedSec = 5_025,
                     goal = RideGoal.Duration(5_400),
-                    metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1234, speedMph = 31.2),
-                    aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 612, maxPower = 1388, avgResistance = 88, outputKj = 3075.3),
+                    metrics = BikeMetrics(cadenceRpm = 118, resistancePercent = 100, powerWatts = 1999, speedMph = 31.2),
+                    aggregates = LiveAggregates(avgCadence = 101, maxCadence = 131, avgPower = 999, maxPower = 1999, avgResistance = 88, maxResistance = 100, outputKj = 3075.3),
                     distanceMiles = 41.07,
                     heartRateBpm = 184,
                     recentSamples = sampleIntervalWave(extreme = true),

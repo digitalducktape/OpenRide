@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -187,6 +189,7 @@ fun EffortGraphDockCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     heartRateZone: HeartRateZone? = null,
+    showZoneInHeader: Boolean = true,
 ) {
     val riderAccent = OrColors.Accent
     val values = remember(samples, metric) { samples.mapNotNull { metric.extract(it) } }
@@ -201,8 +204,8 @@ fun EffortGraphDockCell(
     )
     val headerText = EffortGraphMath.headerLabel(
         metric = metric,
-        currentZone = if (usePowerZones) currentZone else null,
-        heartRateZone = hrZone,
+        currentZone = if (usePowerZones && showZoneInHeader) currentZone else null,
+        heartRateZone = if (showZoneInHeader) hrZone else null,
     )
     val peakText = remember(values) { EffortGraphMath.peakLabel(values) }
     val labelMuted = OrColors.OnSurfaceMuted
@@ -218,7 +221,7 @@ fun EffortGraphDockCell(
 
     Column(
         modifier = modifier
-            .height(96.dp)
+            .height(DockHeight)
             .dockCellDivider(showRightDivider)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
@@ -229,15 +232,16 @@ fun EffortGraphDockCell(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = headerText,
-                style = GraphHeaderStyle,
+                style = GraphHeaderStyle.copy(letterSpacing = 0.5.sp),
                 color = activeColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
                 text = peakText,
@@ -280,7 +284,7 @@ fun EffortGraphDockCell(
                 values.isNotEmpty() -> values.average().toFloat()
                 else -> null
             }
-            if (refValue != null) {
+            val ftpRefY = if (refValue != null) {
                 val refY = yFor(refValue)
                 drawLine(
                     color = if (ftpValue != null) coreDotColor.copy(alpha = 0.30f) else labelMuted.copy(alpha = 0.22f),
@@ -289,18 +293,33 @@ fun EffortGraphDockCell(
                     strokeWidth = 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
                 )
-                if (ftpValue != null) {
-                    ftpLabelPaint.color = coreDotColor.copy(alpha = 0.50f).toArgb()
-                    ftpLabelPaint.textSize = 14.sp.toPx()
-                    val textY = (refY - 2.dp.toPx()).coerceAtLeast(ftpLabelPaint.textSize)
-                    drawContext.canvas.nativeCanvas.drawText("FTP", 2.dp.toPx(), textY, ftpLabelPaint)
-                }
+                if (ftpValue != null) refY else null
+            } else {
+                null
             }
 
             if (smooth.size < 2) {
                 if (smooth.size == 1) {
                     val y = yFor(smooth[0])
                     drawCircle(color = activeColor, radius = 3.dp.toPx(), center = Offset(2.dp.toPx(), y))
+                }
+                if (ftpRefY != null) {
+                    ftpLabelPaint.color = coreDotColor.copy(alpha = 0.65f).toArgb()
+                    ftpLabelPaint.textSize = 12.sp.toPx()
+                    val fm = ftpLabelPaint.fontMetrics
+                    val textW = ftpLabelPaint.measureText("FTP")
+                    val textH = fm.descent - fm.ascent
+                    val padX = 3.dp.toPx()
+                    val padY = 1.dp.toPx()
+                    val pillH = textH + padY * 2f
+                    val pillTop = (ftpRefY - pillH - 2.dp.toPx()).coerceIn(0f, (h - pillH).coerceAtLeast(0f))
+                    drawRoundRect(
+                        color = OrColors.Surface.copy(alpha = 0.85f),
+                        topLeft = Offset(1.dp.toPx(), pillTop),
+                        size = Size(textW + padX * 2f, pillH),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                    )
+                    drawContext.canvas.nativeCanvas.drawText("FTP", 1.dp.toPx() + padX, pillTop + padY - fm.ascent, ftpLabelPaint)
                 }
                 return@Canvas
             }
@@ -385,6 +404,26 @@ fun EffortGraphDockCell(
             val lastOffset = Offset(xFor(smooth.lastIndex), yFor(smooth.last()))
             drawCircle(color = activeColor, radius = 3.dp.toPx(), center = lastOffset)
             drawCircle(color = coreDotColor, radius = 1.3.dp.toPx(), center = lastOffset)
+
+            // Draw the FTP tag AFTER the curve with a subtle backing pill so early watts never cut through it.
+            if (ftpRefY != null) {
+                ftpLabelPaint.color = coreDotColor.copy(alpha = 0.65f).toArgb()
+                ftpLabelPaint.textSize = 12.sp.toPx()
+                val fm = ftpLabelPaint.fontMetrics
+                val textW = ftpLabelPaint.measureText("FTP")
+                val textH = fm.descent - fm.ascent
+                val padX = 3.dp.toPx()
+                val padY = 1.dp.toPx()
+                val pillH = textH + padY * 2f
+                val pillTop = (ftpRefY - pillH - 2.dp.toPx()).coerceIn(0f, (h - pillH).coerceAtLeast(0f))
+                drawRoundRect(
+                    color = OrColors.Surface.copy(alpha = 0.85f),
+                    topLeft = Offset(1.dp.toPx(), pillTop),
+                    size = Size(textW + padX * 2f, pillH),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+                drawContext.canvas.nativeCanvas.drawText("FTP", 1.dp.toPx() + padX, pillTop + padY - fm.ascent, ftpLabelPaint)
+            }
         }
     }
 }

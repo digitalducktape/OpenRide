@@ -15,8 +15,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.ride.FtpTestLiveState
@@ -82,24 +85,35 @@ class FtpFinishScreenTest {
             OpenRideTheme {
                 InRideContent(
                     state, onPauseResume = {}, onEndRide = {}, onStayPaused = {},
-                    musicPanel = { Box(Modifier.size(392.dp, 160.dp).testTag("music")) },
+                    dockedMusicPanel = { Box(Modifier.size(296.dp, 56.dp).testTag("music")) },
                     ftpFinishModel = model, forcedFtpFinishStage = FtpFinishStage.Card, forcedFtpCardClockSec = 2.6f,
                 )
             }
         }
+        val rootCenter = compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x
         val blocks = compose.onNode(hasContentDescription("Now Cooldown 1 of 4", substring = true)).fetchSemanticsNode().boundsInRoot
-        for (label in listOf("✓ 85–95", "max 25%", "Zone 1 · Active Recovery")) {
+        val music = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("✓ 85–95", "max 25%", "Active Recovery")) {
             assertTrue("$label is above the workout", bounds(label).bottom <= blocks.top)
         }
         assertTrue("the result is above the numbers", bounds("Cooldown · easy spin").bottom <= bounds("OUTPUT (W)").top)
+        assertTrue("music is below cadence target", music.top >= bounds("✓ 85–95").bottom)
+        assertTrue("music is above the workout", music.bottom <= blocks.top)
+        assertTrue("Output stays centered", abs(bounds("OUTPUT (W)").center.x - rootCenter) <= 2f)
 
         after(500L) { model = null }
         val route = bounds("+3.5% grade  •  2.00 mi to go")
-        for (label in listOf("✓ 85–95", "max 25%", "Zone 1 · Active Recovery", "OUTPUT (W)")) {
+        val musicAfter = compose.onNodeWithTag("music").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val nextBtn = compose.onNode(hasContentDescription("Next interval")).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("✓ 85–95", "max 25%", "Active Recovery", "OUTPUT (W)")) {
             assertTrue("$label ${bounds(label)} is above the route $route", bounds(label).bottom <= route.top)
         }
         assertTrue("the effort is above the numbers", bounds("Spin it out").bottom <= bounds("OUTPUT (W)").top)
-        assertTrue("the effort is below the buttons", bounds("Spin it out").top >= bounds("Next interval").bottom)
+        assertTrue("next interval sits below max resistance", nextBtn.top >= bounds("max 25%").bottom)
+        assertTrue("next interval sits below effort pill", nextBtn.top >= bounds("Spin it out").bottom)
+        assertTrue("next interval stays above route", nextBtn.bottom <= route.top)
+        assertTrue("music sits below cadence target", musicAfter.top >= bounds("✓ 85–95").bottom)
+        assertTrue("music stays above route", musicAfter.bottom <= route.top)
     }
 
     @Test
@@ -110,7 +124,7 @@ class FtpFinishScreenTest {
         compose.setContent {
             OpenRideTheme {
                 InRideContent(
-                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, musicPanel = {},
+                    state, onPauseResume = {}, onEndRide = {}, onStayPaused = {},
                     ftpFinishModel = model, onDismissFtpFinish = { model = null },
                 )
             }
@@ -139,7 +153,7 @@ class FtpFinishScreenTest {
         var flash by mutableStateOf<GuidedFlashEvent?>(null)
         compose.setContent {
             OpenRideTheme {
-                InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, musicPanel = {}, flashEvent = flash)
+                InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, flashEvent = flash)
             }
         }
         compose.mainClock.advanceTimeBy(500L)
@@ -161,7 +175,7 @@ class FtpFinishScreenTest {
         fun shown(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
         var state by mutableStateOf(cooldown.copy(elapsedSec = test.totalSec - 20))
         compose.setContent {
-            OpenRideTheme { InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}, musicPanel = {}) }
+            OpenRideTheme { InRideContent(state, onPauseResume = {}, onEndRide = {}, onStayPaused = {}) }
         }
         assertEquals(1, shown("TEST DONE"))
         after(100L) { state = state.copy(elapsedSec = test.totalSec - 2) }

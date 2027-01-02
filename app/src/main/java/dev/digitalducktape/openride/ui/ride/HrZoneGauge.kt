@@ -1,5 +1,7 @@
 package dev.digitalducktape.openride.ui.ride
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,11 +26,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -143,7 +148,10 @@ fun HrZoneGauge(
     animate: Boolean = true,
     headroom: Dp = 0.dp,
     trackBackground: Color = Color.Transparent,
-    inactiveSegmentAlpha: Float = 0.32f,
+    inactiveSegmentAlpha: Float = 0.35f,
+    cumulativeFill: Boolean = true,
+    showBoundaryBpm: Boolean = false,
+    showThermometer: Boolean = true,
 ) {
     val activeIndex = zone?.let { it.number - 1 }
     val rawPos = HeartRateZone.positionInGauge(bpm, maxHeartRateBpm)
@@ -153,11 +161,13 @@ fun HrZoneGauge(
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "hrZoneGaugePos",
     )
+    val boundaryMaxHr = maxHeartRateBpm?.takeIf { showBoundaryBpm && it > 0 }
+    val hasBoundaryLabels = boundaryMaxHr != null
 
     val effectiveStage = rememberHrThermometerStage(bpm = bpm, maxHeartRateBpm = maxHeartRateBpm)
 
-    val showThermometer = segmentHeight >= 6.dp && effectiveStage != HrThermometerStage.Normal
-    val shouldShimmer = animate && showThermometer && effectiveStage == HrThermometerStage.Redline
+    val thermometerActive = showThermometer && segmentHeight >= 6.dp && effectiveStage != HrThermometerStage.Normal
+    val shouldShimmer = animate && thermometerActive && effectiveStage == HrThermometerStage.Redline
     val shimmerPhaseState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(shouldShimmer) {
         if (!shouldShimmer) {
@@ -173,17 +183,26 @@ fun HrZoneGauge(
     }
 
     val shimmerPath = remember { Path() }
+    val tickPaint = remember {
+        Paint().apply {
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
     val description = when {
-        effectiveStage == HrThermometerStage.Redline -> "Heart rate at redline, zone 5 peak"
+        thermometerActive && effectiveStage == HrThermometerStage.Redline -> "Heart rate at redline, zone 5 peak"
         zone != null -> "Heart rate zone ${zone.number}, ${zone.label}"
         else -> "No heart rate reading"
     }
-    val canvasHeight = segmentHeight + 8.dp + headroom
+    val labelSpace = if (hasBoundaryLabels) 15.dp else 0.dp
+    val topMargin = if (hasBoundaryLabels) 4.dp else 8.dp
+    val canvasHeight = segmentHeight + topMargin + headroom + labelSpace
 
     Canvas(
         modifier = modifier
             .height(canvasHeight)
-            .zIndex(if (showThermometer) 1f else 0f)
+            .zIndex(if (thermometerActive) 1f else 0f)
             .semantics { contentDescription = description },
     ) {
         val count = HeartRateZone.entries.size
@@ -194,15 +213,20 @@ fun HrZoneGauge(
         val totalGap = gapPx * (count - 1)
         val segWidth = ((trackWidth - 2 * trackInset - totalGap) / count).coerceAtLeast(1f)
         val baseBarHeight = segmentHeight.toPx()
-        val baselineY = size.height - if (backed) trackInset else 2.dp.toPx()
+        val bottomLabelPx = labelSpace.toPx()
+        val baselineY = size.height - bottomLabelPx - if (backed) trackInset else 2.dp.toPx()
         val cornerPx = 2.dp.toPx()
         val z5Ramp = if (hasLiveSignal) ((animatedPos - 0.8f) / 0.2f).coerceIn(0f, 1f) else 0f
 
-        val z5Height = when (effectiveStage) {
-            HrThermometerStage.Normal -> if (z5Ramp > 0f) baseBarHeight + 1.5.dp.toPx() * z5Ramp else baseBarHeight
-            HrThermometerStage.Warm -> baseBarHeight + (1.5.dp + 1.0.dp * z5Ramp).toPx()
-            HrThermometerStage.Hot -> baseBarHeight + 3.0.dp.toPx()
-            HrThermometerStage.Redline -> baseBarHeight + 4.5.dp.toPx()
+        val z5Height = if (!showThermometer) {
+            baseBarHeight
+        } else {
+            when (effectiveStage) {
+                HrThermometerStage.Normal -> if (z5Ramp > 0f) baseBarHeight + 1.5.dp.toPx() * z5Ramp else baseBarHeight
+                HrThermometerStage.Warm -> baseBarHeight + (1.5.dp + 1.0.dp * z5Ramp).toPx()
+                HrThermometerStage.Hot -> baseBarHeight + 3.0.dp.toPx()
+                HrThermometerStage.Redline -> baseBarHeight + 4.5.dp.toPx()
+            }
         }
 
         if (backed) {
@@ -216,9 +240,24 @@ fun HrZoneGauge(
             )
         }
 
+        val scaled = if (hasLiveSignal) (animatedPos * count).coerceIn(0f, count.toFloat()) else -1f
+        val liveSegIdx = if (hasLiveSignal) {
+            if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
+        } else {
+            activeIndex ?: -1
+        }
+        val liveLocalFrac = if (hasLiveSignal) {
+            if (scaled >= count.toFloat()) 1f else (scaled - liveSegIdx).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+
+        val litUpTo = if (hasLiveSignal) liveSegIdx else (activeIndex ?: -1)
+
         for (i in 0 until count) {
             val left = trackInset + i * (segWidth + gapPx)
-            val isActiveSeg = i == activeIndex
+            val isActiveSeg = if (hasLiveSignal && cumulativeFill) i == liveSegIdx else i == activeIndex
+            val isPassedSeg = cumulativeFill && litUpTo >= 0 && i < litUpTo
             val isZ5Seg = i == count - 1
             val segHeight = if (isZ5Seg && (effectiveStage != HrThermometerStage.Normal || z5Ramp > 0f)) {
                 z5Height
@@ -227,31 +266,80 @@ fun HrZoneGauge(
             }
             val segTop = baselineY - segHeight
             val baseColor = OrHeartRateZoneColors[i]
-            val segColor = when {
+            val litColor = when {
                 isZ5Seg && effectiveStage == HrThermometerStage.Redline -> ThermoRedlineBody
                 isZ5Seg && effectiveStage == HrThermometerStage.Hot -> ThermoHotBody
-                !hasLiveSignal && activeIndex == null -> inactiveColor
-                isActiveSeg || (isZ5Seg && effectiveStage != HrThermometerStage.Normal) -> baseColor
-                else -> baseColor.copy(alpha = inactiveSegmentAlpha)
+                else -> baseColor
             }
-            drawRoundRect(
-                color = segColor,
-                topLeft = Offset(left, segTop),
-                size = Size(segWidth, segHeight),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-            )
+            val dimColor = if (!hasLiveSignal && activeIndex == null) {
+                inactiveColor
+            } else {
+                baseColor.copy(alpha = inactiveSegmentAlpha)
+            }
+
+            if (cumulativeFill && hasLiveSignal && i == liveSegIdx && liveLocalFrac < 0.99f) {
+                drawRoundRect(
+                    color = dimColor,
+                    topLeft = Offset(left, segTop),
+                    size = Size(segWidth, segHeight),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                )
+                val fillW = (segWidth * liveLocalFrac).coerceAtLeast(cornerPx)
+                drawRoundRect(
+                    color = litColor,
+                    topLeft = Offset(left, segTop),
+                    size = Size(fillW, segHeight),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                )
+            } else {
+                val segColor = when {
+                    !hasLiveSignal && activeIndex == null -> inactiveColor
+                    isActiveSeg || isPassedSeg || (isZ5Seg && effectiveStage != HrThermometerStage.Normal) -> litColor
+                    else -> dimColor
+                }
+                drawRoundRect(
+                    color = segColor,
+                    topLeft = Offset(left, segTop),
+                    size = Size(segWidth, segHeight),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                )
+            }
+        }
+
+        // Exact whole-BPM thresholds centered directly on the 4 boundary lines (Z1|Z2 .. Z4|Z5).
+        if (boundaryMaxHr != null) {
+            tickPaint.textSize = 12.sp.toPx()
+            tickPaint.color = Color.White.copy(alpha = 0.75f).toArgb()
+            val fm = tickPaint.fontMetrics
+            val textBaseline = baselineY + 3.dp.toPx() - fm.ascent
+            val tickTop = baselineY - baseBarHeight - 1.dp.toPx()
+            val tickBottom = baselineY + 2.dp.toPx()
+            for (boundary in 1 until count) {
+                val boundaryX = trackInset + boundary * segWidth + (boundary - 0.5f) * gapPx
+                drawLine(
+                    color = Color.White.copy(alpha = 0.28f),
+                    start = Offset(boundaryX, tickTop),
+                    end = Offset(boundaryX, tickBottom),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                drawContext.canvas.nativeCanvas.drawText(
+                    HeartRateZone.entries[boundary].minBpm(boundaryMaxHr).toString(),
+                    boundaryX,
+                    textBaseline,
+                    tickPaint,
+                )
+            }
         }
 
         if (hasLiveSignal) {
-            val scaled = (animatedPos * count).coerceIn(0f, count.toFloat())
-            val segIdx = if (scaled >= count.toFloat()) count - 1 else scaled.toInt().coerceIn(0, count - 1)
-            val localFrac = if (scaled >= count.toFloat()) 1f else (scaled - segIdx).coerceIn(0f, 1f)
+            val segIdx = liveSegIdx
+            val localFrac = liveLocalFrac
             val outlinePx = 1.dp.toPx()
             val markerW = 3.dp.toPx()
             val rawX = trackInset + segIdx * (segWidth + gapPx) + localFrac * segWidth
             val peakInset = minOf(4.dp.toPx(), segWidth / 2f)
-            val rightInset = if (showThermometer) peakInset else markerW / 2f + outlinePx
-            val minX = trackInset + if (showThermometer) {
+            val rightInset = if (thermometerActive) peakInset else markerW / 2f + outlinePx
+            val minX = trackInset + if (thermometerActive) {
                 (count - 1) * (segWidth + gapPx) + peakInset
             } else {
                 rightInset
@@ -259,7 +347,7 @@ fun HrZoneGauge(
             val maxX = (trackWidth - trackInset - rightInset).coerceAtLeast(minX)
             val centerX = rawX.coerceIn(minX, maxX)
 
-            if (showThermometer) {
+            if (thermometerActive) {
                 drawRisingThermometer(
                     cx = centerX,
                     baselineY = baselineY,

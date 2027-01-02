@@ -5,27 +5,32 @@ import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.PowerZone
 
 /**
- * The power-zone ramp, cool to hot, one colour per [PowerZone] (zones 1 to 7). A standard
- * training-zone colour language (recovery grey-blue through threshold red), not any vendor's
- * palette, and kept as it was when the rest of the app moved to "Night Road".
- *
- * Zone colours are only drawn as large numerals (the output reading) or as a small swatch beside
- * text, never as body text: zones 1, 2 and 7 sit under 4.5 : 1 on the dark ground. The large-text
- * pairs are in [OrColorPairs].
+ * Deeper, richer 7-zone power ramp (zones 1 to 7: violet -> azure -> emerald -> yellow ->
+ * amber-gold -> fiery orange -> crimson). Every colour meets >= 3.0 : 1 WCAG large-text contrast
+ * against [OrColors.Background] and [OrColors.Surface] (verified in [OrColorPairs]), and Z4 sits
+ * distinctly warmer than OpenRide's lime accent.
  */
 val OrZoneColors: List<Color> = listOf(
-    Color(0xFF6E7B8B),
-    Color(0xFF3D7BD9),
-    Color(0xFF2FA8A0),
-    Color(0xFF35C46A),
-    Color(0xFFF2B22B),
-    Color(0xFFEF7D2E),
-    Color(0xFFE8442D),
+    Color(0xFFA050F0), // Z1 Active Recovery — rich violet-purple
+    Color(0xFF2DA4F0), // Z2 Endurance — rich azure blue
+    Color(0xFF1EC95B), // Z3 Tempo — vibrant emerald green
+    Color(0xFFE0D31A), // Z4 Threshold — rich true yellow
+    Color(0xFFF5A014), // Z5 VO2 Max — deep warm amber-gold
+    Color(0xFFEF601A), // Z6 Anaerobic — deep fiery orange
+    Color(0xFFEA2E4D), // Z7 Neuromuscular — deep crimson-pink
 )
 
 /** [zone]'s colour, or muted text when there is no zone (no FTP set). */
 fun zoneColor(zone: PowerZone?): Color =
     zone?.number?.let { OrZoneColors.getOrNull(it - 1) } ?: OrColors.OnSurfaceMuted
+
+/**
+ * Large Output numeral colour: crisp white when FTP is unset; rich zone colour for Z1–Z7.
+ */
+fun zoneNumeralColor(zone: PowerZone?): Color = when (zone) {
+    null -> OrColors.OnBackground
+    else -> zoneColor(zone)
+}
 
 /**
  * Five-zone heart-rate ramp (zones 1 to 5), reusing Night Road's zone tokens without coupling
