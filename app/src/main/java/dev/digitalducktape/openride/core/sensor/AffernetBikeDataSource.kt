@@ -77,9 +77,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * was restarted. While our binding keeps the one service alive it doesn't probe again, and an
  * Affernet with no callback registered leaves the port alone, so the reader works next to it.
  * Only if the reader gets nothing that way within [READER_TRIAL_MS] is the binding closed and
- * Affernet asked to stop, in case that firmware does hold the port. Never on a regular Bike with
- * the newer tablet: Peloton's workout service gets its numbers from Affernet, and they may be the
- * only ones there are ([WorkoutMetricsLink]).
+ * Affernet asked to stop, in case that firmware does hold the port. By then the reader has also
+ * tried Peloton's workout service ([WorkoutMetricsLink]), which gets its numbers from Affernet:
+ * stopping Affernet freezes them, in Peloton's own ride too (https://github.com/doudar/grupetto/issues/164).
+ * Never on a regular Bike with the newer tablet, where they may be the only numbers there are.
  *
  * ## Both answering
  *
@@ -545,8 +546,12 @@ class AffernetBikeDataSource(
         /** How long Affernet is left to probe the board after a bind, before the reader starts. */
         const val AFFERNET_PROBE_MS = 2_000L
 
-        /** How long the reader tries next to a bound Affernet before that is closed and stopped. */
-        const val READER_TRIAL_MS = 15_000L
+        /**
+         * How long the reader tries next to a bound Affernet before that is closed and stopped. Long
+         * enough for a silent board and then the workout service, with every step at its time limit
+         * (15.5 s).
+         */
+        const val READER_TRIAL_MS = 16_000L
 
         /** How long to wait for a pushed frame before polling instead. */
         const val PUSH_GRACE_MS = 5_000L

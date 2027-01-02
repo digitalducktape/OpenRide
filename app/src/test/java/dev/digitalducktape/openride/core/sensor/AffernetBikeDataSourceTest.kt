@@ -614,6 +614,26 @@ class AffernetBikeDataSourceTest {
     }
 
     @Test
+    fun `affernet keeps running when the workout service answers at the last moment`() = runTest {
+        val v1 = FakeSource()
+        val bike = FakeSource()
+        val direct = FakeSource()
+        var stops = 0
+        val source = AffernetBikeDataSource(backgroundScope, v1, bike, direct = direct) { stops++ }
+        source.start()
+        v1.turnAway()
+        bike.turnAway()
+        while (!direct.started) advanceTimeBy(100)
+
+        // A silent board and a slow workout service: every step of both takes as long as it may.
+        advanceTimeBy(15_500)
+        direct.push(gen2Frame)
+        advanceTimeBy(30_000)
+        assertEquals(0, stops)
+        assertEquals("the refused binding must stay open", 0, v1.stopCount)
+    }
+
+    @Test
     fun `where affernet feeds the reader's fallback it is never closed or stopped (g700)`() = runTest {
         val v1 = FakeSource()
         val bike = FakeSource()

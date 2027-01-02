@@ -39,6 +39,7 @@ Most of this release was built by [jimbasilio](https://github.com/jimbasilio), w
 - Opening Games over a paused ride asks what to do with that ride first. Before, nothing you played was recorded. ([#142](https://github.com/digitalducktape/openride/pull/142))
 - The 30 min filter finds classes that run a little over 30 minutes. ([#134](https://github.com/digitalducktape/openride/pull/134))
 - **Restore from file** no longer closes the app on a tablet with no file browser. ([#133](https://github.com/digitalducktape/openride/pull/133))
+- On a regular Bike with Peloton's November 2026 update, OpenRide could freeze the numbers in Peloton's own ride when it read the bike at the same time. It now tries that ride's numbers first. The idea is from [AfferFree](https://github.com/doudar/AfferFree) 0.3.7. It hasn't been tried on a bike yet.
 - OpenRide recognizes a Bike+ with Peloton's newer sensor board when it reads through AfferFree. Nobody on the team has one to try.
 
 ### Before you update
