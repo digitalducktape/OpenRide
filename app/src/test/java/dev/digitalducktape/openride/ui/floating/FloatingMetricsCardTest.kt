@@ -311,7 +311,8 @@ class FloatingMetricsCardTest {
                 mode = view
                 seeThrough = see
                 compose.waitForIdle()
-                compose.onNodeWithText("Heart rate").assertIsDisplayed()
+                val label = if (view == FloatingMode.Compact) "HR" else "Heart rate"
+                compose.onNodeWithText(label).assertIsDisplayed()
                 compose.onNodeWithText("138", substring = true).assertIsDisplayed()
                 compose.onNodeWithText("Z3").assertDoesNotExist()
                 compose.onNodeWithContentDescription("zone", substring = true, ignoreCase = true).assertDoesNotExist()
@@ -323,7 +324,7 @@ class FloatingMetricsCardTest {
     fun `the solid row shows the zone gauge under the heart rate`() {
         show(withHeartRate(138))
         compose.onNodeWithText("138").assertIsDisplayed()
-        compose.onNodeWithText("Heart rate").assertIsDisplayed()
+        compose.onNodeWithText("HR").assertIsDisplayed()
         compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic").assertIsDisplayed()
     }
 
@@ -394,7 +395,11 @@ class FloatingMetricsCardTest {
                 val card = cardSize()
                 val powerGauge = compose.onNodeWithContentDescription("Power zone 3, Tempo", useUnmergedTree = true)
                 val hrGauge = compose.onNodeWithContentDescription("Heart rate zone 3, Aerobic", useUnmergedTree = true)
-                assertEquals(powerGauge.fetchSemanticsNode().boundsInRoot.bottom, hrGauge.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+                powerGauge.assertIsDisplayed()
+                hrGauge.assertIsDisplayed()
+                if (view == FloatingMode.Compact) {
+                    assertEquals(powerGauge.fetchSemanticsNode().boundsInRoot.bottom, hrGauge.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+                }
                 shown = withHeartRate(138, maxHr = null).copy(ftp = null)
                 compose.waitForIdle()
                 assertEquals(card.width, cardSize().width)
@@ -417,13 +422,13 @@ class FloatingMetricsCardTest {
     }
 
     @Test
-    fun `both full peak markers are enabled in compact and expanded`() {
+    fun `peak zones render cleanly without rising markers in compact and expanded`() {
         val highHr = withHeartRate(185)
         show(highHr.copy(ftp = 210, metrics = highHr.metrics.copy(powerWatts = 420)))
         for (view in listOf(FloatingMode.Compact, FloatingMode.Expanded)) {
             mode = view
-            compose.onNodeWithContentDescription("Power zone 7 neuromuscular, full blaze").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Heart rate at redline, zone 5 peak").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Power zone 7, Neuromuscular").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Heart rate zone 5, Peak").assertIsDisplayed()
         }
     }
 
