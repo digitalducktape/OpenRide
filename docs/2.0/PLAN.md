@@ -45,6 +45,8 @@ The five things most likely to bite a rider that the design doesn't spell out. E
 
 ## Order
 
+The work is tracked in [#159](https://github.com/digitalducktape/OpenRide/issues/159). Task N is issue 159 + N, so task 1 is #160 and task 26 is #185.
+
 | Stage | Tasks | Can run side by side |
 |---|---|---|
 | 1. Ride data | 1 | 1 beside 2 |
