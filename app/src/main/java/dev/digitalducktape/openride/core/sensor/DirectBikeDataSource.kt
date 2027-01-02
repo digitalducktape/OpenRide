@@ -32,8 +32,9 @@ import kotlinx.coroutines.runInterruptible
  * explains there how the two share a tablet: the board should have one reader at a time.
  *
  * The original Bike is read through Peloton's `SensorData` service ([SensorDataLink]), the Bike+
- * over USB ([BikePlusUsbLink]). Both only ever ask for readings. A regular Bike with Peloton's
- * newer tablet falls back to the numbers Peloton's workout service publishes ([WorkoutMetricsLink]).
+ * over USB ([BikePlusUsbLink]). Both only ever ask for readings. When `SensorData` stops answering,
+ * the numbers Peloton's workout service publishes are next ([WorkoutMetricsLink]). It has some only
+ * while a ride is open in Peloton's own app, so after a few silent seconds `SensorData` is tried again.
  *
  * While this holds the board, Peloton's own app can't read it. So it lets go whenever [wanted]
  * is false (OpenRide in the background with no ride recording) and takes it up again after.
@@ -169,13 +170,12 @@ class DirectBikeDataSource internal constructor(
          */
         val STABLE_SESSION = 5.seconds
 
-        private fun linkFor(context: Context, mayAsk: () -> Boolean): BikeBoardLink? {
+        internal fun linkFor(context: Context, mayAsk: () -> Boolean): BikeBoardLink? {
             val usb = context.getSystemService(UsbManager::class.java)
             val bikePlus = usb?.let(BikePlusUsbLink::find)
             return when {
                 usb != null && bikePlus != null -> BikePlusUsbLink(context, usb, bikePlus, mayAsk)
-                SensorDataLink.isOriginalBike(Build.MODEL) -> SensorDataLink(context)
-                isOriginalBikeOnNewTablet(context) ->
+                SensorDataLink.isOriginalBike(Build.MODEL) || isOriginalBikeOnNewTablet(context) ->
                     FallbackLink(SensorDataLink(context), WorkoutMetricsLink(context))
                 else -> null
             }

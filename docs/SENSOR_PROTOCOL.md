@@ -182,8 +182,14 @@ Applies only when the model or device is a `g700` or `PLTN-ATR`, no TITAN board 
 global setting `peloton_platform` is `v1` (or is blank while `SensorData` offers to read a bike).
 When `peloton_platform` is blank, `peloton_platform_variant` is used instead. A setting Android won't
 let OpenRide read counts as blank.
-After Affernet has turned OpenRide away, the built-in reader tries `SensorData` first. If that is
-missing or stops answering, it subscribes to the numbers Peloton's workout service publishes:
+On these tablets Affernet is never asked to stop, because the workout service below may be the only
+source of numbers, and it gets them from Affernet.
+
+### Peloton's workout service
+
+For every regular Bike. After Affernet has turned OpenRide away, the built-in reader tries
+`SensorData` first. If that is missing or stops answering, it subscribes to the numbers Peloton's
+workout service publishes:
 
 | | |
 |---|---|
@@ -193,8 +199,13 @@ missing or stops answering, it subscribes to the numbers Peloton's workout servi
 | **Callback** | `IMetricsServiceCallback`, transaction 1: a `Bundle` whose `metrics_bike_map` holds `power`, `cadence` and `resistance`, each with a `current` value |
 
 Events of another `metrics_callback_type_name` (such as `HEART_RATE_ZONE`) are ignored, and so is a
-reading with a missing or impossible number. Affernet is never asked to stop on these tablets,
-because the workout service gets its numbers from it. The approach is AfferFree 0.3.3's.
+reading with a missing or impossible number. The service sends numbers only while a ride is open in
+Peloton's own app. With none in 5 s (6 s once it has sent some), the reader goes back to `SensorData`.
+
+On the original tablets (`RB1V`), OpenRide asks Android to stop Affernet only if neither source gives
+a reading in the first 16 s. Stopping it freezes the numbers in Peloton's own ride
+([grupetto#164](https://github.com/doudar/grupetto/issues/164)). The approach is AfferFree's: the
+service from 0.3.3, and trying it before the stop from 0.3.7.
 
 ## `BikeData` payload layout
 

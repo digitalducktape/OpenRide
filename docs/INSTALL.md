@@ -142,6 +142,9 @@ stayed steady. It only reads: OpenRide has no way to move the Bike+
 resistance motor. It is based on [AfferFree](https://github.com/doudar/AfferFree), an independent
 open-source app that does the same job for any app. If you have AfferFree 0.3.0 or newer installed, OpenRide uses it first.
 
+On a regular Bike, if the board stops answering while you have a ride open in Peloton's own app, OpenRide uses
+that ride's numbers instead, so both keep working. This part hasn't been tried on a bike yet.
+
 **Regular Bike with the newer tablet** (`g700`, Android 13): OpenRide uses the numbers Peloton's own
 workout service publishes. We don't have that tablet, so please
 [tell us](https://github.com/digitalducktape/openride/issues) how it goes. If the numbers don't show,
