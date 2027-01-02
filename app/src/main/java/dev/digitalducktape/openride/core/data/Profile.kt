@@ -39,6 +39,7 @@ data class Profile(
     val avatarColor: Int,
     val weightKg: Double?,
     val ftp: Int?,
+    // Legacy BLE strap column retained for Room schema and backup compatibility; unused since DirCon.
     val pairedHrDeviceAddress: String? = null,
     val avatarPhotoPath: String? = null,
     val headCalibration: String? = null,

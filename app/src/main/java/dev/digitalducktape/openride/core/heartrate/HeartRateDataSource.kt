@@ -1,32 +1,26 @@
 package dev.digitalducktape.openride.core.heartrate
 
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Abstraction over a single paired BLE heart-rate strap's live feed (PRD P1-4, T17). Mirrors
- * [dev.digitalducktape.openride.core.sensor.BikeDataSource]'s shape deliberately — same
- * "narrow interface + real/fake implementations" pattern, reusing the existing
- * [ConnectionState] sealed type rather than inventing a parallel one.
+ * Live heart-rate feed (supplied via Grupetto over local DirCon on real builds, or
+ * [NoOpHeartRateDataSource] in mock/test builds). Mirrors
+ * [dev.digitalducktape.openride.core.sensor.BikeDataSource]'s narrow interface shape.
  */
 interface HeartRateDataSource {
-    /** Latest heart rate in bpm, or `null` before any reading has arrived. */
+    /** Latest heart rate in bpm, or `null` when no live reading is available. */
     val bpm: StateFlow<Int?>
 
-    /** Whether the strap's connection is currently live. */
+    /** Whether a live heart-rate feed is currently connected. */
     val connectionState: StateFlow<ConnectionState>
 }
 
-/**
- * A [HeartRateDataSource] that also owns a connect/disconnect lifecycle — separated from the
- * plain read-only interface so [HeartRateManager] can test its reconnect-on-profile-switch
- * logic against a lightweight fake without that fake needing to be a real
- * [BleHeartRateDataSource].
- */
-interface ManagedHeartRateDataSource : HeartRateDataSource {
-    /** Begins connecting. Implementations must never throw (see [BleHeartRateDataSource]'s doc). */
-    fun start()
-
-    /** Disconnects and releases any held resources. Safe to call even if [start] was never called. */
-    fun stop()
+/** Silent [HeartRateDataSource] for mock/test builds that do not open local DirCon sockets. */
+object NoOpHeartRateDataSource : HeartRateDataSource {
+    override val bpm: StateFlow<Int?> = MutableStateFlow<Int?>(null).asStateFlow()
+    override val connectionState: StateFlow<ConnectionState> =
+        MutableStateFlow<ConnectionState>(ConnectionState.Unavailable).asStateFlow()
 }

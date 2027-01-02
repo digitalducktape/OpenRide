@@ -22,7 +22,7 @@ You install it on the bike's own tablet with [OpenPelo](https://github.com/douda
 **Just Ride** starts straight away, or you can set a time or output goal first. Classes and Just Ride share one bar with your cadence, output, resistance, speed, distance and total output. It also graphs the last two and a half minutes, and you tap a number to choose what it shows.
 
 - Set your FTP to see which of seven power zones you're in.
-- Pair a Bluetooth heart rate strap to see your heart rate. Add your birth year or max heart rate and it shows your heart rate zone too. A watch paired through [Grupetto](https://github.com/doudar/grupetto) also works.
+- Pair a heart rate strap or Apple Watch in [Grupetto](https://github.com/doudar/grupetto) and OpenRide shows your live heart rate automatically. Add your birth year or max heart rate and it shows your heart rate zone too.
 - The ride pauses when you stop pedaling. You can turn that off in Settings.
 - Load a GPX route and follow your progress along it.
 
@@ -231,8 +231,8 @@ OpenRide is released under the [Apache License 2.0](LICENSE). Attributions for
 prior community work and bundled dependencies are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-OpenRide's built-in bike reader is based on [AfferFree](https://github.com/doudar/AfferFree) by
-[doudar](https://github.com/doudar) (MIT License).
+OpenRide reads live bike and heart-rate data from [Grupetto](https://github.com/doudar/grupetto)
+over local Direct Connect (DirCon).
 
 The dirt road in the class and floating card pictures is from [Dirt Road Drive](https://dareful.com/dirt-road-drive/), courtesy of [Dareful](https://dareful.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -244,9 +244,9 @@ authorized, sponsored, or endorsed by Peloton Interactive, Inc.** "Peloton" and
 hardware OpenRide runs on.
 
 OpenRide ships **no Peloton source code, artwork, branding, audio, video, or
-class content**. It reads the bike's own sensor values through an existing,
-unprotected on-device service (no root, no firmware modification) purely for
-interoperability, and streams third-party workout videos through YouTube's
-official player. Any UI resemblance is limited to common layout and interaction
-patterns. For the reverse-engineering and trademark basis, see
+class content**. It reads live bike telemetry over the standard local Direct
+Connect (DirCon) protocol (no root, no firmware modification, no Peloton
+system-service bindings) and streams third-party workout videos through
+YouTube's official player. Any UI resemblance is limited to common layout and
+interaction patterns. For the interoperability and trademark basis, see
 [docs/INTEROP.md](docs/INTEROP.md).

@@ -129,7 +129,7 @@ class RideOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             container.bikeDataSource,
             container.profileRepository,
             container.activeProfileHolder,
-            container.heartRateManager,
+            container.heartRateDataSource,
             container.routeHolder,
             sensorsOffline = container.sensorsOffline,
             units = container.unitsSettings.system,

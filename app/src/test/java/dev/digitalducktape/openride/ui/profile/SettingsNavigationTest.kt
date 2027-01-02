@@ -124,7 +124,7 @@ class SettingsNavigationTest {
                 classCaptionsSettings = captions,
                 onEditProfile = { callbacks += "profile" },
                 onRestoreComplete = {},
-                onManageHeartRateStrap = { callbacks += "heart" },
+                onOpenGrupetto = { callbacks += "grupetto" },
                 onResetPrs = { callbacks += "reset" },
                 onShowAbout = { callbacks += "about" },
                 onShowTelemetryInfo = { callbacks += "telemetry" },
@@ -202,11 +202,11 @@ class SettingsNavigationTest {
     fun pagesFitAndBackReturns() {
         show()
         listOf(
-            "Edit profile", "Heart-rate strap", "Units", "Auto-pause", "Content sources",
+            "Edit profile", "Sensors & heart rate", "Units", "Auto-pause", "Content sources",
             "Hide captions at start", "Music app", "Show music controls", "Android settings", "About & support", "Advanced",
         ).forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         listOf(
-            "Edit profile", "Heart-rate strap", "Content sources", "Music app",
+            "Edit profile", "Sensors & heart rate", "Content sources", "Music app",
             "Android settings", "About & support", "Advanced", "Imperial", "Metric",
         ).forEach { compose.onNodeWithText(it).assertHasClickAction() }
         compose.onNodeWithContentDescription("Show music controls").assertHasClickAction()
@@ -270,7 +270,7 @@ class SettingsNavigationTest {
     @Test
     fun callbacksAndStateSurviveNavigation() {
         show()
-        listOf("Edit profile", "Heart-rate strap", "Reset PRs", "Content sources")
+        listOf("Edit profile", "Sensors & heart rate", "Reset PRs", "Content sources")
             .forEach { compose.onNodeWithText(it).performClick() }
         compose.onNodeWithContentDescription("Show music controls").performClick()
         compose.onNodeWithText("About & support").performClick()
@@ -293,7 +293,7 @@ class SettingsNavigationTest {
         compose.onNodeWithText("Advanced").performClick()
         compose.onNodeWithContentDescription(TelemetryLabels.SETTINGS_TITLE).assertIsOn()
         assertEquals(
-            listOf("profile", "heart", "reset", "sources", "music", "about", "advanced", "webhook", "telemetry", "advanced"),
+            listOf("profile", "grupetto", "reset", "sources", "music", "about", "advanced", "webhook", "telemetry", "advanced"),
             callbacks,
         )
     }

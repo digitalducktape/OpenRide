@@ -42,9 +42,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // T3 / #3: toggle between MockBikeDataSource and the real (unverified-on-hardware)
-        // Gen 2 sensor binding in AppContainer. Defaults to false (Mock) — flip only when
-        // building for the actual bike tablet, see PelotonBikeDataSource's TODOs.
+        // T3 / #3: toggle between MockBikeDataSource and the live local DirCon client
+        // (DirConBikeClient -> Grupetto on 127.0.0.1:8081). Defaults to false (Mock) — flip only
+        // when building for the actual bike tablet.
         buildConfigField("boolean", "USE_REAL_BIKE_SENSOR", "false")
 
         // T22 / #22: which release APK asset this build updates itself from. The self-updater
@@ -82,9 +82,9 @@ android {
         }
 
         // T3/#3: the real-sensor build. Identical to debug but flips USE_REAL_BIKE_SENSOR on
-        // so AppContainer wires PelotonBikeDataSource (the live Gen 2 affernet binding) instead
-        // of MockBikeDataSource. Installs alongside the mock build via a .real applicationId
-        // suffix so both can coexist on the tablet. Build/install the real-sensor APK with:
+        // so AppContainer wires DirConBikeClient (reading bike + HR telemetry from Grupetto over
+        // local DirCon) instead of MockBikeDataSource. Installs alongside the mock build via a
+        // .real applicationId suffix so both can coexist on the tablet. Build/install with:
         //     ./gradlew :app:installDebugReal
         create("debugReal") {
             initWith(getByName("debug"))
@@ -124,11 +124,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        // T3/#3: the real Gen 2 sensor binding talks to Peloton's affernet system service
-        // through a reconstructed AIDL interface (app/src/main/aidl/com/onepeloton/...),
-        // so the AIDL toolchain generates the Stub/proxy with the correct transaction codes
-        // and Parcel marshalling instead of hand-rolled Parcel.transact() guesses.
-        aidl = true
     }
 
     testOptions {

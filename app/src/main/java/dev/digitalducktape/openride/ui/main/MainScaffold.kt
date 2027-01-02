@@ -40,6 +40,7 @@ import dev.digitalducktape.openride.overlay.RideOverlayService
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.viewModelFactory
 import dev.digitalducktape.openride.core.sensor.ConnectionState
+import dev.digitalducktape.openride.core.sensor.GrupettoCompanion
 import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
 import dev.digitalducktape.openride.core.ride.RideEntryResult
@@ -253,9 +254,9 @@ fun MainScaffold(
 
     // null until the shared rule first answers: the dot stays neutral rather than claiming "connected".
     val sensorsOffline by appContainer.sensorsOffline.collectAsState()
-    val sensorProviderPermissionBlocked by appContainer.sensorProviderPermissionBlocked.collectAsState()
-    val heartRateState by appContainer.heartRateManager.connectionState.collectAsState()
-    val heartRateBpm by appContainer.heartRateManager.bpm.collectAsState()
+    val sensorOfflineReason by appContainer.sensorOfflineReason.collectAsState()
+    val heartRateState by appContainer.heartRateDataSource.connectionState.collectAsState()
+    val heartRateBpm by appContainer.heartRateDataSource.bpm.collectAsState()
     val availableUpdate by appContainer.updateAvailability.collectAsState()
     val updateBannerDismissed by appContainer.updateBannerDismissed.collectAsState()
     val currentTab = TopLevelDestination.fromRoute(currentRoute) ?: TopLevelDestination.Start
@@ -265,12 +266,20 @@ fun MainScaffold(
     val notificationAccess = remember { NotificationAccessReporter(appContainer.telemetry) }
     val overlayPermission = remember { OverlayPermissionReporter(appContainer.telemetry) }
     var overlayPermitted by remember { mutableStateOf(RideOverlayService.permitted(context)) }
+    var grupettoLaunchIntent by remember { mutableStateOf(GrupettoCompanion.launchIntent(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         // The grant is made in Settings: re-read it, then say how the visit went.
         appContainer.nowPlaying.refresh()
         notificationAccess.onResume(appContainer.nowPlaying.hasAccess.value)
         overlayPermitted = RideOverlayService.permitted(context)
         overlayPermission.onResume(overlayPermitted)
+        grupettoLaunchIntent = GrupettoCompanion.launchIntent(context)
+    }
+    val openGrupetto: (() -> Unit)? = grupettoLaunchIntent?.let { intent ->
+        {
+            runCatching { context.startActivity(intent) }
+            Unit
+        }
     }
 
     val rideState by appContainer.rideSessionManager.state.collectAsState()
@@ -315,8 +324,7 @@ fun MainScaffold(
                     MiniPlayer()
                     SensorStatus(offline = sensorsOffline)
                     HeartRateStatus(
-                        paired = activeProfile?.pairedHrDeviceAddress != null ||
-                            heartRateState == ConnectionState.Connected,
+                        paired = heartRateState == ConnectionState.Connected,
                         state = heartRateState,
                         bpm = heartRateBpm,
                     )
@@ -339,7 +347,8 @@ fun MainScaffold(
         )
         AppNotices(
             sensorsOffline = sensorsOffline == true,
-            sensorOfflineText = if (sensorProviderPermissionBlocked) SensorProviderPermissionText else SensorOfflineText,
+            sensorOfflineText = sensorOfflineMessage(sensorOfflineReason),
+            onOpenGrupetto = openGrupetto,
             updateVersionName = availableUpdate?.versionName?.takeUnless { updateBannerDismissed },
             onOpenUpdate = { outerNavController.navigate(Destinations.AppUpdate) },
             onDismissUpdate = { appContainer.dismissUpdateBanner() },
@@ -438,11 +447,8 @@ fun MainScaffold(
                             popUpTo(Destinations.Main) { inclusive = true }
                         }
                     },
-                    onManageHeartRateStrap = {
-                        // Lives in the outer nav graph (see OpenRideNavHost), same reasoning as
-                        // "switch rider": pairing is a full-screen flow, not a fifth tab.
-                        outerNavController.navigate(Destinations.HrPairing)
-                    },
+                    heartRateBpm = heartRateBpm.takeIf { heartRateState == ConnectionState.Connected },
+                    onOpenGrupetto = openGrupetto,
                     onResetPrs = { confirmResetPrs = true }.takeIf { history?.stats?.hasPrs == true },
                     onShowAbout = { outerNavController.navigate(Destinations.About) },
                     onShowTelemetryInfo = { outerNavController.navigate(Destinations.TelemetryInfo) },

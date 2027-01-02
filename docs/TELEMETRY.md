@@ -31,7 +31,7 @@ Length values use buckets, not exact numbers. Ride, class and visit lengths: `<5
 | Event | Properties | Why |
 | --- | --- | --- |
 | `app_open` | `tablet`: bike, bike_plus, other. `firmware`: RQ.250113.A, QT.250804.A, other. `profiles`: 1, 2, 3+. `flavor`: real, mock | Which tablets and software versions to support |
-| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, hr_pairing, app_update, about, content_sources, creator, telemetry_info, ride_webhook, class_page, advanced_settings, ftp_history | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
+| `screen_view` | `screen`: profile_select, profile_create, profile_edit, home, classes, games, history, profile, app_update, about, content_sources, creator, telemetry_info, ride_webhook, class_page, advanced_settings, ftp_history | Which screens get used. Sent when the screen shown changes; the same screen twice in a row (for example after the app redraws) counts once |
 | `telemetry_enabled` | `source`: first_run, settings | Your answer to the prompt, sent when you say yes |
 | `profile_created` | `has_photo`: true, false | Whether the photo step is worth keeping |
 | `ftp_set` | `source`: test, estimate, manual | Whether riders set an FTP, and whether the guided test is how they do it. Never the number |
@@ -96,11 +96,10 @@ On `ride_end`, `overlay` says what the floating card did during the ride. `off`:
 
 | Event | Properties | Why |
 | --- | --- | --- |
-| `hr_strap_selected` | `result`: selected, bt_off, scan_failed | Why strap pairing fails |
-| `bike_sensor` | `state`: connected, unavailable. `path`: iv1_interface, bike_interface, polling, afferfree, direct (OpenRide's own reader; not sent when unavailable) | Whether the bike's data arrives, and by which route |
+| `bike_sensor` | `state`: connected, unavailable. `path`: dircon (not sent when unavailable) | Whether the bike's data arrives from Grupetto over local DirCon |
 | `camera_permission` | `result`: granted, denied | Whether the camera is allowed |
 
-`bike_sensor` can be sent twice in one app run: `unavailable` after 30 seconds without data, then `connected` if data arrives later. `path` may read `polling` for a late connection.
+`bike_sensor` can be sent twice in one app run: `unavailable` after 30 seconds without data, then `connected` if data arrives later.
 
 ### Your data
 

@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import dev.digitalducktape.openride.core.data.ProfileRepository
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
-import dev.digitalducktape.openride.core.heartrate.HeartRateManager
+import dev.digitalducktape.openride.core.heartrate.HeartRateDataSource
 import dev.digitalducktape.openride.core.profile.ActiveProfileHolder
 import dev.digitalducktape.openride.core.ride.ClassPlaybackTracker
 import dev.digitalducktape.openride.core.ride.ClassRace
@@ -43,6 +43,9 @@ import dev.digitalducktape.openride.ui.classes.LengthFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -163,7 +166,7 @@ class InRideViewModel(
     private val bikeDataSource: BikeDataSource,
     profileRepository: ProfileRepository,
     activeProfileHolder: ActiveProfileHolder,
-    heartRateManager: HeartRateManager? = null,
+    heartRateDataSource: HeartRateDataSource? = null,
     routeHolder: RouteHolder? = null,
     /** The app's one "sensors offline" rule ([dev.digitalducktape.openride.AppContainer.sensorsOffline]); `null` = not known yet. */
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
@@ -172,7 +175,7 @@ class InRideViewModel(
     hrZoneDebounceMs: Long = HR_ZONE_DEBOUNCE_MS,
 ) : ViewModel() {
     private val feed = LiveRideFeed(
-        rideSessionManager, bikeDataSource, profileRepository, activeProfileHolder, heartRateManager, routeHolder, sensorsOffline,
+        rideSessionManager, bikeDataSource, profileRepository, activeProfileHolder, heartRateDataSource, routeHolder, sensorsOffline,
         units, currentYear, hrZoneDebounceMs,
     )
 
@@ -283,7 +286,7 @@ class LiveRideFeed(
     bikeDataSource: BikeDataSource,
     profileRepository: ProfileRepository,
     activeProfileHolder: ActiveProfileHolder,
-    heartRateManager: HeartRateManager? = null,
+    heartRateDataSource: HeartRateDataSource? = null,
     routeHolder: RouteHolder? = null,
     sensorsOffline: Flow<Boolean?> = bikeDataSource.connectionState.offlineFor(),
     /** The rider's units (#103), from [dev.digitalducktape.openride.core.units.UnitsSettings]. */
@@ -320,20 +323,42 @@ class LiveRideFeed(
         CoreRideFlow(elapsedSec, sessionState, metrics, aggregates, offline == true)
     }
 
-    // Live heart rate from the active profile's paired strap (PRD P1-4, T17). When no manager
-    // is wired (tests, or a build without the BLE layer), this is a single static "no strap"
-    // snapshot so the combine below still emits and the HR tile simply stays hidden.
+    // Live heart rate from Grupetto over DirCon. Tracks whether HR has been seen during the
+    // current ride (resetting when idle) so a mid-ride dropout shows `--` dimmed instead of
+    // hiding the tile, while a fresh HR-less ride never shows a stale Disconnected state.
     private val heartRateFlow: Flow<HeartRateSnapshot> =
-        if (heartRateManager == null) {
+        if (heartRateDataSource == null) {
             flowOf(HeartRateSnapshot(bpm = null, paired = false, state = ConnectionState.Unavailable))
         } else {
             combine(
-                heartRateManager.bpm,
-                heartRateManager.connectionState,
-                heartRateManager.connectedAddress,
-            ) { bpm, state, address ->
-                HeartRateSnapshot(bpm = bpm, paired = address != null, state = state)
-            }
+                heartRateDataSource.bpm,
+                heartRateDataSource.connectionState,
+                rideSessionManager.state,
+            ) { bpm, state, session -> Triple(bpm, state, session) }
+                .runningFold(
+                    Pair(false, HeartRateSnapshot(bpm = null, paired = false, state = ConnectionState.Unavailable)),
+                ) { (seenInRide, _), (bpm, state, session) ->
+                    val inRide = session != RideSessionState.Idle
+                    val nextSeen = if (!inRide) {
+                        false
+                    } else {
+                        seenInRide || state == ConnectionState.Connected
+                    }
+                    val effectiveState = when {
+                        state == ConnectionState.Connected -> ConnectionState.Connected
+                        nextSeen -> state
+                        else -> ConnectionState.Unavailable
+                    }
+                    val effectiveBpm = if (effectiveState == ConnectionState.Connected) bpm else null
+                    nextSeen to HeartRateSnapshot(
+                        bpm = effectiveBpm,
+                        paired = nextSeen,
+                        state = effectiveState,
+                    )
+                }
+                .drop(1)
+                .map { it.second }
+                .distinctUntilChanged()
         }
 
     private val routeFlow: Flow<Route?> = routeHolder?.activeRoute ?: flowOf(null)

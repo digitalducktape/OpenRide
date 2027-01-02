@@ -88,7 +88,6 @@ fun ProfileTabScreen(
     classCaptionsSettings: ClassCaptionsSettings,
     onEditProfile: () -> Unit,
     onRestoreComplete: () -> Unit,
-    onManageHeartRateStrap: () -> Unit,
     /** Asks whether to start the rider's personal records over; null while they have none. */
     onResetPrs: (() -> Unit)?,
     onShowAbout: () -> Unit,
@@ -105,6 +104,10 @@ fun ProfileTabScreen(
     musicControlsOn: Boolean,
     onManageMusicControls: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Live heart-rate bpm from Grupetto over DirCon, or null when no HR source is active. */
+    heartRateBpm: Int? = null,
+    /** Launches Grupetto so the rider can manage bike sensors and heart-rate straps; null if not installed. */
+    onOpenGrupetto: (() -> Unit)? = null,
     /** The rider turned the floating metrics on or off (for usage metrics). */
     onOverlaySwitched: (on: Boolean) -> Unit = {},
     /** The rider left for Android's "display over other apps" page. */
@@ -263,7 +266,8 @@ fun ProfileTabScreen(
             routeDistanceMeters = activeRoute?.totalDistanceMeters,
             onEditProfile = onEditProfile,
             onOpenFtpHistory = onOpenFtpHistory,
-            onManageHeartRateStrap = onManageHeartRateStrap,
+            heartRateBpm = heartRateBpm,
+            onOpenGrupetto = onOpenGrupetto,
             onResetPrs = onResetPrs,
             onUnitsChanged = unitsSettings::set,
             onAutoPauseChanged = autoPauseSettings::set,
@@ -354,7 +358,8 @@ private fun EverydaySettings(
     routeDistanceMeters: Double?,
     onEditProfile: () -> Unit,
     onOpenFtpHistory: () -> Unit,
-    onManageHeartRateStrap: () -> Unit,
+    heartRateBpm: Int?,
+    onOpenGrupetto: (() -> Unit)?,
     onResetPrs: (() -> Unit)?,
     onUnitsChanged: (UnitSystem) -> Unit,
     onAutoPauseChanged: (Boolean) -> Unit,
@@ -367,8 +372,6 @@ private fun EverydaySettings(
     onAdvanced: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pairedStrap = activeProfile?.pairedHrDeviceAddress != null
-
     Column(
         modifier = modifier.padding(
             start = OrSpacing.ScreenGutter,
@@ -398,10 +401,10 @@ private fun EverydaySettings(
                     )
                     OrSettingsDivider()
                     OrSettingsRow(
-                        title = "Heart-rate strap",
-                        value = ProfileTabLabels.heartRateStrap(pairedStrap),
-                        valueColor = if (pairedStrap) OrColors.Success else OrColors.OnSurfaceMuted,
-                        onClick = onManageHeartRateStrap,
+                        title = "Sensors & heart rate",
+                        value = ProfileTabLabels.sensorsAndHeartRate(heartRateBpm, grupettoInstalled = onOpenGrupetto != null),
+                        valueColor = if (heartRateBpm != null) OrColors.Success else OrColors.OnSurfaceMuted,
+                        onClick = onOpenGrupetto,
                     )
                     OrSettingsDivider()
                     OrSettingsRow(title = "Reset PRs", value = ProfileTabLabels.resetPrs(onResetPrs != null), onClick = onResetPrs)

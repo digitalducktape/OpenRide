@@ -71,7 +71,7 @@ private val NO_HEART_RATE: StateFlow<Int?> = MutableStateFlow(null).asStateFlow(
  *   sampled into each [RideSample.heartRateBpm] alongside cadence/resistance/power. Defaults
  *   to a source that's always `null` (no strap), so every existing call site that doesn't
  *   care about heart rate is unaffected. Production wiring passes
- *   [dev.digitalducktape.openride.core.heartrate.HeartRateManager.bpm]; tests can pass a
+ *   [dev.digitalducktape.openride.core.heartrate.HeartRateDataSource.bpm]; tests can pass a
  *   plain `MutableStateFlow<Int?>`.
  * @param autoPauseThresholdSec consecutive seconds of zero cadence — *after the rider has
  *   actually pedaled during the current Active stretch* — that trigger an automatic pause

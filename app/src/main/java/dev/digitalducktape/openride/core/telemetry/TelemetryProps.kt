@@ -27,7 +27,7 @@ enum class Flavor(override val wire: String) : Wire { REAL("real"), MOCK("mock")
 enum class Screen(override val wire: String) : Wire {
     PROFILE_SELECT("profile_select"), PROFILE_CREATE("profile_create"), PROFILE_EDIT("profile_edit"),
     HOME("home"), CLASSES("classes"), GAMES("games"), HISTORY("history"), PROFILE("profile"),
-    HR_PAIRING("hr_pairing"), APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
+    APP_UPDATE("app_update"), ABOUT("about"), CONTENT_SOURCES("content_sources"),
     CREATOR("creator"), TELEMETRY_INFO("telemetry_info"), RIDE_WEBHOOK("ride_webhook"),
     CLASS_PAGE("class_page"), ADVANCED_SETTINGS("advanced_settings"), FTP_HISTORY("ftp_history"),
 }
@@ -229,18 +229,11 @@ enum class MusicApp(override val wire: String) : Wire {
 /** `granted` / `denied`, for notification access and the camera permission. */
 enum class GrantResult(override val wire: String) : Wire { GRANTED("granted"), DENIED("denied") }
 
-enum class HrSelectResult(override val wire: String) : Wire {
-    SELECTED("selected"), BT_OFF("bt_off"), SCAN_FAILED("scan_failed"),
-}
-
 enum class BikeSensorState(override val wire: String) : Wire { CONNECTED("connected"), UNAVAILABLE("unavailable") }
 
-/** Which binder fed the bike: the `race()` winner (`AffernetBikeDataSource`), or polling. */
+/** How bike telemetry reached OpenRide (`DirConBikeClient` over local Wahoo Direct Connect). */
 enum class SensorPath(override val wire: String) : Wire {
-    IV1_INTERFACE("iv1_interface"), BIKE_INTERFACE("bike_interface"), POLLING("polling"), AFFERFREE("afferfree"),
-
-    /** OpenRide's own reader, past an Affernet that turned it away (`DirectBikeDataSource`). */
-    DIRECT("direct"),
+    DIRCON("dircon"),
 }
 
 /** The ride webhook's address scheme (#105), for `webhook_setting`. */

@@ -264,12 +264,7 @@ data class NotificationAccess(val result: GrantResult) : TelemetryEvent {
 
 // Sensors and camera
 
-data class HrStrapSelected(val result: HrSelectResult) : TelemetryEvent {
-    override val name get() = "hr_strap_selected"
-    override fun props() = props("result" to result.wire)
-}
-
-/** [path] is null when the state is `unavailable` (no path won). */
+/** [path] is null when the state is `unavailable`. */
 data class BikeSensor(val state: BikeSensorState, val path: SensorPath?) : TelemetryEvent {
     override val name get() = "bike_sensor"
     override fun props() = props("state" to state.wire, "path" to path?.wire)

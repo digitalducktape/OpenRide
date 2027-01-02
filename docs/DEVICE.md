@@ -64,18 +64,15 @@ The app calls no framework API above 29. Audit of every `android.*` API in use:
 | Area | API used | Added in |
 |---|---|---|
 | Auto-backup to `Download/OpenRide/` | `MediaStore.Downloads`, `RELATIVE_PATH`, `IS_PENDING` | 29 |
-| Heart-rate strap | `BluetoothLeScanner`, `BluetoothGatt` | 21 |
+| Bike & heart-rate sensors | Local TCP `Socket` (DirCon to Grupetto on `127.0.0.1:8081`) | 1 |
 | Full-screen kiosk mode | `WindowInsetsControllerCompat`, `enableEdgeToEdge` | compat, 21 |
 | Self-updater | `REQUEST_INSTALL_PACKAGES`, `FileProvider` | 26 / 24 |
 | Class player | `WebView` + JS bridge | 1 |
-| Sensor binding | `bindService` + AIDL | 1 |
 
-Two things behave differently on 29 but need no code change:
+One thing behaves differently on 29 but needs no code change:
 
 - `<queries>` is ignored below API 30. Package visibility filtering does not
-  exist there, so the camera intent for profile photos resolves either way.
-- `ACCESS_FINE_LOCATION` is the BLE scan permission on both 29 and 30, so
-  `requiredBlePermissions` already returns the right set (see `BlePermissions.kt`).
+  exist there, so the camera and Grupetto launch intents resolve either way.
 
 Verified on the Bike+ (Android 10): the app installs, launches, renders at
 1920×1080, and reads live sensor data. Its WebView is Chromium `127.0.6533.9`,

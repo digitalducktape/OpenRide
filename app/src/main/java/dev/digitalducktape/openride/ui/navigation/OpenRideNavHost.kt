@@ -44,8 +44,6 @@ import dev.digitalducktape.openride.ui.profile.ProfileEditorViewModel
 import dev.digitalducktape.openride.ui.profile.ProfileSelectRoute
 import dev.digitalducktape.openride.ui.profile.ProfileSelectViewModel
 import dev.digitalducktape.openride.ui.telemetry.TelemetryInfoScreen
-import dev.digitalducktape.openride.ui.profile.HrPairingRoute
-import dev.digitalducktape.openride.ui.profile.HrPairingViewModel
 import dev.digitalducktape.openride.ui.ride.FtpTestStartDialog
 import dev.digitalducktape.openride.ui.ride.InRideScreen
 import dev.digitalducktape.openride.ui.ride.InRideViewModel
@@ -241,24 +239,6 @@ fun OpenRideNavHost(appContainer: AppContainer) {
             MainScaffold(appContainer = appContainer, outerNavController = navController, onOpenClassPage = openClassPage)
         }
 
-        composable(Destinations.HrPairing) {
-            val viewModel: HrPairingViewModel = viewModel(
-                factory = viewModelFactory {
-                    HrPairingViewModel(
-                        appContainer.bleScanner,
-                        appContainer.profileRepository,
-                        appContainer.activeProfileHolder,
-                        appContainer.heartRateManager,
-                        appContainer.telemetry,
-                    )
-                },
-            )
-            HrPairingRoute(
-                viewModel = viewModel,
-                onDone = { navController.popBackStack() },
-            )
-        }
-
         composable(Destinations.AppUpdate) {
             val viewModel: UpdateViewModel = viewModel(
                 factory = viewModelFactory {
@@ -325,7 +305,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.bikeDataSource,
                         appContainer.profileRepository,
                         appContainer.activeProfileHolder,
-                        appContainer.heartRateManager,
+                        appContainer.heartRateDataSource,
                         appContainer.routeHolder,
                         sensorsOffline = appContainer.sensorsOffline,
                         units = appContainer.unitsSettings.system,
@@ -358,7 +338,7 @@ fun OpenRideNavHost(appContainer: AppContainer) {
                         appContainer.bikeDataSource,
                         appContainer.profileRepository,
                         appContainer.activeProfileHolder,
-                        appContainer.heartRateManager,
+                        appContainer.heartRateDataSource,
                         appContainer.routeHolder,
                         sensorsOffline = appContainer.sensorsOffline,
                         units = appContainer.unitsSettings.system,
