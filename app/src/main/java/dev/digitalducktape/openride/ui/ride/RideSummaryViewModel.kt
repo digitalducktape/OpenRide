@@ -10,12 +10,15 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
+import dev.digitalducktape.openride.core.ride.BestEffort
 import dev.digitalducktape.openride.core.ride.ClassStage
 import dev.digitalducktape.openride.core.ride.FtpEstimator
 import dev.digitalducktape.openride.core.ride.FtpTestScorer
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.NewRecord
+import dev.digitalducktape.openride.core.ride.PowerZoneSummary
+import dev.digitalducktape.openride.core.ride.PowerZones
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.ride.course
@@ -88,6 +91,14 @@ class RideSummaryViewModel(
     /** Cached per-zone HR durations for this ride's snapshotted max HR, or `null` if unavailable. */
     val hrZoneSummary: StateFlow<HeartRateZoneSummary?> = _hrZoneSummary.asStateFlow()
 
+    private val _powerZoneSummary = MutableStateFlow<PowerZoneSummary?>(null)
+    /** Cached per-zone power durations for this ride's snapshotted FTP (or current profile FTP). */
+    val powerZoneSummary: StateFlow<PowerZoneSummary?> = _powerZoneSummary.asStateFlow()
+
+    private val _bestEfforts = MutableStateFlow<List<BestEffort>>(emptyList())
+    /** Cached peak rolling-average output efforts for this ride. */
+    val bestEfforts: StateFlow<List<BestEffort>> = _bestEfforts.asStateFlow()
+
     private val _earlierTakes = MutableStateFlow<List<Ride>>(emptyList())
     /** The rider's finished takes of this ride's class before it, or their Just Rides of the same time. */
     val earlierTakes: StateFlow<List<Ride>> = _earlierTakes.asStateFlow()
@@ -124,6 +135,9 @@ class RideSummaryViewModel(
         }
         _ftpApplied.value = loadedRide != null && ftpHistoryRepository?.isRideApplied(loadedRide.id) == true
         _hrZoneSummary.value = HeartRateZones.summarize(loadedSamples, loadedRide?.maxHeartRateBpm)
+        val effectiveFtp = RideSummaryUiState.effectiveFtpFor(loadedRide, ftp)
+        _powerZoneSummary.value = PowerZones.summarize(loadedSamples, effectiveFtp)
+        _bestEfforts.value = PowerZones.bestEfforts(loadedSamples)
         val earlier = loadedRide?.let { ride ->
             rideRepository.observeHistory(ride.profileId).first().filter { it.classFinished == true && it.startEpochMs < ride.startEpochMs }
         }.orEmpty()

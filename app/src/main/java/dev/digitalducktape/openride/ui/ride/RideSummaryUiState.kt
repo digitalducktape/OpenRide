@@ -3,10 +3,13 @@ package dev.digitalducktape.openride.ui.ride
 import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.BestEffort
 import dev.digitalducktape.openride.core.ride.FtpTestScorer
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.HeartRateZones
 import dev.digitalducktape.openride.core.ride.NewRecord
+import dev.digitalducktape.openride.core.ride.PowerZoneSummary
+import dev.digitalducktape.openride.core.ride.PowerZones
 import dev.digitalducktape.openride.core.ride.RecordedWorkout
 import dev.digitalducktape.openride.core.units.UnitSystem
 import dev.digitalducktape.openride.games.session.GameLabels
@@ -32,6 +35,13 @@ data class RideSummaryUiState(
     val ftpApplying: Boolean = false,
     /** Time-in-zone breakdown from the ride's snapshotted max HR, or `null` when unavailable. */
     val hrZoneSummary: HeartRateZoneSummary? = HeartRateZones.summarize(samples, ride?.maxHeartRateBpm),
+    /** Time-in-zone breakdown from the ride's snapshotted FTP (or current FTP fallback), or `null` when unavailable. */
+    val powerZoneSummary: PowerZoneSummary? = PowerZones.summarize(
+        samples,
+        effectiveFtpFor(ride, currentFtp),
+    ),
+    /** Peak rolling-average output efforts (5 s / 1 min / 5 min / 20 min) from the ride's 1 Hz series. */
+    val bestEfforts: List<BestEffort> = PowerZones.bestEfforts(samples),
     /** The rider's earlier finished takes of this ride's class, newest first. */
     val earlierTakes: List<Ride> = emptyList(),
     /** Set when this ride's class beat the rider's best. */
@@ -41,8 +51,17 @@ data class RideSummaryUiState(
     /** The tabs to offer: heart rate only when the ride recorded any. */
     val metrics: List<RideMetric> get() = RideMetric.available(samples)
 
-    /** The right-hand column (games, FTP suggestion or FTP test result) only shows when it has something. */
-    val hasSideColumn: Boolean get() = gameResults.isNotEmpty() || suggestedFtp != null || ride?.ftpTestStatus != null
+    /** Effective FTP for this ride's summary graph and power-zone breakdown. */
+    val effectiveFtp: Int?
+        get() = effectiveFtpFor(ride, currentFtp)
+
+    /** The right-hand column shows games, FTP cards, power zones, or best efforts whenever any are available. */
+    val hasSideColumn: Boolean
+        get() = gameResults.isNotEmpty() ||
+            suggestedFtp != null ||
+            ride?.ftpTestStatus != null ||
+            powerZoneSummary != null ||
+            bestEfforts.isNotEmpty()
 
     /** Derived FTP from a valid guided 20-minute FTP test ride, or null. */
     val ftpTestDerivedFtp: Int?
@@ -54,6 +73,10 @@ data class RideSummaryUiState(
     val recordedWorkout: RecordedWorkout? by lazy { RecordedWorkout.decode(ride?.workoutJson) }
 
     companion object {
+        /** Resolves the ride's snapshotted FTP when present, falling back to the rider's current FTP for older rides. */
+        fun effectiveFtpFor(ride: Ride?, currentFtp: Int?): Int? =
+            ride?.ftpWatts?.takeIf { it > 0 } ?: currentFtp?.takeIf { it > 0 }
+
         /** The delete confirmation's body (#84): what goes, and that it can't come back. */
         const val DELETE_WARNING =
             "It leaves your history, totals and personal records, along with its graph and any game results. This can't be undone."

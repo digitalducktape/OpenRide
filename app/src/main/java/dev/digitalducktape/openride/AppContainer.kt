@@ -52,6 +52,7 @@ import dev.digitalducktape.openride.core.data.FtpHistoryRepository
 import dev.digitalducktape.openride.core.data.MIGRATION_13_14
 import dev.digitalducktape.openride.core.data.MIGRATION_14_15
 import dev.digitalducktape.openride.core.data.MIGRATION_15_16
+import dev.digitalducktape.openride.core.data.MIGRATION_16_17
 import dev.digitalducktape.openride.core.webhook.DefaultWebhookTransport
 import dev.digitalducktape.openride.core.webhook.RideWebhook
 import dev.digitalducktape.openride.core.webhook.WebhookSender
@@ -157,7 +158,7 @@ class AppContainer(private val applicationContext: Context) {
             applicationContext,
             OpenRideDatabase::class.java,
             OpenRideDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build()
     }
 
     /** Rider avatar photos on disk (camera capture feature); paths live on [dev.digitalducktape.openride.core.data.Profile.avatarPhotoPath]. */
@@ -273,6 +274,10 @@ class AppContainer(private val applicationContext: Context) {
                 val profile = activeProfile.value?.takeIf { it.id == id } ?: profileRepository.getProfile(id)
                 val rideYear = Instant.ofEpochMilli(startEpochMs).atZone(ZoneId.systemDefault()).year
                 profile?.effectiveMaxHeartRateBpm(rideYear)
+            },
+            ftpWattsSnapshot = { id ->
+                val profile = activeProfile.value?.takeIf { it.id == id } ?: profileRepository.getProfile(id)
+                profile?.ftp?.takeIf { it > 0 }
             },
             onLifecycleEvent = AndroidRideLifecycleBroadcaster(applicationContext),
             onClassEnded = { elapsed, finished -> classRideTelemetry.end(elapsed, finished) },

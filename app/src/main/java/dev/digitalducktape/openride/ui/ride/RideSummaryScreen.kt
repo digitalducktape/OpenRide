@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -39,9 +40,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.digitalducktape.openride.core.data.FtpTestStatus
 import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
+import dev.digitalducktape.openride.core.ride.BestEffort
 import dev.digitalducktape.openride.core.ride.HeartRateZone
 import dev.digitalducktape.openride.core.ride.HeartRateZoneSummary
 import dev.digitalducktape.openride.core.ride.IntervalKind
+import dev.digitalducktape.openride.core.ride.PowerZone
+import dev.digitalducktape.openride.core.ride.PowerZoneSummary
 import dev.digitalducktape.openride.core.ride.RecordedSegment
 import dev.digitalducktape.openride.core.ride.RecordedWorkout
 import dev.digitalducktape.openride.core.units.UnitSystem
@@ -70,6 +74,7 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrStarRating
 import dev.digitalducktape.openride.ui.designsystem.component.OrStatBand
 import dev.digitalducktape.openride.ui.designsystem.hrZoneColor
+import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
 import kotlinx.coroutines.launch
 
@@ -95,6 +100,8 @@ fun RideSummaryRoute(
     val gameBadge by viewModel.gameBadge.collectAsStateWithLifecycle()
     val gameResults by viewModel.gameResults.collectAsStateWithLifecycle()
     val hrZoneSummary by viewModel.hrZoneSummary.collectAsStateWithLifecycle()
+    val powerZoneSummary by viewModel.powerZoneSummary.collectAsStateWithLifecycle()
+    val bestEfforts by viewModel.bestEfforts.collectAsStateWithLifecycle()
     val earlierTakes by viewModel.earlierTakes.collectAsStateWithLifecycle()
     val record by viewModel.record.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -121,6 +128,8 @@ fun RideSummaryRoute(
                 ftpApplied = ftpApplied,
                 ftpApplying = ftpApplying,
                 hrZoneSummary = hrZoneSummary,
+                powerZoneSummary = powerZoneSummary,
+                bestEfforts = bestEfforts,
                 earlierTakes = earlierTakes,
                 record = record,
                 units = units,
@@ -291,21 +300,35 @@ fun RideSummaryScreen(
                         )
                     }
                 }
-                val ftpRefWatts = current.ftpTestScoredAvgWatts
+                val ftpTestRefWatts = current.ftpTestScoredAvgWatts
                     ?.takeIf { selectedMetric == RideMetric.Output && current.ftpTestStatus == FtpTestStatus.VALID }
+                val summaryFtp = uiState.effectiveFtp.takeIf { selectedMetric == RideMetric.Output }
+                val refValue = ftpTestRefWatts ?: summaryFtp
+                val refLabel = when {
+                    ftpTestRefWatts != null -> "20-MIN AVG $ftpTestRefWatts\u00A0W"
+                    summaryFtp != null -> "FTP $summaryFtp\u00A0W"
+                    else -> null
+                }
+                val outputPointColor: ((Int) -> androidx.compose.ui.graphics.Color)? =
+                    if (selectedMetric == RideMetric.Output && graphSegmentBands.isEmpty() && summaryFtp != null) {
+                        { watts -> zoneColor(PowerZone.forPower(watts, summaryFtp)) }
+                    } else {
+                        null
+                    }
                 MetricGraph(
                     points = RideMetricStats.points(selectedMetric, uiState.samples),
                     zoneBands = graphZoneBands,
                     segmentBands = graphSegmentBands,
-                    referenceLineValue = ftpRefWatts,
-                    referenceLineLabel = ftpRefWatts?.let { "20-MIN AVG $it\u00A0W" },
+                    referenceLineValue = refValue,
+                    referenceLineLabel = refLabel,
+                    pointColor = outputPointColor,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
                 val hardReps = remember(recordedWorkout) { recordedWorkout?.hardReps.orEmpty() }
                 if (selectedMetric == RideMetric.Output && hardReps.size >= 2) {
                     HardRepsBreakdown(
                         reps = hardReps,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(end = 44.dp),
                     )
                 }
                 hrZoneSummary?.let { summary ->
@@ -316,7 +339,7 @@ fun RideSummaryScreen(
                 }
             }
             if (uiState.hasSideColumn) {
-                Column(modifier = Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
+                Column(modifier = Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
                     if (uiState.gameResults.isNotEmpty()) {
                         GameResultsList(rows = uiState.gameResults, modifier = Modifier.fillMaxWidth().weight(1f, fill = false))
                     }
@@ -344,6 +367,175 @@ fun RideSummaryScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    // Show the 7-zone breakdown and Best Efforts whenever the side column isn't
+                    // already filled by game results or an FTP action card.
+                    val showPowerCards = uiState.gameResults.isEmpty() &&
+                        current.ftpTestStatus == null &&
+                        uiState.suggestedFtp == null
+                    if (showPowerCards) {
+                        uiState.powerZoneSummary?.let { summary ->
+                            PowerZonesCard(
+                                summary = summary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (uiState.bestEfforts.isNotEmpty()) {
+                            BestEffortsCard(
+                                efforts = uiState.bestEfforts,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else if (uiState.gameResults.isEmpty() && uiState.bestEfforts.isNotEmpty()) {
+                        BestEffortsCard(
+                            efforts = uiState.bestEfforts,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dark Night Road 7-zone Coggan power breakdown card: each row pairs bold `Z#`, whole-watt bounds,
+ * a proportional zone-colored horizontal bar over [OrColors.SurfaceRaised], and tabular `MM:SS`.
+ */
+@Composable
+private fun PowerZonesCard(
+    summary: PowerZoneSummary,
+    modifier: Modifier = Modifier,
+) {
+    val rangesByZone = remember(summary.ftpWatts) {
+        PowerZone.rangesFor(summary.ftpWatts).associateBy { it.zone }
+    }
+    Column(
+        modifier = modifier
+            .background(OrColors.Surface, OrShapes.Small)
+            .padding(OrSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            OrEyebrow(text = "Power zones")
+            Text(
+                text = "FTP ${summary.ftpWatts} W",
+                style = OrType.Caption.copy(fontFeatureSettings = "tnum"),
+                color = OrColors.OnSurfaceMuted,
+                maxLines = 1,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PowerZone.entries.forEach { zone ->
+                val sec = summary.secondsIn(zone)
+                val duration = TimeFormat.elapsed(sec)
+                val rangeText = rangesByZone[zone]?.formatRange()?.let { "$it W" }.orEmpty()
+                val fraction = summary.barFraction(zone)
+                val barColor = zoneColor(zone)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clearAndSetSemantics {
+                            contentDescription = "Zone ${zone.number} ${zone.label}, $rangeText, $duration"
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+                ) {
+                    Text(
+                        text = "Z${zone.number}",
+                        style = OrType.Caption.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = OrColors.OnBackground,
+                        maxLines = 1,
+                        modifier = Modifier.width(24.dp),
+                    )
+                    Text(
+                        text = rangeText,
+                        style = OrType.Caption.copy(fontFeatureSettings = "tnum"),
+                        color = OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        modifier = Modifier.width(92.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(10.dp)
+                            .clip(OrShapes.Pill)
+                            .background(OrColors.SurfaceRaised),
+                    ) {
+                        if (sec > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(fraction.coerceAtLeast(0.03f))
+                                    .clip(OrShapes.Pill)
+                                    .background(barColor),
+                            )
+                        }
+                    }
+                    Text(
+                        text = duration,
+                        style = OrType.Caption.copy(
+                            fontWeight = if (sec > 0) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (sec > 0) OrColors.OnBackground else OrColors.OnSurfaceMuted,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.width(52.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Peak rolling-average effort tiles (`5 sec`, `1 min`, `5 min`, `20 min`) rendered in bold
+ * tabular numerals so they match the rest of OpenRide's bold visual language.
+ */
+@Composable
+private fun BestEffortsCard(
+    efforts: List<BestEffort>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(OrColors.Surface, OrShapes.Small)
+            .padding(OrSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+    ) {
+        OrEyebrow(text = "Best efforts")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+        ) {
+            efforts.forEach { effort ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(OrColors.SurfaceRaised, OrShapes.Small)
+                        .padding(vertical = OrSpacing.sm, horizontal = OrSpacing.xs),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = effort.label,
+                        style = OrType.Caption,
+                        color = OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "${effort.avgWatts} W",
+                        style = OrType.Subtitle.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = OrColors.OnBackground,
+                        maxLines = 1,
+                    )
                 }
             }
         }
