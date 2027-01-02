@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
@@ -121,6 +122,15 @@ class FloatingMetricsCardTest {
         shown = ride.copy(goal = RideGoal.Intervals(IntervalWorkout.FourByFour), elapsedSec = 2_710)
         compose.onNodeWithText("45:10").assertIsDisplayed()
         compose.onNodeWithText("Workout done").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the card asks for each cooldown step's own cadence`() {
+        val test = FtpTestWorkout(targetFtpWatts = 200)
+        mode = FloatingMode.Expanded
+        show(ride.copy(goal = RideGoal.FtpTest(test), elapsedSec = test.totalSec - 30))
+        compose.onNodeWithText("Cooldown 4 of 4").assertIsDisplayed()
+        compose.onNodeWithText("Aim for 55–65 rpm").assertIsDisplayed()
     }
 
     @Test

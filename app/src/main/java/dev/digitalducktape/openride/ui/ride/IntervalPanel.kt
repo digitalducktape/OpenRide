@@ -357,7 +357,7 @@ internal fun GuidedEffortCuePill(
 
 /** A guided workout in the timer's place: what's left of this part, what follows, total/remaining workout time, and status. */
 @Composable
-internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
+internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue, countdownShown: Boolean = false) {
     val workout = uiState.guidedWorkout ?: return
     val totalLeftSec = (workout.totalSec - uiState.intervalPositionSec).coerceAtLeast(0)
     val ftpStatus = IntervalLabels.ftpHeaderStatus(uiState)
@@ -374,7 +374,9 @@ internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
             Row(Modifier.padding(top = OrSpacing.xs), Arrangement.spacedBy(OrSpacing.sm)) {
                 OrEyebrow("Elapsed ${TimeFormat.elapsed(uiState.elapsedSec)}", modifier = Modifier.alignByBaseline())
                 OrEyebrow("· ${TimeFormat.elapsed(totalLeftSec)} left", modifier = Modifier.alignByBaseline())
-                if (uiState.sessionState == RideSessionState.Active || uiState.autoPaused) {
+                // An FTP test's status reaches the middle of the screen, where 3-2-1 and GO! are drawn.
+                val roomForStatus = ftpStatus == null || !countdownShown
+                if (roomForStatus && (uiState.sessionState == RideSessionState.Active || uiState.autoPaused)) {
                     RecordingIndicator(
                         isPaused = uiState.isPaused,
                         ftpStatus = ftpStatus,

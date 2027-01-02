@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -175,8 +177,8 @@ internal data class FtpFinishModel(
                     kind = FtpFinishKind.FirstBaseline,
                     derivedFtp = ftp,
                     previousFtp = null,
-                    eyebrow = "FTP set",
-                    subline = "Your first FTP. Your power zones are ready.",
+                    eyebrow = "Your first FTP",
+                    subline = "Set it on the summary to get zones.",
                 )
                 ftp > prev -> {
                     val gain = ftp - prev
@@ -185,7 +187,7 @@ internal data class FtpFinishModel(
                         derivedFtp = ftp,
                         previousFtp = prev,
                         eyebrow = "New FTP",
-                        subline = "New personal best. Nice work.",
+                        subline = "Nice work. You can set it on the summary.",
                         deltaChip = "+$gain W vs $prev W",
                     )
                 }
@@ -201,7 +203,7 @@ internal data class FtpFinishModel(
                     derivedFtp = ftp,
                     previousFtp = prev,
                     eyebrow = "Test done",
-                    subline = "Saved. You can choose your FTP in the summary.",
+                    subline = "You can choose your FTP on the summary.",
                 )
             }
         }
@@ -211,42 +213,56 @@ internal data class FtpFinishModel(
 internal enum class FtpFinishStage { Flag, Card, Done }
 
 /**
+ * How far the finish moment for one test has got. Kept by the screen and not by [FtpFinishOverlay],
+ * which leaves it while the ride is paused: riders often stop pedaling right after the 20 minutes.
+ */
+@Stable
+internal class FtpFinishProgress(model: FtpFinishModel) {
+    var stage by mutableStateOf(if (model.showFlag) FtpFinishStage.Flag else FtpFinishStage.Card)
+
+    /** The result is shown as it ends up, without counting up or fireworks. */
+    var settled by mutableStateOf(false)
+}
+
+/**
  * End-of-20-min FTP finish moment rendered in the upper-center zone above the cooldown metrics:
  * 1. Checkered finish line flag rises, flaps left/right with real cloth ripple (30 fps), and tucks down.
  * 2. Clean dark FTP result card fades/scales in with NO screen flash; beating previous FTP plays a
  *    compact gold/green spark burst + crown clipped strictly to this zone so metrics stay clear.
  * 3. Tap anywhere on the flag/card to advance or dismiss; auto-clears cleanly into calm cooldown.
+ * 4. Interrupted by a pause, it comes back with the result, never with the flag again.
  */
 @Composable
 internal fun FtpFinishOverlay(
     model: FtpFinishModel,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    progress: FtpFinishProgress = remember(model) { FtpFinishProgress(model) },
     forcedStage: FtpFinishStage? = null,
     forcedFlagSec: Float? = null,
     forcedCardClockSec: Float? = null,
 ) {
-    var stage by remember(model) {
-        mutableStateOf(
-            forcedStage ?: if (model.showFlag) FtpFinishStage.Flag else FtpFinishStage.Card,
-        )
+    DisposableEffect(progress) {
+        onDispose {
+            if (progress.stage == FtpFinishStage.Flag) progress.stage = FtpFinishStage.Card
+            progress.settled = true
+        }
     }
-    var skippedToSettled by remember(model) { mutableStateOf(forcedStage != null) }
 
-    val activeStage = forcedStage ?: stage
+    val activeStage = forcedStage ?: progress.stage
     if (activeStage == FtpFinishStage.Done) return
 
     LaunchedEffect(model, activeStage, forcedStage) {
         if (forcedStage != null) return@LaunchedEffect
         val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         if (motionScale <= 0f && activeStage == FtpFinishStage.Flag) {
-            skippedToSettled = true
-            stage = FtpFinishStage.Card
+            progress.settled = true
+            progress.stage = FtpFinishStage.Card
             return@LaunchedEffect
         }
         if (activeStage == FtpFinishStage.Card) {
             delay(model.cardHoldMs)
-            stage = FtpFinishStage.Done
+            progress.stage = FtpFinishStage.Done
             onFinished()
         }
     }
@@ -257,13 +273,13 @@ internal fun FtpFinishOverlay(
             .clipToBounds()
             .clickable(interactionSource = interaction, indication = null) {
                 if (forcedStage != null) return@clickable
-                when (stage) {
+                when (progress.stage) {
                     FtpFinishStage.Flag -> {
-                        skippedToSettled = true
-                        stage = FtpFinishStage.Card
+                        progress.settled = true
+                        progress.stage = FtpFinishStage.Card
                     }
                     FtpFinishStage.Card -> {
-                        stage = FtpFinishStage.Done
+                        progress.stage = FtpFinishStage.Done
                         onFinished()
                     }
                     FtpFinishStage.Done -> Unit
@@ -276,8 +292,8 @@ internal fun FtpFinishOverlay(
                 CheckeredFinishFlag(
                     forcedTimeSec = forcedFlagSec,
                     onDone = {
-                        if (forcedStage == null && stage == FtpFinishStage.Flag) {
-                            stage = FtpFinishStage.Card
+                        if (forcedStage == null && progress.stage == FtpFinishStage.Flag) {
+                            progress.stage = FtpFinishStage.Card
                         }
                     },
                 )
@@ -285,7 +301,7 @@ internal fun FtpFinishOverlay(
             FtpFinishStage.Card -> {
                 FtpFinishResultCard(
                     model = model,
-                    settledImmediately = skippedToSettled,
+                    settledImmediately = progress.settled || forcedStage != null,
                     forcedClockSec = forcedCardClockSec,
                 )
             }
@@ -496,7 +512,7 @@ private fun FtpFinishResultCard(
                 .padding(horizontal = OrSpacing.xl, vertical = OrSpacing.md),
         ) {
             Text(
-                text = "Test finished · Ride saved without an FTP score",
+                text = "Test finished · No FTP score",
                 style = OrType.Subtitle,
                 color = OrColors.OnBackground,
                 textAlign = TextAlign.Center,
