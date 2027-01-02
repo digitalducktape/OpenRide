@@ -13,8 +13,14 @@ import dev.digitalducktape.openride.core.data.RideRepository
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
 import dev.digitalducktape.openride.core.sensor.ConnectionState
 import dev.digitalducktape.openride.core.telemetry.RideEntry
+import dev.digitalducktape.openride.ui.ride.CheckeredFlagMath
+import dev.digitalducktape.openride.ui.ride.FtpFinishKind
+import dev.digitalducktape.openride.ui.ride.FtpFinishModel
 import dev.digitalducktape.openride.ui.ride.FtpTestHudLabels
+import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.IntervalLabels
 import dev.digitalducktape.openride.ui.ride.RideSummaryViewModel
+import dev.digitalducktape.openride.ui.ride.miniFireworksOffsetPx
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -32,10 +38,11 @@ class FtpTestWorkoutTest {
     @get:Rule val database = InMemoryDatabaseRule()
 
     @Test
-    fun `default 20-min FTP test has 39-minute structure, locked scored block, and expected cues`() {
+    fun `default 20-min FTP test has 39-minute structure, 4-step cooldown, locked scored block, and expected cues`() {
         val test = FtpTestWorkout(targetFtpWatts = 200)
         assertEquals(39 * 60, test.totalSec)
-        assertEquals(10, test.segments.size)
+        assertEquals(13, test.segments.size) // warm-up + 3*(opener+easy) + settle + scored + 4 cooldown steps
+        assertEquals(4, test.cooldownStepCount)
         assertEquals(211, test.targetScoredAvgWatts) // 200 / 0.95 = 210.52 -> 211
 
         val scored = test.scoredSegment!!
@@ -44,17 +51,32 @@ class FtpTestWorkoutTest {
         assertFalse(scored.skippable)
         assertTrue(scored.scored)
 
+        val cooldownSteps = test.segments.filter { it.kind == IntervalKind.Cooldown }
+        assertEquals(listOf(90, 90, 60, 60), cooldownSteps.map { it.durationSec })
+        assertEquals(listOf(85..95, 75..85, 65..75, 55..65), cooldownSteps.map { it.effectiveCadence })
+        assertEquals(listOf(25, 20, 15, 10), cooldownSteps.map { it.maxResistancePct })
+        assertEquals(listOf(false, true, true, true), cooldownSteps.map { it.quietTransition })
+        assertTrue(cooldownSteps.all { it.gentleCadence })
+
         // Cannot skip out of the scored block, and cannot skip back into it from cooldown.
         assertEquals(scored.startSec + 100, test.skipForward(scored.startSec + 100))
         assertEquals(scored.startSec + 100, test.skipBack(scored.startSec + 100))
         assertEquals(scored.endSec, test.skipBack(scored.endSec + 2))
 
-        // Key audio cues during the test.
+        // Key audio cues during the test and stepped cooldown (no 3-2-1 before steps 2..4, soft CooldownStep chime on boundary).
         assertEquals(IntervalBeep.Countdown, test.beepAt(scored.startSec - 1))
         assertEquals(IntervalBeep.Go, test.beepAt(scored.startSec))
         assertEquals(IntervalBeep.HalfwayTick, test.beepAt(scored.startSec + 600))
         assertEquals(IntervalBeep.FinalMinuteTick, test.beepAt(scored.endSec - 60))
         assertEquals(IntervalBeep.EaseOff, test.beepAt(scored.endSec))
+
+        val step2Start = cooldownSteps[1].startSec
+        assertNull(test.beepAt(step2Start - 3))
+        assertNull(test.beepAt(step2Start - 2))
+        assertNull(test.beepAt(step2Start - 1))
+        assertEquals(IntervalBeep.CooldownStep, test.beepAt(step2Start))
+        assertEquals(IntervalBeep.CooldownStep, test.beepAt(cooldownSteps[2].startSec))
+        assertEquals(IntervalBeep.CooldownStep, test.beepAt(cooldownSteps[3].startSec))
     }
 
     @Test
@@ -94,8 +116,11 @@ class FtpTestWorkoutTest {
         advanceTimeBy(10_000)
         runCurrent()
 
-        // Now in cooldown; coast for 2s then end ride early during cooldown.
+        // Now in cooldown; live completedOutcome is already latched with exact final FTP score!
         assertFalse(manager.ftpTestLive.value!!.inScoredBlock)
+        assertEquals(FtpTestStatus.VALID, manager.ftpTestLive.value!!.completedOutcome?.status)
+        assertEquals(220, manager.ftpTestLive.value!!.completedOutcome?.scoredAvgWatts)
+        assertEquals(209, manager.ftpTestLive.value!!.completedDerivedFtpWatts)
         source.setMetrics(cadenceRpm = 60, resistancePercent = 20, powerWatts = 50, speedMph = 10.0)
         advanceTimeBy(2_000)
         runCurrent()
@@ -317,5 +342,91 @@ class FtpTestWorkoutTest {
         assertEquals(FtpTestHudLabels.BandStatus.OnTrack, FtpTestHudLabels.bandStatus(205, 200))
         assertEquals(FtpTestHudLabels.BandStatus.Above, FtpTestHudLabels.bandStatus(215, 200))
         assertEquals(FtpTestHudLabels.BandStatus.Below, FtpTestHudLabels.bandStatus(185, 200))
+    }
+
+    @Test
+    fun `FTP finish model, checkered flag math, and header status cover all 4 outcome cases cleanly`() {
+        val validHigh = FtpTestOutcome(FtpTestStatus.VALID, scoredAvgWatts = 245) // 233 W
+        val newBest = FtpFinishModel.from(validHigh, previousFtp = 224)
+        assertEquals(FtpFinishKind.NewBest, newBest.kind)
+        assertTrue(newBest.showFlag)
+        assertEquals("+9 W vs 224 W", newBest.deltaChip)
+
+        val baseline = FtpFinishModel.from(FtpTestOutcome(FtpTestStatus.VALID, 236), previousFtp = null)
+        assertEquals(FtpFinishKind.FirstBaseline, baseline.kind)
+        assertTrue(baseline.showFlag)
+        assertEquals(224, baseline.derivedFtp)
+
+        val lower = FtpFinishModel.from(FtpTestOutcome(FtpTestStatus.VALID, 220), previousFtp = 224)
+        assertEquals(FtpFinishKind.Completed, lower.kind)
+        assertTrue(lower.showFlag)
+        assertNull(lower.deltaChip)
+
+        val invalid = FtpFinishModel.from(FtpTestOutcome(FtpTestStatus.PAUSED_TOO_LONG, null), previousFtp = 224)
+        assertEquals(FtpFinishKind.Invalid, invalid.kind)
+        assertFalse(invalid.showFlag)
+
+        // Checkered flag math rises from small, waves in the middle, and tucks cleanly back down.
+        assertEquals(0f, CheckeredFlagMath.alpha(0f), 0.01f)
+        assertEquals(1f, CheckeredFlagMath.alpha(1.2f), 0.01f)
+        assertEquals(0f, CheckeredFlagMath.alpha(CheckeredFlagMath.TOTAL_SEC), 0.01f)
+        assertTrue(CheckeredFlagMath.scale(1.2f) > CheckeredFlagMath.scale(0f))
+        assertTrue(CheckeredFlagMath.waveEnv(1.2f) > 0.95f)
+        assertEquals(0f, CheckeredFlagMath.waveEnv(0.1f), 0.01f)
+
+        // Narrow-stage fireworks helper returns null cleanly instead of throwing IllegalArgumentException.
+        assertNull(miniFireworksOffsetPx(widthPx = 420f, reachPx = 74f, minOffsetPx = 212f))
+        assertTrue((miniFireworksOffsetPx(widthPx = 680f, reachPx = 74f, minOffsetPx = 212f) ?: 0f) >= 212f)
+
+        // Header status updates across warm-up -> measuring FTP -> test done.
+        val test = FtpTestWorkout(targetFtpWatts = 224)
+        val warmUpState = InRideUiState(elapsedSec = 60, sessionState = RideSessionState.Active, goal = RideGoal.FtpTest(test))
+        assertEquals("● Test starts in 13:00", IntervalLabels.ftpHeaderStatus(warmUpState)?.text)
+
+        val scoredState = warmUpState.copy(
+            elapsedSec = 900,
+            ftpTestLive = FtpTestLiveState(
+                inScoredBlock = true, scoredElapsedSec = 60, scoredDurationSec = 1200,
+                scoredAvgWatts = 240, live3sWatts = 242, targetWatts = 236, currentProfileFtp = 224,
+                projectedFtpWatts = null, pacingPrompt = "", manualPauseExceeded = false, tooHotWarningActive = false,
+            ),
+        )
+        assertEquals("● Measuring FTP", IntervalLabels.ftpHeaderStatus(scoredState)?.text)
+
+        val cooldownState = scoredState.copy(
+            elapsedSec = 2050,
+            ftpTestLive = scoredState.ftpTestLive!!.copy(inScoredBlock = false, completedOutcome = validHigh),
+        )
+        assertEquals("✓ Test done · FTP 233 W (+9)", IntervalLabels.ftpHeaderStatus(cooldownState)?.text)
+    }
+
+    @Test
+    fun `flash events fire on automatic transitions and cooldown steps, never on countdowns or manual skips`() = runTest {
+        val rideRepo = RideRepository(database.db, database.db.rideDao())
+        val profileId = ProfileRepository(database.db.profileDao()).createProfile(
+            Profile(name = "Sam", avatarEmoji = "🚴", avatarColor = 0xFF00AAFF.toInt(), weightKg = 75.0, ftp = 200),
+        )
+        val source = FakeBikeDataSource()
+        val manager = RideSessionManager(source, rideRepo, backgroundScope)
+        val flashes = mutableListOf<GuidedFlashEvent>()
+        val collectJob = backgroundScope.launch { manager.guidedFlashEvents.collect { flashes += it } }
+
+        val test = FtpTestWorkout(
+            targetFtpWatts = 200, warmUpSec = 5, openerRounds = 0, openerSec = 0,
+            openerRecoverySec = 0, settleSec = 0, scoredSec = 5, cooldownSec = 40,
+        )
+        manager.requestFtpTest(profileId, test, RideEntry.HOME_QUICK_START, route = false)
+        source.setMetrics(90, 45, 220, 20.0)
+
+        // Manual skip into scored block -> must NOT emit a flash event!
+        manager.skipInterval(forward = true)
+        runCurrent()
+        assertTrue("Manual skip must not flash", flashes.isEmpty())
+
+        // Tick 5s to complete scored block (EaseOff flash) + 12s into cooldown step 2 (CooldownStep flash).
+        advanceTimeBy(17_000); runCurrent()
+        assertEquals(listOf(IntervalBeep.EaseOff, IntervalBeep.CooldownStep), flashes.map { it.beep })
+        assertFalse(flashes.any { it.beep == IntervalBeep.Countdown })
+        collectJob.cancel()
     }
 }

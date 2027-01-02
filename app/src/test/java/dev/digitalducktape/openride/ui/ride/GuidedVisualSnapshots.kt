@@ -20,10 +20,13 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.music.NowPlaying
 import dev.digitalducktape.openride.core.ride.FtpTestLiveState
+import dev.digitalducktape.openride.core.ride.FtpTestOutcome
 import dev.digitalducktape.openride.core.ride.FtpTestPhase
 import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.GoalCompletion
+import dev.digitalducktape.openride.core.ride.GuidedFlashEvent
 import dev.digitalducktape.openride.core.ride.IntervalBeep
+import dev.digitalducktape.openride.core.ride.IntervalKind
 import dev.digitalducktape.openride.core.ride.IntervalSpec
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
 import dev.digitalducktape.openride.core.ride.LiveAggregates
@@ -144,6 +147,11 @@ class GuidedVisualSnapshots {
 
         var state by mutableStateOf(base)
         var flash by mutableStateOf<IntervalBeep?>(null)
+        var flashEvent by mutableStateOf<GuidedFlashEvent?>(null)
+        var finishModel by mutableStateOf<FtpFinishModel?>(null)
+        var finishStage by mutableStateOf<FtpFinishStage?>(null)
+        var flagSec by mutableStateOf<Float?>(null)
+        var cardClockSec by mutableStateOf<Float?>(null)
         val sampleTrack = NowPlaying(
             title = "Lose Yourself (Remastered)",
             artist = "Eminem",
@@ -162,6 +170,11 @@ class GuidedVisualSnapshots {
                     onEndRide = {},
                     onStayPaused = {},
                     activeCueFlash = flash,
+                    flashEvent = flashEvent,
+                    ftpFinishModel = finishModel,
+                    forcedFtpFinishStage = finishStage,
+                    forcedFtpFlagSec = flagSec,
+                    forcedFtpCardClockSec = cardClockSec,
                     dockedMusicPanel = {
                         NowPlayingDockedCard(
                             playing = sampleTrack,
@@ -274,6 +287,64 @@ class GuidedVisualSnapshots {
         )
         compose.mainClock.advanceTimeBy(250L)
         save(dir, "inride-ftp-final-minute")
+
+        // 5b3. FTP Test warm-up (proves `○ Test starts in 12:20` + focal `4–5 / 10 · Easy, building` pill)
+        state = base.copy(
+            elapsedSec = 100,
+            goal = RideGoal.FtpTest(ftpTest),
+            metrics = BikeMetrics(cadenceRpm = 88, resistancePercent = 32, powerWatts = 132, speedMph = 17.5),
+            ftpTestLive = FtpTestLiveState(
+                inScoredBlock = false, scoredElapsedSec = 0, scoredDurationSec = 1200,
+                scoredAvgWatts = 0, live3sWatts = 132, targetWatts = ftpTest.targetScoredAvgWatts,
+                currentProfileFtp = 215, projectedFtpWatts = null, pacingPrompt = "",
+                manualPauseExceeded = false, tooHotWarningActive = false,
+            ),
+        )
+        compose.mainClock.advanceTimeBy(300L)
+        save(dir, "inride-ftp-warmup")
+
+        // 5b4. End of 20-min test: Checkered Finish Flag mid-flap (s = 1.15s) over cooldown metrics
+        val newBestOutcome = FtpTestOutcome(FtpTestStatus.VALID, scoredAvgWatts = 245) // 233 W vs 215 W (+18 W)
+        val cooldownLive = FtpTestLiveState(
+            inScoredBlock = false, scoredElapsedSec = 1200, scoredDurationSec = 1200,
+            scoredAvgWatts = 245, live3sWatts = 88, targetWatts = ftpTest.targetScoredAvgWatts,
+            currentProfileFtp = 215, projectedFtpWatts = 233, pacingPrompt = "",
+            manualPauseExceeded = false, tooHotWarningActive = false,
+            completedOutcome = newBestOutcome,
+        )
+        state = base.copy(
+            elapsedSec = 2_042,
+            goal = RideGoal.FtpTest(ftpTest),
+            metrics = BikeMetrics(cadenceRpm = 90, resistancePercent = 22, powerWatts = 88, speedMph = 14.8),
+            ftpTestLive = cooldownLive,
+        )
+        finishModel = FtpFinishModel.from(newBestOutcome, previousFtp = 215)
+        finishStage = FtpFinishStage.Flag
+        flagSec = 1.15f
+        compose.mainClock.advanceTimeBy(100L)
+        save(dir, "inride-ftp-finish-flag")
+
+        // 5b5. End of 20-min test: New FTP PR Celebration card + crown + mini fireworks burst
+        finishStage = FtpFinishStage.Card
+        cardClockSec = 1.35f
+        compose.mainClock.advanceTimeBy(100L)
+        save(dir, "inride-ftp-finish-pr-card")
+
+        // 5b6. Stepped Cooldown Step 2 (`Ease down · max 20%`, 4 descending stairs, gentle cadence + max 20% caption + soft blue edge flash)
+        finishModel = null
+        finishStage = null
+        flagSec = null
+        cardClockSec = null
+        state = base.copy(
+            elapsedSec = 2_130,
+            goal = RideGoal.FtpTest(ftpTest),
+            metrics = BikeMetrics(cadenceRpm = 80, resistancePercent = 18, powerWatts = 74, speedMph = 13.5),
+            ftpTestLive = cooldownLive,
+        )
+        flashEvent = GuidedFlashEvent(id = 1L, beep = IntervalBeep.CooldownStep, incomingKind = IntervalKind.Cooldown)
+        compose.mainClock.advanceTimeBy(160L)
+        save(dir, "inride-ftp-cooldown-step2")
+        flashEvent = null
 
         // 5c. Workout complete inline prompt (pedaling)
         state = base.copy(
@@ -405,7 +476,7 @@ class GuidedVisualSnapshots {
                                     id = 2, profileId = 1, startEpochMs = 1_798_329_600_000L, durationSec = 2340,
                                     avgCadence = 89, maxCadence = 102, avgPower = 198, maxPower = 264, avgResistance = 46,
                                     outputKj = 463.0, calories = 445,
-                                    ftpTestScoredAvgWatts = 236, ftpTestStatus = FtpTestStatus.VALID,
+                                    ftpTestScoredAvgWatts = 245, ftpTestStatus = FtpTestStatus.VALID,
                                     workoutJson = ftpRec.encode(),
                                 ),
                                 samples = samples,

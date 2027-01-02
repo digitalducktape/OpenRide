@@ -35,6 +35,12 @@ data class FtpTestWorkout(
             targetPctFtp: Double? = null,
             skippable: Boolean = true,
             scored: Boolean = false,
+            cadenceTarget: IntRange? = null,
+            maxResistancePct: Int? = null,
+            gentleCadence: Boolean = false,
+            quietTransition: Boolean = false,
+            effortCue: String? = null,
+            blockHeightOverride: Float? = null,
         ) {
             if (durationSec <= 0) return
             add(
@@ -47,17 +53,46 @@ data class FtpTestWorkout(
                     targetPctFtp = targetPctFtp,
                     skippable = skippable,
                     scored = scored,
+                    cadenceTarget = cadenceTarget,
+                    maxResistancePct = maxResistancePct,
+                    gentleCadence = gentleCadence,
+                    quietTransition = quietTransition,
+                    effortCue = effortCue,
+                    blockHeightOverride = blockHeightOverride,
                 ),
             )
             start += durationSec
         }
 
-        addSegment(IntervalKind.WarmUp, warmUpSec, label = "Warm-up")
+        addSegment(
+            kind = IntervalKind.WarmUp,
+            durationSec = warmUpSec,
+            label = "Warm-up",
+            effortCue = "4–5 / 10 · Easy, building",
+        )
         for (round in 1..openerRounds) {
-            addSegment(IntervalKind.Hard, openerSec, label = "Opener", round = round, targetPctFtp = 1.0)
-            addSegment(IntervalKind.Recovery, openerRecoverySec, label = "Easy", round = round)
+            addSegment(
+                kind = IntervalKind.Hard,
+                durationSec = openerSec,
+                label = "Opener",
+                round = round,
+                targetPctFtp = 1.0,
+                effortCue = "8 / 10 · Short push",
+            )
+            addSegment(
+                kind = IntervalKind.Recovery,
+                durationSec = openerRecoverySec,
+                label = "Easy",
+                round = round,
+                effortCue = "2–3 / 10 · Easy spin",
+            )
         }
-        addSegment(IntervalKind.Recovery, settleSec, label = "Settle")
+        addSegment(
+            kind = IntervalKind.Recovery,
+            durationSec = settleSec,
+            label = "Settle",
+            effortCue = "2–3 / 10 · Settle in",
+        )
         addSegment(
             kind = IntervalKind.Scored,
             durationSec = scoredSec,
@@ -65,9 +100,40 @@ data class FtpTestWorkout(
             targetPctFtp = 1.0 / FTP_FACTOR,
             skippable = false,
             scored = true,
+            effortCue = "All-out steady",
         )
-        addSegment(IntervalKind.Cooldown, cooldownSec, label = "Cooldown")
+        if (cooldownSec >= MIN_STEPPED_COOLDOWN_SEC) {
+            val stepDurations = splitCooldownSteps(cooldownSec)
+            COOLDOWN_STEPS.forEachIndexed { idx, spec ->
+                addSegment(
+                    kind = IntervalKind.Cooldown,
+                    durationSec = stepDurations[idx],
+                    label = spec.label,
+                    round = idx + 1,
+                    cadenceTarget = spec.cadence,
+                    maxResistancePct = spec.maxResistancePct,
+                    gentleCadence = true,
+                    quietTransition = idx > 0,
+                    effortCue = "${spec.label} · ${spec.subCue}",
+                    blockHeightOverride = spec.blockHeight,
+                )
+            }
+        } else if (cooldownSec > 0) {
+            val first = COOLDOWN_STEPS.first()
+            addSegment(
+                kind = IntervalKind.Cooldown,
+                durationSec = cooldownSec,
+                label = "Cooldown",
+                cadenceTarget = first.cadence,
+                maxResistancePct = first.maxResistancePct,
+                gentleCadence = true,
+                effortCue = "${first.label} · ${first.subCue}",
+            )
+        }
     }
+
+    /** Number of cooldown segments in this workout (4 for the default 5-minute stepped cooldown). */
+    val cooldownStepCount: Int get() = segments.count { it.kind == IntervalKind.Cooldown }
 
     /** The scored 20-minute segment inside [segments]. */
     val scoredSegment: IntervalSegment? get() = segments.firstOrNull { it.scored }
@@ -81,9 +147,21 @@ data class FtpTestWorkout(
 
     override fun segmentTitle(segment: IntervalSegment): String = when {
         segment.scored -> "20-min FTP test"
+        segment.kind == IntervalKind.Cooldown && segment.round != null && cooldownStepCount > 1 ->
+            "Cooldown ${segment.round} of $cooldownStepCount"
         segment.round != null -> "${segment.displayLabel} ${segment.round} of $openerRounds"
         else -> segment.displayLabel
     }
+
+    /** One gentle step of the 4-stage post-FTP cooldown taper. */
+    data class CooldownStepSpec(
+        val label: String,
+        val subCue: String,
+        val cadence: IntRange,
+        val maxResistancePct: Int,
+        val blockHeight: Float,
+        val weight: Double,
+    )
 
     companion object {
         const val FTP_FACTOR = 0.95
@@ -94,6 +172,23 @@ data class FtpTestWorkout(
         const val DEFAULT_SETTLE_SEC = 3 * 60
         const val DEFAULT_SCORED_SEC = 20 * 60
         const val DEFAULT_COOLDOWN_SEC = 5 * 60
+        /** Cooldowns at least 40 s split cleanly into the 4 stepped taper stages (30/30/20/20%). */
+        const val MIN_STEPPED_COOLDOWN_SEC = 40
+
+        val COOLDOWN_STEPS: List<CooldownStepSpec> = listOf(
+            CooldownStepSpec(label = "Spin it out", subCue = "easy spin", cadence = 85..95, maxResistancePct = 25, blockHeight = 0.30f, weight = 0.30),
+            CooldownStepSpec(label = "Ease down", subCue = "light legs", cadence = 75..85, maxResistancePct = 20, blockHeight = 0.24f, weight = 0.30),
+            CooldownStepSpec(label = "Slow it down", subCue = "almost done", cadence = 65..75, maxResistancePct = 15, blockHeight = 0.18f, weight = 0.20),
+            CooldownStepSpec(label = "Slow spin", subCue = "keep turning", cadence = 55..65, maxResistancePct = 10, blockHeight = 0.12f, weight = 0.20),
+        )
+
+        internal fun splitCooldownSteps(totalCooldownSec: Int): List<Int> {
+            val first = (totalCooldownSec * COOLDOWN_STEPS[0].weight).roundToInt().coerceAtLeast(1)
+            val second = (totalCooldownSec * COOLDOWN_STEPS[1].weight).roundToInt().coerceAtLeast(1)
+            val third = (totalCooldownSec * COOLDOWN_STEPS[2].weight).roundToInt().coerceAtLeast(1)
+            val fourth = (totalCooldownSec - first - second - third).coerceAtLeast(1)
+            return listOf(first, second, third, fourth)
+        }
 
         /** Projected FTP becomes visible after 5 minutes of the scored block to avoid early noise. */
         const val PROJECTED_FTP_UNLOCK_SEC = 5 * 60
@@ -155,9 +250,12 @@ data class FtpTestLiveState(
     val manualPauseExceeded: Boolean,
     val tooHotWarningActive: Boolean,
     val phase: FtpTestPhase = FtpTestWorkout.phaseAt(scoredElapsedSec, scoredDurationSec),
+    /** Final scored outcome once the 20-minute block completes, using the exact [FtpTestScorer] rules. */
+    val completedOutcome: FtpTestOutcome? = null,
 ) {
     val scoredRemainingSec: Int get() = (scoredDurationSec - scoredElapsedSec).coerceAtLeast(0)
     val inFinalMinute: Boolean get() = inScoredBlock && scoredDurationSec >= 120 && scoredRemainingSec in 1..60
+    val completedDerivedFtpWatts: Int? get() = completedOutcome?.derivedFtpWatts
 }
 
 /** Final scored outcome of an [FtpTestWorkout] ride. */

@@ -10,6 +10,7 @@ import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
@@ -282,6 +283,15 @@ object GuidedTonePlayer {
                 silence(ms = 55, rate = safeRate),
                 sineTone(hz = 440.0, ms = 120, gain = 0.50, rate = safeRate),
             )
+            IntervalBeep.CooldownStep -> sineTone(
+                hz = 660.0,
+                ms = 140,
+                gain = 0.28,
+                rate = safeRate,
+                attackMs = 10,
+                releaseMs = 90,
+                expRelease = true,
+            )
         }
     }
 
@@ -292,13 +302,22 @@ object GuidedTonePlayer {
         rate: Int,
         attackMs: Int = FADE_MS,
         releaseMs: Int = FADE_MS,
+        expRelease: Boolean = false,
     ): ShortArray {
         val count = (rate * ms) / 1000
         val attackSamples = ((rate * attackMs) / 1000).coerceAtLeast(1)
         val releaseSamples = ((rate * releaseMs) / 1000).coerceAtLeast(1)
+        val releaseStart = (count - releaseSamples).coerceAtLeast(0)
         return ShortArray(count) { i ->
             val envIn = min(1.0, i.toDouble() / attackSamples)
-            val envOut = min(1.0, (count - 1 - i).toDouble() / releaseSamples)
+            val envOut = if (i < releaseStart) {
+                1.0
+            } else if (expRelease) {
+                val frac = (i - releaseStart).toDouble() / releaseSamples
+                if (i == count - 1) 0.0 else exp(-4.5 * frac)
+            } else {
+                min(1.0, (count - 1 - i).toDouble() / releaseSamples)
+            }
             val level = min(envIn, envOut) * gain
             (sin(2.0 * PI * hz * i / rate) * level * Short.MAX_VALUE).toInt().toShort()
         }

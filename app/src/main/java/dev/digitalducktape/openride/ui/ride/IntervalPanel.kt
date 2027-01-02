@@ -4,9 +4,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,9 +23,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,13 +35,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.GuidedAudioPrefs
 import dev.digitalducktape.openride.core.ride.GuidedTonePlayer
 import dev.digitalducktape.openride.core.ride.GuidedWorkout
@@ -38,6 +54,7 @@ import dev.digitalducktape.openride.core.ride.IntervalCue
 import dev.digitalducktape.openride.core.ride.IntervalKind
 import dev.digitalducktape.openride.core.ride.IntervalSegment
 import dev.digitalducktape.openride.core.ride.IntervalWorkout
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.ui.designsystem.OrColors
@@ -68,12 +85,65 @@ object IntervalLabels {
     fun next(segment: IntervalSegment?): String =
         segment?.let { "Next: ${it.displayLabel} · ${length(it.durationSec)}" } ?: "Last part"
 
+    /** Focal effort cue shown in the centered pill above the ride metrics. */
+    fun effortCue(segment: IntervalSegment): String = segment.effortCue ?: when (segment.kind) {
+        IntervalKind.WarmUp -> "4–5 / 10 · Easy, building"
+        IntervalKind.Hard -> "8–9 / 10 · Hard"
+        IntervalKind.Recovery -> "2–3 / 10 · Easy"
+        IntervalKind.Cooldown -> "Easy spin"
+        IntervalKind.Scored -> "All-out steady"
+    }
+
+    /** Clean top-left subline describing what follows (no duplicate effort text). */
+    fun nextLine(cue: IntervalCue, workout: GuidedWorkout): String {
+        if (cue.segment.scored) return "Best steady effort you can hold"
+        val next = cue.next ?: return if (workout is FtpTestWorkout) "Ride complete next" else "Last part"
+        if (next.scored) return "Next: 20-min FTP test"
+        if (cue.segment.kind == IntervalKind.Cooldown && next.kind == IntervalKind.Cooldown) {
+            return "Next: ${next.displayLabel}"
+        }
+        return "Next: ${length(next.durationSec)} ${next.displayLabel.lowercase()}"
+    }
+
     /** "Effort 8–9 / 10, then 3 min recovery": what this part asks for and what follows it. */
     fun ask(cue: IntervalCue): String {
         val kind = cue.segment.kind
         val effort = if (kind.effort.first().isDigit()) "Effort ${kind.effort}" else kind.effort
         if (cue.segment.scored && cue.remainingSec > GuidedWorkout.FINAL_MINUTE_SEC) return effort
         return effort + (cue.next?.let { ", then ${length(it.durationSec)} ${it.displayLabel.lowercase()}" } ?: ", last part")
+    }
+
+    fun cadence(range: IntRange): String = "${range.first}–${range.last}"
+
+    /** Header status replacing `● Recording` during an FTP test so scoring state is unmistakable. */
+    data class HeaderStatus(val text: String, val tone: HeaderStatusTone)
+
+    enum class HeaderStatusTone { Muted, Warning, Success }
+
+    fun ftpHeaderStatus(uiState: InRideUiState): HeaderStatus? {
+        val test = (uiState.goal as? RideGoal.FtpTest)?.workout ?: return null
+        if (uiState.isPaused) {
+            return HeaderStatus("❚❚ Paused", HeaderStatusTone.Warning)
+        }
+        val live = uiState.ftpTestLive
+        if (live?.inScoredBlock == true) {
+            return HeaderStatus("● Measuring FTP", HeaderStatusTone.Warning)
+        }
+        val scored = test.scoredSegment
+        val pos = uiState.intervalPositionSec
+        if (scored != null && pos < scored.startSec) {
+            val untilSec = (scored.startSec - pos).coerceAtLeast(1)
+            return HeaderStatus("● Test starts in ${TimeFormat.elapsed(untilSec)}", HeaderStatusTone.Muted)
+        }
+        val completed = live?.completedOutcome
+        val derived = completed?.derivedFtpWatts
+        return if (derived != null) {
+            val prev = live.currentProfileFtp?.takeIf { it > 0 }
+            val delta = prev?.let { derived - it }?.takeIf { it > 0 }?.let { " (+$it)" }.orEmpty()
+            HeaderStatus("✓ Test done · FTP $derived W$delta", HeaderStatusTone.Success)
+        } else {
+            HeaderStatus("✓ Test done · Not scored", HeaderStatusTone.Muted)
+        }
     }
 
     /** "4 × 4 min", for Home's goal button. */
@@ -187,29 +257,129 @@ internal fun GuidedAudioCueSection(
  * samples, amber when paused (never gray and never flashing).
  */
 @Composable
-internal fun RecordingIndicator(isPaused: Boolean, modifier: Modifier = Modifier) {
-    if (isPaused) {
+internal fun RecordingIndicator(
+    isPaused: Boolean,
+    modifier: Modifier = Modifier,
+    ftpStatus: IntervalLabels.HeaderStatus? = null,
+) {
+    if (ftpStatus != null) {
+        val color = when (ftpStatus.tone) {
+            IntervalLabels.HeaderStatusTone.Muted -> OrColors.OnSurfaceMuted
+            IntervalLabels.HeaderStatusTone.Warning -> OrColors.Warning
+            IntervalLabels.HeaderStatusTone.Success -> OrColors.Success
+        }
+        OrEyebrow(ftpStatus.text, color = color, modifier = modifier)
+    } else if (isPaused) {
         OrEyebrow("❚❚ Paused", color = OrColors.Warning, modifier = modifier)
     } else {
         OrEyebrow("● Recording", color = OrColors.Success, modifier = modifier)
     }
 }
 
-/** A guided workout in the timer's place: what's left of this part, what it asks for, total/remaining workout time, and recording status. */
+private val EffortCuePillShape = RoundedCornerShape(16.dp)
+
+/**
+ * Prominent centered effort target pill rendered above Cadence / Output / Resistance for all
+ * non-scored guided segments (Intervals + FTP warm-up/openers/settle/cooldown) so the rider's
+ * target effort is a focal point rather than buried in the top-left corner.
+ */
+@Composable
+internal fun GuidedEffortCuePill(
+    cue: IntervalCue,
+    modifier: Modifier = Modifier,
+) {
+    val popScale = remember { Animatable(1f) }
+    var lastSegIndex by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(cue.index) {
+        if (lastSegIndex != null && lastSegIndex != cue.index) {
+            popScale.snapTo(1f)
+            popScale.animateTo(1.06f, animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+            popScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow))
+        }
+        lastSegIndex = cue.index
+    }
+
+    AnimatedContent(
+        targetState = cue.segment,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+        label = "guided-effort-cue",
+        modifier = modifier,
+    ) { seg ->
+        val accent = intervalColor(seg.kind)
+        val raw = IntervalLabels.effortCue(seg)
+        val parts = raw.split(" · ", limit = 2)
+        val primary = parts[0]
+        val secondary = parts.getOrNull(1)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrSpacing.sm),
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                }
+                .clip(EffortCuePillShape)
+                .background(accent.copy(alpha = 0.18f))
+                .border(2.dp, accent, EffortCuePillShape)
+                .padding(horizontal = OrSpacing.xl, vertical = OrSpacing.sm + 2.dp),
+        ) {
+            Text(
+                text = primary,
+                fontSize = 28.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.5.sp,
+                color = OrColors.OnBackground,
+                maxLines = 1,
+            )
+            if (!secondary.isNullOrBlank()) {
+                Text(
+                    text = "·",
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent.copy(alpha = 0.75f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = secondary,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** A guided workout in the timer's place: what's left of this part, what follows, total/remaining workout time, and status. */
 @Composable
 internal fun IntervalHeader(uiState: InRideUiState, cue: IntervalCue) {
     val workout = uiState.guidedWorkout ?: return
     val totalLeftSec = (workout.totalSec - uiState.intervalPositionSec).coerceAtLeast(0)
+    val ftpStatus = IntervalLabels.ftpHeaderStatus(uiState)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
         Text(IntervalLabels.countdown(cue.remainingSec), style = OrType.MetricPrimary, color = intervalColor(cue.segment.kind), maxLines = 1)
         Column {
             Text(IntervalLabels.name(cue.segment, workout), style = OrType.ScreenTitle, color = OrColors.OnBackground, maxLines = 1)
-            Text(IntervalLabels.ask(cue), style = OrType.Body, color = OrColors.OnSurfaceMuted, maxLines = 1)
+            Text(
+                text = IntervalLabels.nextLine(cue, workout),
+                style = OrType.Body,
+                color = OrColors.OnBackground.copy(alpha = 0.85f),
+                maxLines = 1,
+            )
             Row(Modifier.padding(top = OrSpacing.xs), Arrangement.spacedBy(OrSpacing.sm)) {
                 OrEyebrow("Elapsed ${TimeFormat.elapsed(uiState.elapsedSec)}", modifier = Modifier.alignByBaseline())
                 OrEyebrow("· ${TimeFormat.elapsed(totalLeftSec)} left", modifier = Modifier.alignByBaseline())
                 if (uiState.sessionState == RideSessionState.Active || uiState.autoPaused) {
-                    RecordingIndicator(isPaused = uiState.isPaused, modifier = Modifier.alignByBaseline())
+                    RecordingIndicator(
+                        isPaused = uiState.isPaused,
+                        ftpStatus = ftpStatus,
+                        modifier = Modifier.alignByBaseline(),
+                    )
                 }
             }
         }
@@ -227,12 +397,13 @@ internal fun IntervalSkipButtons(
     backLabel: String = "Previous interval",
     backEnabled: Boolean = true,
     showNext: Boolean = true,
+    nextLabel: String = "Next interval",
     nextEnabled: Boolean = true,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
         OrSecondaryButton(backLabel, enabled = backEnabled, onClick = { onSkip(false) })
         if (showNext) {
-            OrSecondaryButton("Next interval", enabled = nextEnabled, onClick = { onSkip(true) })
+            OrSecondaryButton(nextLabel, enabled = nextEnabled, onClick = { onSkip(true) })
         }
     }
 }

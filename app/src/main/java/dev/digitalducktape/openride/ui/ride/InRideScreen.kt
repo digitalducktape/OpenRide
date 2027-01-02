@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -33,17 +34,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.digitalducktape.openride.core.ride.FtpTestPhase
 import dev.digitalducktape.openride.core.ride.FtpTestWorkout
 import dev.digitalducktape.openride.core.ride.GoalCompletion
+import dev.digitalducktape.openride.core.ride.GuidedFlashEvent
 import dev.digitalducktape.openride.core.ride.GuidedWorkout
 import dev.digitalducktape.openride.core.ride.IntervalBeep
 import dev.digitalducktape.openride.core.ride.IntervalKind
@@ -70,6 +74,8 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.ui.designsystem.zoneColor
 import dev.digitalducktape.openride.ui.music.NowPlayingDocked
 import dev.digitalducktape.openride.ui.music.NowPlayingPanel
+import androidx.compose.animation.core.FastOutSlowInEasing
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -93,12 +99,21 @@ fun InRideScreen(
     val uiState by viewModel.uiState.collectAsState(initial = remember { viewModel.currentRide() })
     val scope = rememberCoroutineScope()
     var showEndConfirmation by remember { mutableStateOf(false) }
-    var activeCueFlash by remember { mutableStateOf<IntervalBeep?>(null) }
+    var latestFlashEvent by remember { mutableStateOf<GuidedFlashEvent?>(null) }
     LaunchedEffect(viewModel) {
-        viewModel.guidedCueEvents.collect { cue ->
-            activeCueFlash = cue
-            delay(650L)
-            if (activeCueFlash == cue) activeCueFlash = null
+        viewModel.guidedFlashEvents.collect { event ->
+            latestFlashEvent = event
+        }
+    }
+    var ftpFinishModel by remember { mutableStateOf<FtpFinishModel?>(null) }
+    val completedFtpOutcome = uiState.ftpTestLive?.completedOutcome
+    LaunchedEffect(completedFtpOutcome) {
+        if (completedFtpOutcome != null && !viewModel.ftpFinishCelebrated) {
+            viewModel.ftpFinishCelebrated = true
+            ftpFinishModel = FtpFinishModel.from(
+                outcome = completedFtpOutcome,
+                previousFtp = uiState.ftpTestLive?.currentProfileFtp,
+            )
         }
     }
     RideBackHandler(
@@ -133,7 +148,9 @@ fun InRideScreen(
         onEndRide = { showEndConfirmation = true },
         onStayPaused = { viewModel.pause() },
         onSkipInterval = viewModel::skipInterval,
-        activeCueFlash = activeCueFlash,
+        flashEvent = latestFlashEvent,
+        ftpFinishModel = ftpFinishModel,
+        onDismissFtpFinish = { ftpFinishModel = null },
         onKeepRiding = viewModel::keepRidingAfterGoal,
         onFinishAndSave = { scope.launch { viewModel.endRide() } },
         modifier = modifier,
@@ -194,6 +211,12 @@ internal fun InRideContent(
     modifier: Modifier = Modifier,
     onSkipInterval: (forward: Boolean) -> Unit = {},
     activeCueFlash: IntervalBeep? = null,
+    flashEvent: GuidedFlashEvent? = null,
+    ftpFinishModel: FtpFinishModel? = null,
+    onDismissFtpFinish: () -> Unit = {},
+    forcedFtpFinishStage: FtpFinishStage? = null,
+    forcedFtpFlagSec: Float? = null,
+    forcedFtpCardClockSec: Float? = null,
     onKeepRiding: () -> Unit = {},
     onFinishAndSave: () -> Unit = onEndRide,
     race: TimedRace? = null,
@@ -215,20 +238,38 @@ internal fun InRideContent(
     // expand it back as 3-2-1 begins into Cooldown.
     val cue = uiState.intervalCue
     val inScoredBlock = uiState.ftpTestLive?.inScoredBlock == true
+    val inFtpCooldown = uiState.guidedWorkout is FtpTestWorkout && cue?.segment?.kind == IntervalKind.Cooldown
     val enteringScoredCountdown = cue?.next?.scored == true && cue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
     val exitingScoredCountdown = inScoredBlock && cue?.next?.kind == IntervalKind.Cooldown && cue.remainingSec <= GuidedWorkout.COUNTDOWN_SEC
     val useDockedMusic = (inScoredBlock && !exitingScoredCountdown) || enteringScoredCountdown
 
+    val ftpFinishActive = ftpFinishModel != null && showDashboard && !showingGoalComplete && !inScoredBlock
+    val suppressCountdownFinalLabel = ftpFinishModel?.showFlag == true && cue?.segment?.kind == IntervalKind.Cooldown
+
     // Single topStageOwner: GuidedCountdownStage owns the top-center slot during 3-2-1 and the
-    // initial 2 s of GO! / COOL DOWN, so FtpTopCueSlot yields cleanly with zero overlap.
+    // initial 2 s of GO! / COOL DOWN, so FtpTopCueSlot and GuidedEffortCuePill yield cleanly.
     val countdownOwnsTop = showDashboard &&
         uiState.guidedWorkout != null &&
         !showingGoalComplete &&
         (
-            (cue != null && cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC) ||
-                (cue != null && uiState.intervalPositionSec in cue.segment.startSec..(cue.segment.startSec + 1) && uiState.intervalPositionSec > 0) ||
+            (cue != null && cue.remainingSec in 1..GuidedWorkout.COUNTDOWN_SEC && cue.next?.quietTransition != true) ||
+                (
+                    cue != null &&
+                        !cue.segment.quietTransition &&
+                        !suppressCountdownFinalLabel &&
+                        uiState.intervalPositionSec in cue.segment.startSec..(cue.segment.startSec + 1) &&
+                        uiState.intervalPositionSec > 0
+                    ) ||
                 (cue == null && uiState.intervalPositionSec == uiState.guidedWorkout?.totalSec)
             )
+    val comingUpOwnsTop = showDashboard &&
+        uiState.guidedWorkout != null &&
+        !showingGoalComplete &&
+        !inScoredBlock &&
+        !ftpFinishActive &&
+        cue != null &&
+        cue.next?.quietTransition != true &&
+        cue.remainingSec in (GuidedWorkout.COUNTDOWN_SEC + 1)..CountdownBurstMath.NEXT_UP_LEAD_SEC
 
     // Hoist the PR celebration to one call site so tapping Keep riding never replays fireworks.
     val record = race?.record
@@ -264,7 +305,10 @@ internal fun InRideContent(
                         color = if (uiState.guidedWorkout != null && cue == null) OrColors.Success else OrColors.OnSurfaceMuted,
                     )
                     if (uiState.sessionState == RideSessionState.Active || uiState.autoPaused) {
-                        RecordingIndicator(isPaused = uiState.isPaused)
+                        RecordingIndicator(
+                            isPaused = uiState.isPaused,
+                            ftpStatus = IntervalLabels.ftpHeaderStatus(uiState),
+                        )
                     }
                 } else {
                     if (!uiState.sensorsAvailable && uiState.isPaused) {
@@ -282,11 +326,22 @@ internal fun InRideContent(
                 } else {
                     "Previous interval"
                 }
+                val nextLabel = if (
+                    guided is FtpTestWorkout &&
+                    cue != null &&
+                    cue.next == null &&
+                    cue.segment.kind == IntervalKind.Cooldown
+                ) {
+                    "Finish ride"
+                } else {
+                    "Next interval"
+                }
                 IntervalSkipButtons(
                     onSkip = onSkipInterval,
                     backLabel = backLabel,
                     backEnabled = guided.canSkipBackFrom(pos),
                     showNext = cue != null,
+                    nextLabel = nextLabel,
                     nextEnabled = guided.canSkipFrom(pos),
                     modifier = Modifier.align(Alignment.TopEnd).padding(end = SkipClearOfEnd),
                 )
@@ -351,7 +406,31 @@ internal fun InRideContent(
                         live = uiState.ftpTestLive!!,
                         hideTopCue = countdownOwnsTop,
                     )
-                    else -> PrimaryDashboard(uiState)
+                    else -> PrimaryDashboard(
+                        uiState = uiState,
+                        hideTopCue = countdownOwnsTop || ftpFinishActive,
+                        showComingUp = comingUpOwnsTop,
+                        reserveFinishHeader = inFtpCooldown || ftpFinishActive,
+                        modifier = if (inFtpCooldown || ftpFinishActive) {
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = OrSpacing.md)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+
+                if (ftpFinishActive) {
+                    FtpFinishOverlay(
+                        model = checkNotNull(ftpFinishModel),
+                        onFinished = onDismissFtpFinish,
+                        forcedStage = forcedFtpFinishStage,
+                        forcedFlagSec = forcedFtpFlagSec,
+                        forcedCardClockSec = forcedFtpCardClockSec,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .widthIn(max = 680.dp)
+                            .height(176.dp),
+                    )
                 }
 
                 // Dimmed docked music strip tucked into the bottom-left pocket during the scored
@@ -379,8 +458,9 @@ internal fun InRideContent(
         }
 
         uiState.guidedWorkout?.takeIf { uiState.intervalCue != null }?.let {
-            // Edge to edge and down to the bar, lower when a route or scored FTP test needs the room.
-            val blockHeight = if (inScoredBlock) 74.dp else if (uiState.routePosition != null) 84.dp else 128.dp
+            // Edge to edge and down to the bar; stay at 74 dp across the scored FTP test and its
+            // stepped cooldown so the metric row never jumps when the flag/result hands off to cooldown.
+            val blockHeight = if (inScoredBlock || inFtpCooldown || ftpFinishActive) 74.dp else if (uiState.routePosition != null) 84.dp else 128.dp
             IntervalBlocks(
                 it,
                 uiState.intervalPositionSec,
@@ -393,9 +473,11 @@ internal fun InRideContent(
         RideMetricsDock(uiState = uiState, showNotices = false)
     }
 
-    if (showDashboard && uiState.guidedWorkout != null && !showingGoalComplete) {
+    if (showDashboard && uiState.guidedWorkout != null && !showingGoalComplete && !ftpFinishActive) {
         GuidedCountdownStage(
             uiState = uiState,
+            suppressFinalLabel = suppressCountdownFinalLabel,
+            showComingUpPill = false,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 8.dp)
@@ -416,9 +498,13 @@ internal fun InRideContent(
         }
     }
 
-    // Draw peripheral screen-edge glow ON TOP of the dock & stage (no pointer input, so zero touch blocking)
-    // and keep it in composition across pauses so resuming inside Final Push doesn't re-fire the pulse.
-    FtpEdgeGlowOverlay(live = uiState.ftpTestLive, drawEnabled = showDashboard && inScoredBlock)
+    // Draw peripheral screen-edge transition flash ON TOP of the dock & stage (no pointer input,
+    // zero per-frame recomposition) for all guided workouts.
+    GuidedTransitionFlashOverlay(
+        flashEvent = flashEvent,
+        live = uiState.ftpTestLive,
+        drawEnabled = showDashboard && uiState.guidedWorkout != null && !showingGoalComplete,
+    )
 }
 
 /**
@@ -450,57 +536,110 @@ internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
 
 /** The primary bike controls and effort, in the rider's natural scanning order. */
 @Composable
-private fun PrimaryDashboard(uiState: InRideUiState) {
+private fun PrimaryDashboard(
+    uiState: InRideUiState,
+    hideTopCue: Boolean = false,
+    showComingUp: Boolean = false,
+    reserveFinishHeader: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val zone = uiState.currentZone
-    val cueKind = uiState.intervalCue?.segment?.kind
-    val metricTopInset = if (cueKind != null && uiState.sensorsAvailable) OrSpacing.sm else 0.dp
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        TargetFrameMetric(
-            label = "Cadence (RPM)",
-            value = uiState.metrics.cadenceRpm,
-            target = cueKind?.cadence?.takeIf { uiState.sensorsAvailable },
-            targetCaption = cueKind?.let { "Aim ${IntervalLabels.cadence(it)}" },
-            inRangeCaption = cueKind?.let { "✓ ${IntervalLabels.cadence(it)}" },
-            clockTickKey = uiState.elapsedSec,
-            modifier = Modifier.weight(1f),
-        )
-        Column(
-            modifier = Modifier.weight(1.6f).padding(top = metricTopInset),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            PrimaryMetric(
-                label = "Output (W)",
-                value = uiState.metrics.powerWatts.toString(),
-                style = OrType.MetricHero,
-                color = zone?.let { zoneColor(it) } ?: OrColors.OnBackground,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (zone != null) {
-                ZoneChip(zone)
-            } else if (uiState.ftp == null) {
-                Text(
-                    text = "Set an FTP in your profile to see power zones",
-                    style = OrType.Body,
-                    color = OrColors.OnSurfaceMuted,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            if ((uiState.ftp ?: 0) > 0) {
-                PowerZoneGauge(
-                    zone = zone,
-                    powerWatts = uiState.metrics.powerWatts,
-                    ftpWatts = uiState.ftp,
-                    modifier = Modifier.padding(top = OrSpacing.sm).width(280.dp),
-                    segmentHeight = 6.dp,
-                    gap = OrSpacing.xs,
-                )
+    val cue = uiState.intervalCue
+    val cueSegment = cue?.segment
+    val cadenceRange = cueSegment?.effectiveCadence
+    val stepElapsedSec = cueSegment?.let { (uiState.intervalPositionSec - it.startSec).coerceAtLeast(0) } ?: Int.MAX_VALUE
+    val metricTopInset = if (cueSegment != null && uiState.sensorsAvailable) OrSpacing.sm else 0.dp
+    val workout = uiState.guidedWorkout
+    val showEffortSlot = cue != null && workout != null && !reserveFinishHeader
+    val showCooldownCueSlot = cue != null && workout != null && reserveFinishHeader
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (showEffortSlot || showCooldownCueSlot) OrSpacing.md else 0.dp),
+    ) {
+        if (showEffortSlot || showCooldownCueSlot) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (showCooldownCueSlot) 156.dp else 64.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!hideTopCue) {
+                    if (showComingUp) {
+                        GuidedComingUpPill(workout = workout!!, next = cue!!.next)
+                    } else {
+                        GuidedEffortCuePill(cue = cue!!)
+                    }
+                }
             }
         }
-        PrimaryMetric(
-            label = "Resistance (%)",
-            value = uiState.metrics.resistancePercent.toString(),
-            modifier = Modifier.weight(1f).padding(top = metricTopInset),
-        )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            TargetFrameMetric(
+                label = "Cadence (RPM)",
+                value = uiState.metrics.cadenceRpm,
+                target = cadenceRange?.takeIf { uiState.sensorsAvailable },
+                targetCaption = cadenceRange?.let { "Aim ${IntervalLabels.cadence(it)}" },
+                inRangeCaption = cadenceRange?.let { "✓ ${IntervalLabels.cadence(it)}" },
+                clockTickKey = uiState.elapsedSec,
+                gentle = cueSegment?.gentleCadence == true,
+                stepElapsedSec = stepElapsedSec,
+                modifier = Modifier.weight(1f),
+            )
+            Column(
+                modifier = Modifier.weight(1.6f).padding(top = metricTopInset),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PrimaryMetric(
+                    label = "Output (W)",
+                    value = uiState.metrics.powerWatts.toString(),
+                    style = OrType.MetricHero,
+                    color = zone?.let { zoneColor(it) } ?: OrColors.OnBackground,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (zone != null) {
+                    ZoneChip(zone)
+                } else if (uiState.ftp == null) {
+                    Text(
+                        text = "Set an FTP in your profile to see power zones",
+                        style = OrType.Body,
+                        color = OrColors.OnSurfaceMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if ((uiState.ftp ?: 0) > 0) {
+                    PowerZoneGauge(
+                        zone = zone,
+                        powerWatts = uiState.metrics.powerWatts,
+                        ftpWatts = uiState.ftp,
+                        modifier = Modifier.padding(top = OrSpacing.sm).width(280.dp),
+                        segmentHeight = 6.dp,
+                        gap = OrSpacing.xs,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).padding(top = metricTopInset),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PrimaryMetric(
+                    label = "Resistance (%)",
+                    value = uiState.metrics.resistancePercent.toString(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val maxRes = cueSegment?.maxResistancePct?.takeIf { uiState.sensorsAvailable }
+                if (maxRes != null) {
+                    val overCap = uiState.metrics.resistancePercent > maxRes
+                    Text(
+                        text = "max $maxRes%",
+                        style = OrType.Body,
+                        color = if (overCap) OrColors.Warning else OrColors.OnSurfaceMuted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = OrSpacing.xs),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -660,78 +799,103 @@ private fun RouteProgressRow(
 }
 
 /**
- * Single lightweight `drawBehind` peripheral edge-glow pulse (800 ms) during a scored FTP test so
- * a rider with their head down catches phase changes, final-minute entry, and Too Hot warnings in
- * peripheral vision without layout cost.
+ * Unified lightweight `drawBehind` peripheral edge-flash overlay for ALL guided workouts so a rider
+ * with their head down (or muted / wearing loud headphones) catches every automatic transition:
+ * - Major transitions (`Go`, `EaseOff`, `PhaseTick`, `HalfwayTick`): 40 dp edge, 0.55 alpha, 900 ms.
+ * - Alerts (`FinalMinuteTick`, `TooHotNudge`): 32 dp edge, 0.45 alpha, two quick pulses.
+ * - Cooldown sub-steps (`CooldownStep`): calm 20 dp cool-blue edge, 0.25 alpha, 600 ms.
+ * Never fires on 3-2-1 countdown ticks, manual skips, pause/resume, or the FTP result card.
+ * Reads animated alpha strictly inside `drawBehind` for zero per-frame recomposition.
  */
 @Composable
-private fun FtpEdgeGlowOverlay(
+private fun GuidedTransitionFlashOverlay(
+    flashEvent: GuidedFlashEvent?,
     live: dev.digitalducktape.openride.core.ride.FtpTestLiveState?,
     drawEnabled: Boolean,
 ) {
+    val accentColor = OrColors.Accent
+    val warningColor = OrColors.Warning
+    val successColor = OrColors.Success
     val pulseAlpha = remember { Animatable(0f) }
-    val defaultGlowColor = OrColors.Accent
-    var glowColor by remember { mutableStateOf(live?.let { ftpPhaseColor(it.phase) } ?: defaultGlowColor) }
-    var lastPhase by remember { mutableStateOf<FtpTestPhase?>(null) }
-    var lastFinalMinute by remember { mutableStateOf(false) }
-    var lastTooHot by remember { mutableStateOf(false) }
+    var glowColor by remember { mutableStateOf(accentColor) }
+    var glowDepthDp by remember { mutableStateOf(40.dp) }
+    var lastHandledId by remember { mutableStateOf<Long?>(null) }
 
-    val triggerColor: Color? = when {
-        !drawEnabled || live == null -> null
-        live.tooHotWarningActive && !lastTooHot -> OrColors.Warning
-        live.inFinalMinute && !lastFinalMinute -> ftpPhaseColor(FtpTestPhase.FINAL_PUSH)
-        lastPhase != null && lastPhase != live.phase -> ftpPhaseColor(live.phase)
-        else -> null
-    }
-
-    LaunchedEffect(live?.phase, live?.inFinalMinute, live?.tooHotWarningActive, drawEnabled) {
-        if (live != null && drawEnabled) {
-            val nextColor = triggerColor
-            lastPhase = live.phase
-            lastFinalMinute = live.inFinalMinute
-            lastTooHot = live.tooHotWarningActive
-            if (nextColor != null) {
-                glowColor = nextColor
-                pulseAlpha.snapTo(0f)
-                pulseAlpha.animateTo(0.45f, animationSpec = tween(durationMillis = 180))
-                pulseAlpha.animateTo(0f, animationSpec = tween(durationMillis = 620))
-            }
-        } else if (live == null) {
-            lastPhase = null
-            lastFinalMinute = false
-            lastTooHot = false
+    LaunchedEffect(flashEvent?.id, drawEnabled) {
+        if (!drawEnabled) {
             pulseAlpha.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val event = flashEvent ?: return@LaunchedEffect
+        if (event.id == lastHandledId) return@LaunchedEffect
+        lastHandledId = event.id
+
+        val isAlert = event.beep == IntervalBeep.FinalMinuteTick || event.beep == IntervalBeep.TooHotNudge
+        val isSoft = event.beep == IntervalBeep.CooldownStep
+        glowColor = when (event.beep) {
+            IntervalBeep.TooHotNudge -> warningColor
+            IntervalBeep.FinalMinuteTick -> ftpPhaseColor(FtpTestPhase.FINAL_PUSH)
+            IntervalBeep.PhaseTick, IntervalBeep.HalfwayTick -> live?.let { ftpPhaseColor(it.phase) } ?: accentColor
+            IntervalBeep.CooldownStep -> intervalColor(IntervalKind.Cooldown)
+            else -> event.incomingKind?.let(::intervalColor) ?: successColor
+        }
+        glowDepthDp = when {
+            isSoft -> 20.dp
+            isAlert -> 32.dp
+            else -> 40.dp
+        }
+        val peakAlpha = when {
+            isSoft -> 0.25f
+            isAlert -> 0.45f
+            else -> 0.55f
+        }
+
+        val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (motionScale <= 0f) {
+            pulseAlpha.snapTo(peakAlpha)
+            delay(300L)
+            pulseAlpha.snapTo(0f)
+            return@LaunchedEffect
+        }
+
+        if (isAlert) {
+            repeat(2) { idx ->
+                pulseAlpha.snapTo(0f)
+                pulseAlpha.animateTo(peakAlpha, animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
+                pulseAlpha.animateTo(0f, animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing))
+                if (idx == 0) delay(150L)
+            }
+        } else if (isSoft) {
+            pulseAlpha.snapTo(0f)
+            pulseAlpha.animateTo(peakAlpha, animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing))
+            pulseAlpha.animateTo(0f, animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing))
+        } else {
+            pulseAlpha.snapTo(0f)
+            pulseAlpha.animateTo(peakAlpha, animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing))
+            pulseAlpha.animateTo(0f, animationSpec = tween(durationMillis = 780, easing = FastOutSlowInEasing))
         }
     }
 
     if (!drawEnabled) return
 
+    // Cache the 4 edge brushes once per color/depth change and animate opacity purely on the
+    // GPU layer (graphicsLayer) so fades trigger zero recompositions and zero per-frame allocations.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                val a = pulseAlpha.value
-                if (a <= 0.005f) return@drawBehind
-                val depth = 28.dp.toPx()
-                val c = glowColor.copy(alpha = a)
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(c, Color.Transparent), 0f, depth),
-                    size = Size(size.width, depth),
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(Color.Transparent, c), size.height - depth, size.height),
-                    topLeft = Offset(0f, size.height - depth),
-                    size = Size(size.width, depth),
-                )
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(c, Color.Transparent), 0f, depth),
-                    size = Size(depth, size.height),
-                )
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(Color.Transparent, c), size.width - depth, size.width),
-                    topLeft = Offset(size.width - depth, 0f),
-                    size = Size(depth, size.height),
-                )
+            .graphicsLayer { alpha = pulseAlpha.value }
+            .drawWithCache {
+                val depth = glowDepthDp.toPx()
+                val topBrush = Brush.verticalGradient(listOf(glowColor, Color.Transparent), 0f, depth)
+                val bottomBrush = Brush.verticalGradient(listOf(Color.Transparent, glowColor), size.height - depth, size.height)
+                val leftBrush = Brush.horizontalGradient(listOf(glowColor, Color.Transparent), 0f, depth)
+                val rightBrush = Brush.horizontalGradient(listOf(Color.Transparent, glowColor), size.width - depth, size.width)
+                onDrawBehind {
+                    drawRect(brush = topBrush, size = Size(size.width, depth))
+                    drawRect(brush = bottomBrush, topLeft = Offset(0f, size.height - depth), size = Size(size.width, depth))
+                    drawRect(brush = leftBrush, size = Size(depth, size.height))
+                    drawRect(brush = rightBrush, topLeft = Offset(size.width - depth, 0f), size = Size(depth, size.height))
+                }
             },
     )
 }

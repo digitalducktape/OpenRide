@@ -44,20 +44,26 @@ fun FtpTestStartDialog(
             verticalArrangement = Arrangement.spacedBy(OrSpacing.sm),
         ) {
             Text(
-                text = "Your FTP is 95% of your average power over a steady, all-out 20-minute effort. It sets your 7 power zones and tracks your fitness over time.",
+                text = "Your FTP comes from the 20-minute test only. We take your average power for those 20 minutes and use 95% of it. The warm-up and cooldown don't count.",
+                style = OrType.Body,
+                color = OrColors.OnBackground,
+            )
+            Text(
+                text = "Your FTP sets your power zones.",
                 style = OrType.Body,
                 color = OrColors.OnSurfaceMuted,
             )
             OrEyebrow("Before you clip in", modifier = Modifier.padding(top = OrSpacing.xs))
             ChecklistLine("Rested, fueled, fan on, and water within reach.")
-            ChecklistLine("~39 min total: 14 min warm-up + openers (skippable), 20 min test, 5 min cooldown.")
+            ChecklistLine("About 39 minutes in total: 14 min warm-up (you can skip it), 20 min test, 5 min cooldown.")
             ChecklistLine(
                 if (targetWatts != null) {
-                    "Aim near $targetWatts W for the 20-min block (based on your $currentFtp W FTP). Auto-pause is off during the test."
+                    "Aim for about $targetWatts W across the 20 minutes, based on your current FTP of $currentFtp W. Go a bit easier for the first few minutes, then build."
                 } else {
-                    "Ride steady and hard (8/10) for the 20-min block to set your baseline. Auto-pause is off during the test."
+                    "Ride steady and hard (8/10) across the 20 minutes to set your baseline. Go a bit easier for the first few minutes, then build."
                 },
             )
+            ChecklistLine("Auto-pause is off during the test.")
             GuidedAudioCueSection(
                 leadingContent = { OrEyebrow("Audio cues") },
                 audioPrefs = audioPrefs,
