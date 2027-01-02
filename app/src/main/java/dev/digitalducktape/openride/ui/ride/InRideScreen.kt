@@ -244,6 +244,11 @@ internal fun InRideContent(
     val useDockedMusic = (inScoredBlock && !exitingScoredCountdown) || enteringScoredCountdown
 
     val ftpFinishActive = ftpFinishModel != null && showDashboard && !showingGoalComplete && !inScoredBlock
+    // Here, so a pause in the middle of it doesn't start it over.
+    val ftpFinishProgress = remember(ftpFinishModel) { ftpFinishModel?.let(::FtpFinishProgress) }
+    // The flag and result need a tall slot above the numbers. A route gives up its row for them, and
+    // for the rest of the cooldown has it back.
+    val tallCueSlot = ftpFinishActive || (inFtpCooldown && uiState.routePosition == null)
     val suppressCountdownFinalLabel = ftpFinishModel?.showFlag == true && cue?.segment?.kind == IntervalKind.Cooldown
 
     // Single topStageOwner: GuidedCountdownStage owns the top-center slot during 3-2-1 and the
@@ -293,7 +298,7 @@ internal fun InRideContent(
             Column(modifier = Modifier.align(Alignment.TopStart)) {
                 // The workout runs on the ride's clock, so it carries on, and stays in view, without the sensors.
                 if (cue != null && !uiState.isPaused) {
-                    IntervalHeader(uiState, cue)
+                    IntervalHeader(uiState, cue, countdownShown = countdownOwnsTop)
                 } else if (showRideHeaderAndBar) {
                     Text(
                         text = TimeFormat.elapsed(uiState.elapsedSec),
@@ -410,8 +415,8 @@ internal fun InRideContent(
                         uiState = uiState,
                         hideTopCue = countdownOwnsTop || ftpFinishActive,
                         showComingUp = comingUpOwnsTop,
-                        reserveFinishHeader = inFtpCooldown || ftpFinishActive,
-                        modifier = if (inFtpCooldown || ftpFinishActive) {
+                        reserveFinishHeader = tallCueSlot,
+                        modifier = if (tallCueSlot) {
                             Modifier.align(Alignment.BottomCenter).padding(bottom = OrSpacing.md)
                         } else {
                             Modifier
@@ -423,6 +428,7 @@ internal fun InRideContent(
                     FtpFinishOverlay(
                         model = checkNotNull(ftpFinishModel),
                         onFinished = onDismissFtpFinish,
+                        progress = checkNotNull(ftpFinishProgress),
                         forcedStage = forcedFtpFinishStage,
                         forcedFlagSec = forcedFtpFlagSec,
                         forcedCardClockSec = forcedFtpCardClockSec,
@@ -448,7 +454,7 @@ internal fun InRideContent(
             }
         }
 
-        uiState.routePosition?.let { position ->
+        uiState.routePosition?.takeUnless { ftpFinishActive }?.let { position ->
             RouteProgressRow(
                 routeName = uiState.route?.name,
                 position = position,
@@ -822,13 +828,14 @@ private fun GuidedTransitionFlashOverlay(
     var lastHandledId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(flashEvent?.id, drawEnabled) {
+        // A change that came while nothing could be drawn is old news by the time it can.
+        val isNew = flashEvent != null && flashEvent.id != lastHandledId
+        lastHandledId = flashEvent?.id
         if (!drawEnabled) {
             pulseAlpha.snapTo(0f)
             return@LaunchedEffect
         }
-        val event = flashEvent ?: return@LaunchedEffect
-        if (event.id == lastHandledId) return@LaunchedEffect
-        lastHandledId = event.id
+        val event = flashEvent?.takeIf { isNew } ?: return@LaunchedEffect
 
         val isAlert = event.beep == IntervalBeep.FinalMinuteTick || event.beep == IntervalBeep.TooHotNudge
         val isSoft = event.beep == IntervalBeep.CooldownStep

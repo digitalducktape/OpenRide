@@ -333,7 +333,7 @@ private fun Expanded(
                     status != null -> Pill(status, OrColors.Warning)
                     cue != null && interval != null -> Column {
                         Text(interval.second, style = OrType.Subtitle.onCard(), color = OrColors.OnBackground, maxLines = 1)
-                        Text("Aim for ${IntervalLabels.cadence(cue.segment.kind)} rpm", style = Label.onCard(), color = cardLabelColor(), maxLines = 1)
+                        Text("Aim for ${IntervalLabels.cadence(cue.segment.effectiveCadence)} rpm", style = Label.onCard(), color = cardLabelColor(), maxLines = 1)
                     }
                     ride.guidedWorkout != null -> Pill("Workout done", OrColors.Success)
                 }
